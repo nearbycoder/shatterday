@@ -101,7 +101,9 @@ namespace Shatterday.Visual
                         float llen = lseg.magnitude;
                         bool inside = lb.Contains(lo);
                         float d = 0f;
-                        if (inside || (llen > 1e-4f && lb.IntersectRay(new Ray(lo, lseg / llen), out d) && (d *= len / llen) < len - 0.4f))
+                        // (entering the box in the last 1.2 m before the focus is grazing a corner, not hiding it:
+                        // Pip at the foot of the Teacup's ramp ghosted the whole lander beside it, eval17 04_on_pad)
+                        if (inside || (llen > 1e-4f && lb.IntersectRay(new Ray(lo, lseg / llen), out d) && (d *= len / llen) < len - 1.2f))
                         {
                             block = true;
                             // right in front of the lens, even a faint ghost washes the whole frame out: all but vanish
@@ -140,6 +142,7 @@ namespace Shatterday.Visual
                 if (!r || r is ParticleSystemRenderer) continue;
                 if (!on)
                 {
+                    r.forceRenderingOff = false;
                     r.SetPropertyBlock(null);
                     if (it.shared != null && it.shared[i] != null) r.sharedMaterials = it.shared[i];
                     continue;
@@ -147,6 +150,9 @@ namespace Shatterday.Visual
                 r.GetPropertyBlock(_mpb);
                 _mpb.SetFloat(FadeId, f);
                 r.SetPropertyBlock(_mpb);
+                // all but gone: switch it off. A lens inside the Teacup still saw its glass dome (no _Fade, so never
+                // ghosted) and its shadow, a grey-blue wash over the frame (eval16 d3_s051, d3_s052)
+                r.forceRenderingOff = f < 0.03f;
             }
             if (!on) it.shared = null;
         }

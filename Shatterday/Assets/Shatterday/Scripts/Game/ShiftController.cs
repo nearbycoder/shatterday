@@ -361,6 +361,8 @@ namespace Shatterday.Game
         // A wide shot of the Teacup dropping onto the pad, from whichever side has a clear line of sight,
         // then a glide down behind Pip as the door opens.
         Vector3 _landCamDir;
+        /// <summary>(distance out, height) of the landing and leaving shots' lens, start and end.</summary>
+        static readonly Vector2[] LandShotSpots = { new Vector2(15.5f, 4.2f), new Vector2(12.5f, 6f), new Vector2(13f, 3.6f), new Vector2(15f, 2.6f) };
 
         void PickLandingShot()
         {
@@ -377,6 +379,11 @@ namespace Shatterday.Game
                 for (int s = 0; s <= 12; s++)
                     if (world.SampleDensity(Vector3.Lerp(c, aim, s / 12f)) > VoxelWorld.Iso - 16) solid++;
                 if (world.SampleDensity(c) > VoxelWorld.Iso - 40) solid += 20;
+                // (and the lower spots the shot really flies through: the landing starts 15.5 m out and 4.2 m up, the
+                // leaving shot drops to 2.6 m up; parked in a hill there, the lens guard had to drag it out every
+                // frame, 974 frames in one two-day bot run)
+                foreach (var e in LandShotSpots)
+                    if (world.SampleDensity(PadPos + PadUp * e.y + d * e.x) > VoxelWorld.Iso - 16) solid += 20;
                 // prefer a three-quarter view from behind the cup: the hand-off to the follow camera is then short
                 float score = solid * 10f + Vector3.Angle(d, Quaternion.AngleAxis(35f, PadUp) * -fwd) / 90f;
                 if (score < best) { best = score; _landCamDir = d; }
@@ -413,6 +420,13 @@ namespace Shatterday.Game
                 using (Shatterday.Core.Telemetry.Watch("Land.Show")) Visual.SetHidden(false);
                 Visual.Greet();   // pass 79: Pip turns round and waves hello, so the face shows once a shift
                 using (Shatterday.Core.Telemetry.Watch("Land.Teleport")) Pip.Teleport(DoorPoint(), PadUp);
+                // Step out facing away from the landing camera, so the follow camera starts on its side of the cup.
+                // Facing any old way, the glide from the landing shot to the follow camera could pass through the
+                // lander, which then ghosted over Pip (eval17 04_on_pad). (The cup spins as it lands, so its door
+                // can end up anywhere; only with the landing camera dead behind the cup would the boom cross it.)
+                var awayFromShot = Vector3.ProjectOnPlane(-_landCamDir, PadUp);
+                if (awayFromShot.sqrMagnitude > 0.01f && Vector3.Dot(_landCamDir, Vector3.ProjectOnPlane(Teacup.forward, PadUp).normalized) > -0.85f)
+                    Pip.transform.rotation = Quaternion.LookRotation(awayFromShot.normalized, PadUp);
                 using (Shatterday.Core.Telemetry.Watch("Land.Seam")) PaintStarterSeam();
                 Pip.controlsEnabled = true;
                 Tool.controlsEnabled = true;

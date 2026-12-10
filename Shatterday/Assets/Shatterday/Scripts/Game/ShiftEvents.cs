@@ -168,22 +168,24 @@ namespace Shatterday.Game
                     // pick the landing now, so the warning can point the view at the glint it will fall from
                     // (eval14 d3_s043: "keep your eyes on the sky" while the camera looked at the ground)
                     PlanSatellite(shift.Pip);
-                    if (shift.CamRig) shift.CamRig.Beat(() => _satSky, Mathf.Max(2.4f, StageLeft + 0.4f), 44f, 0.56f);
+                    if (shift.CamRig) shift.CamRig.Beat(() => _satSky, Mathf.Max(2.4f, StageLeft + 0.4f), 44f);
                     break;
             }
             Debug.Log($"[SHATTERDAY] events: {k} warning");
         }
 
-        // ── camera beats: swing the view to where the trouble is, with Pip in the foreground ──
+        // ── camera beats: a two-shot of Pip (lower third) and the trouble (up in the frame) ──
+        // (ThirdPersonCamera.TwoShotTheta does the framing: each beat names what to show and how far up it may look)
         void LookAtSky(float seconds)
         {
             var cam = shift.CamRig; var pip = shift.Pip;
             if (!cam || !pip) return;
             var up = pip.Up;
             var fwd = Vector3.ProjectOnPlane(cam.transform.forward, up).normalized;
-            var at = pip.transform.position + up * 40f + fwd * 30f;
-            // half the target's height: Pip's helmet stays at the bottom of the frame, the falling rocks fill the rest
-            cam.Beat(() => at, seconds, 40f, 0.42f);
+            // the patch of sky the spotter pebbles fall through, about 40° up ahead of the camera (at 53° the
+            // two-shot had to choose between the sky and Pip)
+            var at = pip.transform.position + up * 30f + fwd * 36f;
+            cam.Beat(() => at, seconds, 40f);
         }
 
         void LookAtSun(float seconds)
@@ -192,23 +194,11 @@ namespace Shatterday.Game
             if (!cam || !pip) return;
             // only when the sun is actually up over Pip's horizon; on the night side the sneeze can't reach you anyway
             if (Vector3.Dot(-SceneDressing.SunDir, pip.Up) < 0.08f) return;
-            // the sun sits up and to the left of the frame: the top centre is the crack panel and the right side the
-            // event rail (eval14 14_sneeze_active: the sun hid behind the cracks panel). Aim right of the sun about
-            // the view's own up axis, which shifts it sideways at any height (a turn about Pip's up did nothing
-            // with the sun high overhead).
-            cam.Beat(() =>
-            {
-                if (!pip) return Vector3.zero;
-                var sd = -SceneDressing.SunDir;
-                var r = Vector3.Cross(pip.Up, sd);
-                r = r.sqrMagnitude < 1e-4f ? cam.transform.right : r.normalized;
-                // drop the aim 14° under the sun, then turn it 22° right about the view's own up: the sun lands up
-                // and left of centre at any height. The beat follows this aim all the way (with the sun high, Pip
-                // drops out of the bottom for those two seconds; the sun is the point of the beat).
-                var a = Quaternion.AngleAxis(14f, r) * sd;
-                a = Quaternion.AngleAxis(22f, Vector3.Cross(a, r).normalized) * a;
-                return pip.transform.position + a * 400f;
-            }, seconds, 72f, 1f);
+            // the sun itself is the threat: the two-shot puts it high in the frame, under the crack panel, with Pip
+            // low and left (the old beat aimed past the sun and followed it all the way up, and Pip dropped out of
+            // the bottom of the frame: eval16/17 13_sneeze_warning, 14_sneeze_active). A sun too high to share the
+            // frame goes off the top and Pip stays; its glare still spills in.
+            cam.Beat(() => pip ? pip.transform.position - SceneDressing.SunDir * 400f : Vector3.zero, seconds, 72f);
         }
 
         static void Heat(float w)
@@ -434,17 +424,41 @@ namespace Shatterday.Game
         Vector3 _satDir, _satT;
         float _satGlint;
 
-        /// <summary>Where Sprout-1 will come down: 18-32 m off, out in front of the camera so the fall is seen, and
-        /// the point in the sky it falls from (low enough to frame under the HUD's top panel).</summary>
+        /// <summary>Where Sprout-1 will come down: 12-18 m off, out in front of the camera so the fall is seen, on
+        /// ground the camera can see, and the point in the sky it falls from (low enough to frame under the HUD's
+        /// top panel).</summary>
         void PlanSatellite(PipController pip)
         {
             if (!pip) return;
             var pipPos = pip.transform.position;
             var up = (pipPos - world.Center).normalized;
-            var t = Vector3.ProjectOnPlane(Random.onUnitSphere, up).normalized;
-            if (shift.CamRig) t = Vector3.ProjectOnPlane(t * 0.35f + shift.CamRig.transform.forward * 1.3f, up).normalized;
-            float arc = Random.Range(18f, 32f);
-            _satDir = Quaternion.AngleAxis(arc / Mathf.Max(10f, (pipPos - world.Center).magnitude) * Mathf.Rad2Deg, Vector3.Cross(up, t)) * up;
+            float rad = Mathf.Max(10f, (pipPos - world.Center).magnitude);
+            var t0 = Vector3.ProjectOnPlane(Random.onUnitSphere, up).normalized;
+            if (shift.CamRig) t0 = Vector3.ProjectOnPlane(t0 * 0.35f + shift.CamRig.transform.forward * 1.3f, up).normalized;
+            float arc0 = Random.Range(12f, 18f);
+            // a 56 m rock curves away fast: 25 m off, the crater sat under Pip's horizon behind the ridges and the
+            // landing beat framed Pip and a hill with the crash only a label (eval15/16/17 16_satellite_landed). Try
+            // bearings out from the camera's, all the way round (the beat turns the camera to the glint anyway), then
+            // nearer, and take the first whose crater the raised beat lens can see, well clear of the Teacup's pad.
+            Vector3 t = t0, dir = up;
+            for (int i = 0; i < 26; i++)
+            {
+                int j = i % 13;
+                float yaw = j == 0 ? 0f : ((j + 1) / 2) * 27f * (j % 2 == 1 ? 1f : -1f);
+                var ti = Quaternion.AngleAxis(yaw, up) * t0;
+                float arc = i < 13 ? arc0 : arc0 * 0.72f;
+                var di = Quaternion.AngleAxis(arc / rad * Mathf.Rad2Deg, Vector3.Cross(up, ti)) * up;
+                if (i == 0) { t = ti; dir = di; }
+                var c = world.SurfacePoint(di);
+                if ((c - shift.PadPos).magnitude < 10f) continue;
+                var eye = pipPos + up * 2.8f - ti * 4.1f;    // about where the beat's raised lens will be
+                var see = c + di * 0.8f - eye;
+                float sl = see.magnitude;
+                if (sl < 1f || world.RaycastVoxels(eye, see / sl, sl - 0.5f, out _, out _)) continue;
+                t = ti; dir = di;
+                break;
+            }
+            _satDir = dir;
             _satT = t;
             _satTarget = world.SurfacePoint(_satDir);
             // the glint hangs about 50° up over Pip's own horizon (measured from the landing spot, the curve of a
@@ -480,7 +494,10 @@ namespace Shatterday.Game
                 var cam = shift.CamRig;
                 // (held three seconds past the impact: the beat used to let go 1.4 s after it, and the landing
                 // frame showed Pip at the pad with only a label for the crash, eval15 16_satellite_landed)
-                if (cam) cam.Beat(() => Vector3.Lerp(_satSky, _satTarget, Mathf.Clamp01((Time.time - _satLaunch) / 2.2f)), 5.2f, 55f, 0.5f);
+                // (down to the smoke over the crater, not its floor: the floor sinks behind the near rim, and aimed at
+                // it the two-shot looked down at a hillside)
+                var smokeAt = _satTarget + (_satTarget - world.Center).normalized * 5f;
+                if (cam) cam.Beat(() => Vector3.Lerp(_satSky, smokeAt, Mathf.Clamp01((Time.time - _satLaunch) / 2.2f)), 5.2f, 55f);
                 FX.Flash(_satTarget + up * 0.3f, new Color(1f, 0.4f, 0.2f, 0.6f), 5f, 2.2f);
                 Sfx.Play("cannon_rocket_salvo", 0.6f, 0.7f);
                 return;
