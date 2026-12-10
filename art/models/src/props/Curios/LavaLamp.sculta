@@ -1,0 +1,6 @@
+#@ {"budget": 500, "kind": "ground", "notes": "Lava Lamp (Space Junk curio, ~0.65 m): retro plum cone base, brass trim + cap, glass bottle with glowing tangerine lava blobs rising from a molten puddle."}
+# Lava Lamp. Front = +Y, up = +Z, origin at base centre.
+Base = m_plum(revolve([(0, 0), (0.14, 0), (0.135, 0.03), (0.075, 0.18), (0, 0.18)], segs=10))
+Trim = m_brass(torus(0.08, 0.016, segs=10, rings=3, at=(0, 0, 0.185)) | add(revolve([(0, 0.545), (0.068, 0.545), (0.04, 0.63), (0, 0.645)], segs=10)))
+Glass = m_glass(revolve([(0, 0.18), (0.075, 0.18), (0.108, 0.36), (0.092, 0.47), (0.062, 0.555), (0, 0.555)], segs=10))
+Lava = m_glowtan([sphere(1, segs=8, rings=5) | scale(0.068, 0.068, 0.03) | move(0, 0, 0.205), sphere(1, segs=8, rings=5) | scale(0.05, 0.05, 0.065) | move(0.01, 0, 0.29), sphere(0.04, segs=8, rings=5, at=(-0.03, 0.02, 0.39)), sphere(0.028, segs=6, rings=4, at=(0.025, -0.01, 0.47))])

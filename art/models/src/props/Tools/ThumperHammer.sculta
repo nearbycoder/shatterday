@@ -1,0 +1,16 @@
+#@ {"budget": 2000, "kind": "tool", "require": ["Body", "Grip", "HammerHead", "Muzzle"],
+#@  "locators": {"Muzzle": {"at": [0, 0.66, 0.15]}},
+#@  "notes": "Tier-1 upgrade. Forward-facing mallet drum on a spring neck; glowing teal impact face."}
+# ThumperHammer — toy blaster with a spring-loaded mallet drum. Front = +Y, up = +Z.
+Body = m_cream(box(0.16, 0.40, 0.16, at=(0, 0.10, 0.15)) | bevel(all, 0.04))
+Grip = m_tangerine(box(0.075, 0.09, 0.19, at=(0, 0, -0.01)) | bevel(all, 0.02) | rot(-14, 0, 0))
+RearCap = m_teal(cyl(0.09, 0.05, segs=8, axis=y, at=(0, -0.11, 0.15)) | bevel(sharp, 0.012))
+Collar = m_teal(cyl(0.095, 0.05, segs=8, axis=y, at=(0, 0.30, 0.15)) | bevel(sharp, 0.012))
+Neck = m_dark(cyl(0.04, 0.16, segs=8, axis=y, at=(0, 0.39, 0.15)))
+Spring = m_tangerine([torus(0.055, 0.014, segs=10, rings=4) | rot(90, 0, 0) | move(0, 0.35 + 0.04 * i, 0.15) for i in range(3)])
+HammerHead = m_tangerine(cyl(0.13, 0.16, segs=10, axis=y, at=(0, 0.55, 0.15)) | bevel(sharp, 0.025))
+HeadBand = m_cream(cyl(0.135, 0.045, segs=10, axis=y, at=(0, 0.55, 0.15)))
+ImpactFace = m_glowteal(cyl(0.09, 0.03, segs=10, axis=y, at=(0, 0.635, 0.15)))
+BackBolt = m_teal(cyl(0.06, 0.03, segs=8, axis=y, at=(0, 0.465, 0.15)))
+Sight = m_tangerine(box(0.03, 0.12, 0.04, at=(0, 0.05, 0.245)) | bevel(all, 0.01))
+Trigger = m_dark(box(0.025, 0.03, 0.05, at=(0, 0.06, 0.05)))

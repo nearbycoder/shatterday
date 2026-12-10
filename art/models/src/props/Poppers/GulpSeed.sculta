@@ -1,0 +1,13 @@
+#@ {"budget": 800, "kind": "ground", "require": ["Seed", "Ring"],
+#@  "pivots": {"Ring": [0, 0, 0.17]},
+#@  "locators": {"Center": {"at": [0, 0, 0.17]}},
+#@  "rig": {"root": "Seed",
+#@    "joints": [{"name": "j_ring", "parent": "Seed", "child": "Ring", "type": "hinge", "anchor": [0, 0, 0.17], "axis": [0, 0.35, 0.94]}],
+#@    "clip": {"name": "Swirl", "duration": 1.0, "fps": 30, "loop": true,
+#@             "actuate": [{"joint": "j_ring", "from": 0, "to": 360, "ease": "linear", "continuous": true}]}},
+#@  "notes": "Gulp Seed (15 m mini black hole): dark teardrop seed with a tilted glowing swirl ring (child, spins on its tilted axis; bonedry Swirl clip)."}
+# Gulp Seed. Front = +Y, up = +Z.
+Seed = m_dark(revolve([(0, 0.02), (0.07, 0.05), (0.11, 0.13), (0.1, 0.22), (0.06, 0.3), (0, 0.35)], segs=10))
+SeedStripes = m_plum([sphere(1, segs=6, rings=3) | scale(0.012, 0.03, 0.1) | move(0.105 * cos(2 * pi * i / 5), 0.105 * sin(2 * pi * i / 5), 0.17) for i in range(5)])
+SeedCore = mat(sphere(0.03, segs=6, rings=3, at=(0, 0, 0.35)), "GlowVoid", color=(0.55, 0.3, 1.0), emissive=(0.45, 0.2, 0.9), emissive_strength=3.0, roughness=0.6)
+Ring = mat(torus(0.19, 0.014, segs=16, rings=4) | add([sphere(0.025, segs=6, rings=3, at=(0.19 * cos(2 * pi * i / 3), 0.19 * sin(2 * pi * i / 3), 0)) for i in range(3)]) | rot(-20, 0, 0) | move(0, 0, 0.17), "GlowVoid", color=(0.55, 0.3, 1.0), emissive=(0.45, 0.2, 0.9), emissive_strength=3.0, roughness=0.6)

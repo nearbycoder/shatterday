@@ -1,0 +1,15 @@
+#@ {"budget": 2000, "kind": "tool", "require": ["Body", "Grip", "WhiskCage", "PlasmaCore", "Muzzle"],
+#@  "locators": {"Muzzle": {"at": [0, 0.73, 0.15]}},
+#@  "notes": "Tier-4 tool. Balloon-whisk emitter cage (4 wire loops) around a glowing plasma core."}
+# PlasmaWhisk — a kitchen-whisk plasma emitter. Front = +Y, up = +Z.
+Body = m_cream(box(0.16, 0.40, 0.16, at=(0, 0.09, 0.15)) | bevel(all, 0.04))
+Grip = m_teal(box(0.075, 0.09, 0.19, at=(0, 0, -0.01)) | bevel(all, 0.02) | rot(-14, 0, 0))
+RearCap = m_tangerine(cyl(0.09, 0.05, segs=8, axis=y, at=(0, -0.12, 0.15)) | bevel(sharp, 0.012))
+Collar = m_tangerine(cone(0.095, 0.05, 0.10, segs=8) | rot(-90, 0, 0) | move(0, 0.33, 0.15))
+_loops = [torus(0.10, 0.009, segs=14, rings=4) | scale(1, 1.75, 1) | rot(0, 45 * k, 0) | move(0, 0.555, 0.15) for k in range(4)]
+WhiskCage = m_steel(union(_loops))
+TipCap = m_tangerine(sphere(0.022, segs=8, rings=4, at=(0, 0.73, 0.15)))
+PlasmaCore = m_glowteal(sphere(0.06, segs=10, rings=6, at=(0, 0.56, 0.15)))
+CoreStem = m_dark(cyl(0.015, 0.16, segs=6, axis=y, at=(0, 0.45, 0.15)))
+Sight = m_tangerine(box(0.03, 0.12, 0.04, at=(0, 0.04, 0.245)) | bevel(all, 0.01))
+Trigger = m_dark(box(0.025, 0.03, 0.05, at=(0, 0.06, 0.05)))

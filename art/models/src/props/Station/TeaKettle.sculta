@@ -1,0 +1,19 @@
+#@ {"budget": 3000, "kind": "ground", "require": ["Stove", "Burner", "Kettle", "KettleSpout", "KettleHandle", "SideShelf"],
+#@  "locators": {"SteamFX": {"at": [0.0, 0.33, 1.22]}, "CookieTinSpot": {"at": [-0.55, 0.0, 0.92]}, "UserSpot": {"at": [0, 0.8, 0], "yaw": 180}},
+#@  "notes": "Clover's Tea ritual: teal kettle on a little cream stove with a glowing burner; side shelf holds the CookieTin (CookieTinSpot). SteamFX at the spout tip."}
+# Tea kettle on a little stove. Front = +Y, up = +Z.
+Stove = m_cream(box(0.6, 0.55, 0.8, at=(0, 0, 0.4)) | bevel(vertical, 0.06) | bevel(top_rim, 0.02))
+StoveTop = m_dark(box(0.56, 0.5, 0.04, at=(0, 0, 0.82)))
+OvenDoor = m_tangerine(box(0.42, 0.04, 0.34, at=(0, 0.28, 0.38)) | bevel(all, 0.02))
+OvenWindow = m_glowwarm(box(0.26, 0.02, 0.14, at=(0, 0.3, 0.4)))
+Knobs = m_teal([cyl(0.03, 0.04, segs=6, axis=y, at=(-0.18 + 0.12 * i, 0.29, 0.68)) for i in range(4)])
+StoveFeet = m_dark([box(0.07, 0.07, 0.05, at=(0.24 * (2 * (i % 2) - 1), 0.2 * (2 * floor(i / 2) - 1), 0.025)) for i in range(4)])
+Burner = m_glowtan(torus(0.11, 0.018, segs=10, rings=4, at=(0, 0, 0.845)))
+_kp = [(0, 0.85), (0.16, 0.85), (0.2, 0.9), (0.21, 0.98), (0.18, 1.06), (0.1, 1.11), (0, 1.12)]
+Kettle = m_teal(revolve(_kp, segs=12))
+KettleLid = m_cream(cone(0.11, 0.07, 0.04, segs=10, z0=1.1) | add(sphere(0.035, segs=6, rings=4, at=(0, 0, 1.17))))
+KettleSpout = m_teal(tube([(0, 0.15, 0.95), (0, 0.24, 1.04), (0, 0.32, 1.17)], r=0.028))
+KettleHandle = m_tangerine(arc_tube(center=(0, 0, 1.12), rx=0.13, rz=0.1, start=-90, end=90, r=0.018, segs=6) | rot(0, 0, 90))
+SideShelf = m_wood(box(0.36, 0.4, 0.04, at=(-0.48, 0, 0.88)) | bevel(all, 0.01))
+ShelfBracket = m_dark(box(0.04, 0.3, 0.12, at=(-0.32, 0, 0.82)))
+Teacup = m_cream(cyl(0.045, 0.06, segs=8, at=(-0.48, 0.08, 0.93)) | cut(cyl(0.035, 0.06, segs=8, at=(-0.48, 0.08, 0.95))))

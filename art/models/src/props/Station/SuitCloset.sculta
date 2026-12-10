@@ -1,0 +1,21 @@
+#@ {"budget": 3000, "kind": "ground", "allow_offcentre": true, "require": ["Locker", "Door", "SpareSuit"],
+#@  "pivots": {"Door": [0.55, 0.3, 1.0]},
+#@  "locators": {"UserSpot": {"at": [0, 1.0, 0], "yaw": 180}},
+#@  "notes": "Open suit locker with a spare cream/tangerine/teal suit, bubble helmet on the top shelf, boots below. Door is a child pivoted on its hinge (rotate about local Y)."}
+# Suit closet. Front (open side) = +Y, up = +Z.
+Locker = m_plum(box(1.2, 0.65, 2.2, at=(0, 0, 1.1)) | bevel(vertical, 0.05) | cut(box(1.04, 0.7, 2.0, at=(0, 0.1, 1.1))))
+TopShelf = m_cream(box(1.04, 0.55, 0.04, at=(0, 0.02, 1.75)))
+HangRod = m_steel(cyl(0.02, 1.04, segs=6, axis=x, at=(0, 0, 1.62)))
+Door = m_cream(box(0.06, 1.1, 2.0, at=(0.58, 0.85, 1.1)) | bevel(all, 0.02) | add(box(0.08, 0.6, 0.12, at=(0.58, 0.85, 1.6))))
+DoorVents = m_tangerine([box(0.09, 0.6, 0.04, at=(0.58, 0.85, 1.75 + 0.08 * i)) for i in range(2)])
+# spare suit on a hanger
+_torso = sphere(1, segs=8, rings=5) | scale(0.24, 0.16, 0.32) | move(0, 0.02, 1.2)
+_legs = [cyl(0.085, 0.45, segs=6, at=(0.1 * (2 * i - 1), 0.02, 0.78)) for i in range(2)]
+_arms = [cyl(0.065, 0.4, segs=6, at=(0.27 * (2 * i - 1), 0.02, 1.2)) | rot(0, 0, 0) for i in range(2)]
+SpareSuit = m_cream(union([_torso]) | add(_legs) | add(_arms))
+SuitTrim = m_tangerine([sphere(0.1, segs=6, rings=4, at=(0.24 * (2 * i - 1), 0.02, 1.42)) for i in range(2)])
+SuitCollar = m_teal(torus(0.13, 0.035, segs=8, rings=4, at=(0, 0.02, 1.5)))
+Hanger = m_steel(union([arc_tube(center=(0, 0.02, 1.48), rx=0.25, rz=0.1, start=90, end=270, r=0.012, segs=4) | rot(0, 0, 0), cyl(0.01, 0.12, segs=4, at=(0, 0.02, 1.58))]))
+Boots = m_tangerine([box(0.14, 0.22, 0.12, at=(0.12 * (2 * i - 1), 0.08, 0.06)) | bevel(all, 0.03) for i in range(2)])
+Helmet = m_glass(sphere(0.2, segs=10, rings=6, at=(0, 0.0, 1.97)))
+HelmetRing = m_teal(torus(0.16, 0.03, segs=10, rings=4, at=(0, 0.0, 1.81)))

@@ -1,0 +1,11 @@
+#@ {"budget": 500, "kind": "ground", "notes": "First Landing Photo (Hollyhock History curio, ~0.42 m): wooden picture frame leaning back on a little strut; the photo shows a lilac hill under a deep-blue starry sky with a tangerine teacup ship, a planted flag and a tiny cream explorer."}
+# First Landing Photo. Front = +Y (photo), up = +Z, origin at base centre.
+# Photo shapes are drawn as 2D (x, height) outlines, extruded a hair in front of the photo plane, then leaned with the frame.
+def m_sky(m) = mat(m, "PhotoSky", color=(0.17, 0.2, 0.36), roughness=0.85)
+def lean(m) = m | rot(12, 0, 0) | move(0, 0.07, 0.006)
+def onphoto(m) = lean(m | rot(90, 0, 0))
+Frame = m_wood(union([lean(box(0.42, 0.05, 0.34, at=(0, 0, 0.17)) | bevel(all, 0.015) | cut(box(0.32, 0.1, 0.24, at=(0, 0, 0.17)))), tube([(0, -0.005, 0.24), (0, -0.13, 0.012)], r=0.016, segs=4)]))
+Photo = m_sky(lean(box(0.33, 0.02, 0.25, at=(0, 0, 0.17))))
+Ground = m_lilac(onphoto(extrude2d([(-0.16, 0.05), (0.16, 0.05), (0.16, 0.11), (0.08, 0.13), (0.0, 0.125), (-0.09, 0.14), (-0.16, 0.12)], -0.016, -0.009)))
+Ship = m_tangerine(onphoto(union([extrude2d([(-0.11, 0.135), (-0.03, 0.13), (-0.02, 0.2), (-0.12, 0.205)], -0.02, -0.009), extrude2d([(0.07, 0.12), (0.08, 0.12), (0.08, 0.235), (0.07, 0.235)], -0.02, -0.009), extrude2d([(0.08, 0.235), (0.13, 0.215), (0.08, 0.195)], -0.02, -0.009), torus(0.026, 0.008, segs=8, rings=3, at=(-0.022, 0.172, -0.0145)), extrude2d([(-0.1, 0.205), (-0.04, 0.203), (-0.07, 0.225)], -0.02, -0.009)])))
+Stars = m_cream(onphoto(union([extrude2d([(-0.04, 0.265), (-0.034, 0.251), (-0.02, 0.245), (-0.034, 0.239), (-0.04, 0.225), (-0.046, 0.239), (-0.06, 0.245), (-0.046, 0.251)], -0.02, -0.009), extrude2d([(0.03, 0.128), (0.05, 0.128), (0.05, 0.158), (0.03, 0.158)], -0.02, -0.009), cyl(0.012, 0.011, segs=6, at=(0.04, 0.17, -0.0145)), cyl(0.008, 0.011, segs=6, at=(-0.13, 0.26, -0.0145)), cyl(0.006, 0.011, segs=6, at=(0.12, 0.27, -0.0145)), cyl(0.007, 0.011, segs=6, at=(0.03, 0.27, -0.0145))])))

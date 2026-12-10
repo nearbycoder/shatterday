@@ -1,0 +1,27 @@
+#@ {"budget": 3000, "kind": "ground", "require": ["Counter", "CounterTop", "GemScale", "Screen", "ScreenGlow"],
+#@  "locators": {"MossbySpot": {"at": [0, -0.9, 0], "yaw": 0}, "CustomerSpot": {"at": [0, 1.1, 0], "yaw": 180},
+#@               "ScaleTray": {"at": [-0.62, 0.05, 1.32]}},
+#@  "notes": "Moss & Mole Trading Post counter. Customer (Pip) side = +Z, Mossby stands behind (-Z). Screen faces the customer."}
+# Mossby's trade counter. Front (customer side) = +Y, up = +Z.
+Counter = m_moss(box(2.4, 0.8, 1.0, at=(0, 0, 0.5)) | bevel(vertical, 0.08))
+Panels = m_leaf([box(0.62, 0.04, 0.6, at=(-0.75 + 0.75 * i, 0.405, 0.5)) | bevel(all, 0.015) for i in range(3)])
+Kickplate = m_wood(box(2.44, 0.84, 0.12, at=(0, 0, 0.06)))
+CounterTop = m_wood(box(2.6, 1.0, 0.1, at=(0, 0.02, 1.05)) | bevel(all, 0.03))
+# brass gem scale (left)
+_sbase = cyl(0.14, 0.04, segs=8, at=(-0.62, 0.05, 1.12))
+_post = cyl(0.025, 0.42, segs=6, at=(-0.62, 0.05, 1.33))
+_beam = box(0.62, 0.035, 0.035, at=(-0.62, 0.05, 1.54))
+_pans = [cyl(0.13, 0.025, segs=8, at=(-0.62 + 0.3 * (2 * i - 1), 0.05, 1.36)) for i in range(2)]
+_hang = [cyl(0.008, 0.17, segs=4, at=(-0.62 + 0.3 * (2 * i - 1), 0.05, 1.455)) for i in range(2)]
+GemScale = m_brass(union([_sbase, _post, _beam]) | add(_pans) | add(_hang))
+ScaleGems = ore([crystal(0.03, 0.03, -0.92, 0.05, 1.37, 0, 20), crystal(0.025, 0.025, -0.88, 0.02, 1.37, -15, -10)], "Ore_DisplayTeal", 0.30, 0.95, 0.85, 1.5)
+# screen (right), facing the customer
+Screen = m_dark(box(0.62, 0.06, 0.44, at=(0.6, 0.1, 1.48)) | bevel(all, 0.03) | rot(-8, 0, 0))
+ScreenGlow = m_screen(box(0.52, 0.02, 0.34, at=(0.6, 0.135, 1.48)) | rot(-8, 0, 0))
+ScreenStand = m_dark(union([cyl(0.03, 0.2, segs=6, at=(0.6, 0.06, 1.2)), box(0.26, 0.16, 0.03, at=(0.6, 0.06, 1.115))]))
+# little ore basket on the front ledge + bell
+OreBasket = m_wood(cyl(0.22, 0.16, segs=8, at=(0.05, 0.25, 1.18)) | cut(cyl(0.19, 0.2, segs=8, at=(0.05, 0.25, 1.24))))
+BasketGems = ore([crystal(0.035, 0.04, 0.05 + 0.08 * cos(2 * pi * i / 4), 0.25 + 0.08 * sin(2 * pi * i / 4), 1.13, 12 * (i % 2), -15 + 10 * i) for i in range(4)], "Ore_DisplayPink", 1.0, 0.55, 0.75, 1.5)
+Bell = m_brass(sphere(0.06, segs=8, rings=4, at=(1.05, 0.3, 1.12)) | cut(box(0.2, 0.2, 0.1, at=(1.05, 0.3, 1.05))) | add(sphere(0.015, segs=6, rings=3, at=(1.05, 0.3, 1.19))))
+Sign = m_tangerine(box(0.9, 0.06, 0.22, at=(0, -0.38, 1.85)) | bevel(all, 0.03))
+SignPosts = m_wood([cyl(0.025, 0.7, segs=6, at=(-0.35 + 0.7 * i, -0.38, 1.45)) for i in range(2)])

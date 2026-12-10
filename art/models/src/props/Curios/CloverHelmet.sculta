@@ -1,0 +1,8 @@
+#@ {"budget": 600, "kind": "ground", "notes": "Clover's Old Helmet (Hollyhock History curio, ~0.5 m): vintage round cream space helmet with a domed glass visor (dark inside), brass visor rim + neck collar, tangerine ear cans and a little steel antenna with a bobble."}
+# Clover's Old Helmet. Front = +Y (visor), up = +Z, origin at base centre.
+Shell = m_cream(sphere(0.22, segs=10, rings=7, at=(0, 0, 0.27)) | cut(cyl(0.13, 0.3, segs=10, axis=y, at=(0, 0.2, 0.29))))
+Interior = m_dark(cyl(0.135, 0.06, segs=10, axis=y, at=(0, 0.1, 0.29)))
+Visor = m_glass(sphere(1, segs=10, rings=5) | scale(0.136, 0.07, 0.136) | move(0, 0.165, 0.29))
+Trim = m_brass(torus(0.137, 0.022, segs=10, rings=3) | rot(90, 0, 0) | move(0, 0.178, 0.29) | add(cyl(0.155, 0.075, segs=10, z0=0) | bevel(top_rim, 0.02)))
+Ears = m_tangerine([cyl(0.06, 0.05, segs=8, axis=x, at=(0.205 * (2 * i - 1), -0.01, 0.28)) for i in range(2)] | add(sphere(0.028, segs=6, rings=4, at=(0.24, -0.01, 0.53))))
+Antenna = m_steel(cyl(0.011, 0.2, segs=5, at=(0.24, -0.01, 0.42)))

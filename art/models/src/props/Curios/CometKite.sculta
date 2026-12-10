@@ -1,0 +1,12 @@
+#@ {"budget": 600, "kind": "ground", "notes": "Comet Kite (Toys & Games curio, ~0.62 m): diamond kite leaning back on its streaming cream tail - teal sail with cream quarter panels, a glowing tangerine comet painted across it, wooden cross spars and tangerine bows along the tail."}
+# Comet Kite. Front = +Y (painted face), up = +Z, origin at base centre.
+# Sail shapes are drawn as 2D (x, height) outlines; rot(90,0,0) stands them up facing +Y, lean() tips the kite back.
+def lean(m) = m | rot(10, 0, 0) | move(-0.05, 0, 0)
+def upright(m) = lean(m | rot(90, 0, 0))
+SailA = m_teal(upright(extrude2d([(0, 0.62), (0.17, 0.42), (0, 0.18), (-0.17, 0.42)], -0.008, 0.008)))
+SailB = m_cream(upright(union([extrude2d([(0.006, 0.426), (0.158, 0.426), (0.006, 0.6)], -0.014, -0.007), extrude2d([(-0.006, 0.414), (-0.158, 0.414), (-0.006, 0.2)], -0.014, -0.007)])))
+Spars = m_wood(lean(union([box(0.018, 0.018, 0.44, at=(0, -0.017, 0.4)), box(0.34, 0.018, 0.018, at=(0, -0.017, 0.42))])))
+Comet = m_glowtan(upright(union([cyl(0.042, 0.007, segs=8, at=(0.06, 0.5, -0.0165)), extrude2d([(0.03, 0.525), (0.085, 0.47), (-0.09, 0.35)], -0.02, -0.013), extrude2d([(0.07, 0.535), (0.1, 0.51), (0.02, 0.43)], -0.02, -0.013)])))
+Tail = m_cream(tube([(-0.05, -0.031, 0.177), (-0.01, -0.02, 0.11), (0.05, -0.03, 0.05), (0.13, 0.0, 0.013), (0.21, 0.03, 0.011), (0.28, 0.0, 0.011)], r=0.01, segs=5))
+def bow(x, y, z, a) = union([sphere(1, segs=5, rings=3) | scale(0.03, 0.018, 0.012) | move(0.026 * (2 * j - 1), 0, 0) for j in range(2)]) | rot(0, 0, a) | move(x, y, z)
+Bows = m_tangerine([bow(-0.01, -0.02, 0.11, 0) | rot(0, 0, 0), bow(0.13, 0.0, 0.013, 80), bow(0.235, 0.022, 0.012, 110)])

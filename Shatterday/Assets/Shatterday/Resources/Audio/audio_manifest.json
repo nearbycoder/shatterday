@@ -1,0 +1,1552 @@
+{
+  "music": [
+    {
+      "id": "title_theme",
+      "file": "Audio/Music/title_theme",
+      "loop": true,
+      "bpm": 100,
+      "mood": "wonder, hopeful, playful",
+      "duration": 87.0
+    },
+    {
+      "id": "turnip_morning",
+      "file": "Audio/Music/turnip_morning",
+      "loop": true,
+      "bpm": 92,
+      "mood": "calm, cozy, morning",
+      "duration": 114.78
+    },
+    {
+      "id": "dig_calm",
+      "file": "Audio/Music/dig_calm",
+      "loop": true,
+      "bpm": 96,
+      "mood": "calm, curious, exploring",
+      "duration": 120.0
+    },
+    {
+      "id": "dig_mid",
+      "file": "Audio/Music/dig_mid",
+      "loop": true,
+      "bpm": 112,
+      "mood": "driving, upbeat, busy",
+      "duration": 124.3
+    },
+    {
+      "id": "dig_tense",
+      "file": "Audio/Music/dig_tense",
+      "loop": true,
+      "bpm": 128,
+      "mood": "urgent, hurry, still fun",
+      "duration": 89.53
+    },
+    {
+      "id": "shop_jingle",
+      "file": "Audio/Music/shop_jingle",
+      "loop": true,
+      "bpm": 112,
+      "mood": "cheerful, welcoming, shop",
+      "duration": 17.5
+    },
+    {
+      "id": "victory_festival",
+      "file": "Audio/Music/victory_festival",
+      "loop": false,
+      "bpm": 120,
+      "mood": "joyful, triumphant, festival",
+      "duration": 85.85
+    },
+    {
+      "id": "impact_sad",
+      "file": "Audio/Music/impact_sad",
+      "loop": false,
+      "bpm": 70,
+      "mood": "bittersweet, gentle, hopeful",
+      "duration": 43.09
+    },
+    {
+      "id": "menu_ambient_space",
+      "file": "Audio/Music/menu_ambient_space",
+      "loop": true,
+      "mood": "ambient, dreamy, space",
+      "duration": 55.1
+    }
+  ],
+  "sfx": [
+    {
+      "id": "pick_tap",
+      "file": "Audio/SFX/pick_tap_1",
+      "volume": 0.7,
+      "variants": [
+        "Audio/SFX/pick_tap_1",
+        "Audio/SFX/pick_tap_2",
+        "Audio/SFX/pick_tap_3"
+      ],
+      "loop": false,
+      "duration": 0.32
+    },
+    {
+      "id": "hammer_thump",
+      "file": "Audio/SFX/hammer_thump_1",
+      "volume": 0.8,
+      "variants": [
+        "Audio/SFX/hammer_thump_1",
+        "Audio/SFX/hammer_thump_2",
+        "Audio/SFX/hammer_thump_3"
+      ],
+      "loop": false,
+      "duration": 0.46
+    },
+    {
+      "id": "drill_loop",
+      "file": "Audio/SFX/drill_loop",
+      "volume": 0.6,
+      "variants": [
+        "Audio/SFX/drill_loop"
+      ],
+      "loop": true,
+      "duration": 4.0
+    },
+    {
+      "id": "laser_loop",
+      "file": "Audio/SFX/laser_loop",
+      "volume": 0.6,
+      "variants": [
+        "Audio/SFX/laser_loop"
+      ],
+      "loop": true,
+      "duration": 4.0
+    },
+    {
+      "id": "plasma_loop",
+      "file": "Audio/SFX/plasma_loop",
+      "volume": 0.6,
+      "variants": [
+        "Audio/SFX/plasma_loop"
+      ],
+      "loop": true,
+      "duration": 4.0
+    },
+    {
+      "id": "swarm_launch",
+      "file": "Audio/SFX/swarm_launch_1",
+      "volume": 0.7,
+      "variants": [
+        "Audio/SFX/swarm_launch_1",
+        "Audio/SFX/swarm_launch_2",
+        "Audio/SFX/swarm_launch_3"
+      ],
+      "loop": false,
+      "duration": 1.0
+    },
+    {
+      "id": "swarm_impact",
+      "file": "Audio/SFX/swarm_impact_1",
+      "volume": 0.6,
+      "variants": [
+        "Audio/SFX/swarm_impact_1",
+        "Audio/SFX/swarm_impact_2",
+        "Audio/SFX/swarm_impact_3"
+      ],
+      "loop": false,
+      "duration": 0.6
+    },
+    {
+      "id": "rock_crumble",
+      "file": "Audio/SFX/rock_crumble_1",
+      "volume": 0.7,
+      "variants": [
+        "Audio/SFX/rock_crumble_1",
+        "Audio/SFX/rock_crumble_2",
+        "Audio/SFX/rock_crumble_3"
+      ],
+      "loop": false,
+      "duration": 0.88
+    },
+    {
+      "id": "ore_pickup",
+      "file": "Audio/SFX/ore_pickup_1",
+      "volume": 0.6,
+      "variants": [
+        "Audio/SFX/ore_pickup_1",
+        "Audio/SFX/ore_pickup_2",
+        "Audio/SFX/ore_pickup_3"
+      ],
+      "loop": false,
+      "duration": 0.6
+    },
+    {
+      "id": "ore_pickup_rare",
+      "file": "Audio/SFX/ore_pickup_rare",
+      "volume": 0.8,
+      "variants": [
+        "Audio/SFX/ore_pickup_rare"
+      ],
+      "loop": false,
+      "duration": 1.48
+    },
+    {
+      "id": "moonmilk_pop",
+      "file": "Audio/SFX/moonmilk_pop_1",
+      "volume": 0.8,
+      "variants": [
+        "Audio/SFX/moonmilk_pop_1",
+        "Audio/SFX/moonmilk_pop_2"
+      ],
+      "loop": false,
+      "duration": 0.56
+    },
+    {
+      "id": "jetpack_loop",
+      "file": "Audio/SFX/jetpack_loop",
+      "volume": 0.5,
+      "variants": [
+        "Audio/SFX/jetpack_loop"
+      ],
+      "loop": true,
+      "duration": 4.0
+    },
+    {
+      "id": "jetpack_start",
+      "file": "Audio/SFX/jetpack_start",
+      "volume": 0.7,
+      "variants": [
+        "Audio/SFX/jetpack_start"
+      ],
+      "loop": false,
+      "duration": 0.8
+    },
+    {
+      "id": "footstep_rock",
+      "file": "Audio/SFX/footstep_rock_1",
+      "volume": 0.5,
+      "variants": [
+        "Audio/SFX/footstep_rock_1",
+        "Audio/SFX/footstep_rock_2",
+        "Audio/SFX/footstep_rock_3",
+        "Audio/SFX/footstep_rock_4"
+      ],
+      "loop": false,
+      "duration": 0.48
+    },
+    {
+      "id": "land_thud",
+      "file": "Audio/SFX/land_thud_1",
+      "volume": 0.7,
+      "variants": [
+        "Audio/SFX/land_thud_1",
+        "Audio/SFX/land_thud_2"
+      ],
+      "loop": false,
+      "duration": 0.36
+    },
+    {
+      "id": "bungee_zip",
+      "file": "Audio/SFX/bungee_zip",
+      "volume": 0.7,
+      "variants": [
+        "Audio/SFX/bungee_zip"
+      ],
+      "loop": false,
+      "duration": 0.83
+    },
+    {
+      "id": "scanner_ping",
+      "file": "Audio/SFX/scanner_ping",
+      "volume": 0.7,
+      "variants": [
+        "Audio/SFX/scanner_ping"
+      ],
+      "loop": false,
+      "duration": 1.48
+    },
+    {
+      "id": "air_alert_beep",
+      "file": "Audio/SFX/air_alert_beep",
+      "volume": 0.8,
+      "variants": [
+        "Audio/SFX/air_alert_beep"
+      ],
+      "loop": false,
+      "duration": 0.35
+    },
+    {
+      "id": "air_critical_alarm",
+      "file": "Audio/SFX/air_critical_alarm",
+      "volume": 0.8,
+      "variants": [
+        "Audio/SFX/air_critical_alarm"
+      ],
+      "loop": false,
+      "duration": 1.48
+    },
+    {
+      "id": "blackout_whoosh",
+      "file": "Audio/SFX/blackout_whoosh",
+      "volume": 0.8,
+      "variants": [
+        "Audio/SFX/blackout_whoosh"
+      ],
+      "loop": false,
+      "duration": 1.72
+    },
+    {
+      "id": "teacup_launch",
+      "file": "Audio/SFX/teacup_launch",
+      "volume": 0.8,
+      "variants": [
+        "Audio/SFX/teacup_launch"
+      ],
+      "loop": false,
+      "duration": 1.83
+    },
+    {
+      "id": "teacup_land",
+      "file": "Audio/SFX/teacup_land",
+      "volume": 0.8,
+      "variants": [
+        "Audio/SFX/teacup_land"
+      ],
+      "loop": false,
+      "duration": 2.0
+    },
+    {
+      "id": "door_hiss",
+      "file": "Audio/SFX/door_hiss",
+      "volume": 0.7,
+      "variants": [
+        "Audio/SFX/door_hiss"
+      ],
+      "loop": false,
+      "duration": 1.2
+    },
+    {
+      "id": "cash_register",
+      "file": "Audio/SFX/cash_register",
+      "volume": 0.8,
+      "variants": [
+        "Audio/SFX/cash_register"
+      ],
+      "loop": false,
+      "duration": 0.65
+    },
+    {
+      "id": "sell_coins_cascade",
+      "file": "Audio/SFX/sell_coins_cascade",
+      "volume": 0.8,
+      "variants": [
+        "Audio/SFX/sell_coins_cascade"
+      ],
+      "loop": false,
+      "duration": 1.95
+    },
+    {
+      "id": "upgrade_buy",
+      "file": "Audio/SFX/upgrade_buy",
+      "volume": 0.8,
+      "variants": [
+        "Audio/SFX/upgrade_buy"
+      ],
+      "loop": false,
+      "duration": 1.2
+    },
+    {
+      "id": "cant_afford",
+      "file": "Audio/SFX/cant_afford",
+      "volume": 0.7,
+      "variants": [
+        "Audio/SFX/cant_afford"
+      ],
+      "loop": false,
+      "duration": 0.48
+    },
+    {
+      "id": "ui_click",
+      "file": "Audio/SFX/ui_click",
+      "volume": 0.6,
+      "variants": [
+        "Audio/SFX/ui_click"
+      ],
+      "loop": false,
+      "duration": 0.09
+    },
+    {
+      "id": "ui_hover",
+      "file": "Audio/SFX/ui_hover",
+      "volume": 0.4,
+      "variants": [
+        "Audio/SFX/ui_hover"
+      ],
+      "loop": false,
+      "duration": 0.48
+    },
+    {
+      "id": "ui_back",
+      "file": "Audio/SFX/ui_back",
+      "volume": 0.6,
+      "variants": [
+        "Audio/SFX/ui_back"
+      ],
+      "loop": false,
+      "duration": 0.42
+    },
+    {
+      "id": "toast_pop",
+      "file": "Audio/SFX/toast_pop",
+      "volume": 0.6,
+      "variants": [
+        "Audio/SFX/toast_pop"
+      ],
+      "loop": false,
+      "duration": 0.2
+    },
+    {
+      "id": "achievement_fanfare",
+      "file": "Audio/SFX/achievement_fanfare",
+      "volume": 0.8,
+      "variants": [
+        "Audio/SFX/achievement_fanfare"
+      ],
+      "loop": false,
+      "duration": 2.48
+    },
+    {
+      "id": "request_complete",
+      "file": "Audio/SFX/request_complete",
+      "volume": 0.8,
+      "variants": [
+        "Audio/SFX/request_complete"
+      ],
+      "loop": false,
+      "duration": 1.48
+    },
+    {
+      "id": "find_curio",
+      "file": "Audio/SFX/find_curio",
+      "volume": 0.8,
+      "variants": [
+        "Audio/SFX/find_curio"
+      ],
+      "loop": false,
+      "duration": 2.48
+    },
+    {
+      "id": "collection_complete",
+      "file": "Audio/SFX/collection_complete",
+      "volume": 0.8,
+      "variants": [
+        "Audio/SFX/collection_complete"
+      ],
+      "loop": false,
+      "duration": 3.0
+    },
+    {
+      "id": "popper_fuse",
+      "file": "Audio/SFX/popper_fuse",
+      "volume": 0.7,
+      "variants": [
+        "Audio/SFX/popper_fuse"
+      ],
+      "loop": false,
+      "duration": 1.48
+    },
+    {
+      "id": "popper_blast",
+      "file": "Audio/SFX/popper_blast",
+      "volume": 0.9,
+      "variants": [
+        "Audio/SFX/popper_blast"
+      ],
+      "loop": false,
+      "duration": 1.48
+    },
+    {
+      "id": "rocket_tunnel",
+      "file": "Audio/SFX/rocket_tunnel",
+      "volume": 0.8,
+      "variants": [
+        "Audio/SFX/rocket_tunnel"
+      ],
+      "loop": false,
+      "duration": 1.85
+    },
+    {
+      "id": "gulp_seed",
+      "file": "Audio/SFX/gulp_seed",
+      "volume": 0.9,
+      "variants": [
+        "Audio/SFX/gulp_seed"
+      ],
+      "loop": false,
+      "duration": 2.06
+    },
+    {
+      "id": "cannon_pea_pop",
+      "file": "Audio/SFX/cannon_pea_pop",
+      "volume": 0.6,
+      "variants": [
+        "Audio/SFX/cannon_pea_pop"
+      ],
+      "loop": false,
+      "duration": 0.29
+    },
+    {
+      "id": "cannon_acorn_rapid",
+      "file": "Audio/SFX/cannon_acorn_rapid",
+      "volume": 0.6,
+      "variants": [
+        "Audio/SFX/cannon_acorn_rapid"
+      ],
+      "loop": false,
+      "duration": 0.4
+    },
+    {
+      "id": "cannon_root_rumble",
+      "file": "Audio/SFX/cannon_root_rumble",
+      "volume": 0.7,
+      "variants": [
+        "Audio/SFX/cannon_root_rumble"
+      ],
+      "loop": false,
+      "duration": 2.0
+    },
+    {
+      "id": "cannon_rail_zap",
+      "file": "Audio/SFX/cannon_rail_zap",
+      "volume": 0.7,
+      "variants": [
+        "Audio/SFX/cannon_rail_zap"
+      ],
+      "loop": false,
+      "duration": 1.2
+    },
+    {
+      "id": "cannon_mortar_boom",
+      "file": "Audio/SFX/cannon_mortar_boom",
+      "volume": 0.8,
+      "variants": [
+        "Audio/SFX/cannon_mortar_boom"
+      ],
+      "loop": false,
+      "duration": 1.34
+    },
+    {
+      "id": "cannon_rocket_salvo",
+      "file": "Audio/SFX/cannon_rocket_salvo",
+      "volume": 0.7,
+      "variants": [
+        "Audio/SFX/cannon_rocket_salvo"
+      ],
+      "loop": false,
+      "duration": 0.82
+    },
+    {
+      "id": "cannon_sunflower_beam",
+      "file": "Audio/SFX/cannon_sunflower_beam",
+      "volume": 0.7,
+      "variants": [
+        "Audio/SFX/cannon_sunflower_beam"
+      ],
+      "loop": false,
+      "duration": 2.3
+    },
+    {
+      "id": "cannon_sky_rake",
+      "file": "Audio/SFX/cannon_sky_rake",
+      "volume": 0.7,
+      "variants": [
+        "Audio/SFX/cannon_sky_rake"
+      ],
+      "loop": false,
+      "duration": 3.0
+    },
+    {
+      "id": "cannon_seed_of_night",
+      "file": "Audio/SFX/cannon_seed_of_night",
+      "volume": 0.9,
+      "variants": [
+        "Audio/SFX/cannon_seed_of_night"
+      ],
+      "loop": false,
+      "duration": 2.14
+    },
+    {
+      "id": "pebble_shower_warning",
+      "file": "Audio/SFX/pebble_shower_warning",
+      "volume": 0.8,
+      "variants": [
+        "Audio/SFX/pebble_shower_warning"
+      ],
+      "loop": false,
+      "duration": 1.85
+    },
+    {
+      "id": "sun_sneeze_warning",
+      "file": "Audio/SFX/sun_sneeze_warning",
+      "volume": 0.8,
+      "variants": [
+        "Audio/SFX/sun_sneeze_warning"
+      ],
+      "loop": false,
+      "duration": 1.6
+    },
+    {
+      "id": "grumble_rumble",
+      "file": "Audio/SFX/grumble_rumble",
+      "volume": 0.8,
+      "variants": [
+        "Audio/SFX/grumble_rumble"
+      ],
+      "loop": false,
+      "duration": 2.3
+    },
+    {
+      "id": "drone_hum_loop",
+      "file": "Audio/SFX/drone_hum_loop",
+      "volume": 0.4,
+      "variants": [
+        "Audio/SFX/drone_hum_loop"
+      ],
+      "loop": true,
+      "duration": 4.0
+    },
+    {
+      "id": "tea_pour",
+      "file": "Audio/SFX/tea_pour",
+      "volume": 0.7,
+      "variants": [
+        "Audio/SFX/tea_pour"
+      ],
+      "loop": false,
+      "duration": 1.54
+    },
+    {
+      "id": "cookie_crunch",
+      "file": "Audio/SFX/cookie_crunch",
+      "volume": 0.7,
+      "variants": [
+        "Audio/SFX/cookie_crunch"
+      ],
+      "loop": false,
+      "duration": 0.68
+    },
+    {
+      "id": "water_leaf",
+      "file": "Audio/SFX/water_leaf",
+      "volume": 0.6,
+      "variants": [
+        "Audio/SFX/water_leaf"
+      ],
+      "loop": false,
+      "duration": 1.47
+    },
+    {
+      "id": "sleep_snore",
+      "file": "Audio/SFX/sleep_snore",
+      "volume": 0.6,
+      "variants": [
+        "Audio/SFX/sleep_snore"
+      ],
+      "loop": false,
+      "duration": 2.23
+    },
+    {
+      "id": "kettle_whistle",
+      "file": "Audio/SFX/kettle_whistle",
+      "volume": 0.6,
+      "variants": [
+        "Audio/SFX/kettle_whistle"
+      ],
+      "loop": false,
+      "duration": 2.48
+    }
+  ],
+  "voices": {
+    "clover": {
+      "voice_id": "0rEo3eAjssGDUCXHYENf",
+      "name": "Grandma Rachel - Wise Southern Senior (ElevenLabs library)",
+      "model_id": "eleven_v3"
+    },
+    "grumble": {
+      "voice_id": "6qtlupOXBYtv2nYY2VgL",
+      "name": "Grav - Deep, Dark & Sinister (ElevenLabs library)",
+      "model_id": "eleven_v3"
+    },
+    "mossby": {
+      "voice_id": "7cOBG34AiHrAzs842Rdi",
+      "name": "Tarquin - Posh & English RP (ElevenLabs library)",
+      "model_id": "eleven_v3"
+    },
+    "pip": {
+      "voice_id": "rBkiq5ZQ43ogwd6i4uIQ",
+      "name": "Peanut - Tiny & Peppy (ElevenLabs library)",
+      "model_id": "eleven_v3"
+    }
+  },
+  "vo": [
+    {
+      "id": "clover_intro_1",
+      "speaker": "clover",
+      "file": "Audio/VO/clover_intro_1",
+      "text": "Testing, testing... is this thing on? Pip, dear, it's Grandma Clover at mission control. Welcome aboard the Turnip!",
+      "trigger": "clover.intro",
+      "voice_id": "0rEo3eAjssGDUCXHYENf",
+      "duration": 9.52
+    },
+    {
+      "id": "clover_intro_2",
+      "speaker": "clover",
+      "file": "Audio/VO/clover_intro_2",
+      "text": "See that big frowny rock out the window? That's the Big Grumble. It'll bump into Hollyhock in ninety days, unless we chip it down to size.",
+      "trigger": "clover.intro",
+      "voice_id": "0rEo3eAjssGDUCXHYENf",
+      "duration": 12.13
+    },
+    {
+      "id": "clover_intro_3",
+      "speaker": "clover",
+      "file": "Audio/VO/clover_intro_3",
+      "text": "Hop in the Teacup, dig up ore, and watch your air. When the bar gets low, you scoot back to the Teacup. No heroics!",
+      "trigger": "clover.intro",
+      "voice_id": "0rEo3eAjssGDUCXHYENf",
+      "duration": 12.38
+    },
+    {
+      "id": "clover_intro_4",
+      "speaker": "clover",
+      "file": "Audio/VO/clover_intro_4",
+      "text": "Mossby will buy everything you dig, and I'll keep the kettle warm. Now off you pop, sprout. Hollyhock's counting on you!",
+      "trigger": "clover.intro",
+      "voice_id": "0rEo3eAjssGDUCXHYENf",
+      "duration": 10.93
+    },
+    {
+      "id": "clover_morning_1",
+      "speaker": "clover",
+      "file": "Audio/VO/clover_morning_1",
+      "text": "Good morning, sprout! Tea's brewed, cookies are counted, and the Grumble still looks grumpy. Lovely day for digging!",
+      "trigger": "clover.morning",
+      "voice_id": "0rEo3eAjssGDUCXHYENf",
+      "duration": 9.86
+    },
+    {
+      "id": "clover_morning_2",
+      "speaker": "clover",
+      "file": "Audio/VO/clover_morning_2",
+      "text": "Rise and shine, Pip! I knitted you a new scarf. It's for your helmet. Don't ask how that works.",
+      "trigger": "clover.morning",
+      "voice_id": "0rEo3eAjssGDUCXHYENf",
+      "duration": 8.93
+    },
+    {
+      "id": "clover_morning_3",
+      "speaker": "clover",
+      "file": "Audio/VO/clover_morning_3",
+      "text": "Morning, dear! The Grumble snored all night. Sounded like a gravel truck gargling.",
+      "trigger": "clover.morning",
+      "voice_id": "0rEo3eAjssGDUCXHYENf",
+      "duration": 6.55
+    },
+    {
+      "id": "clover_morning_4",
+      "speaker": "clover",
+      "file": "Audio/VO/clover_morning_4",
+      "text": "Up and at 'em! Don't forget to water the leaf. It gets sulky if you skip it.",
+      "trigger": "clover.morning",
+      "voice_id": "0rEo3eAjssGDUCXHYENf",
+      "duration": 5.7
+    },
+    {
+      "id": "clover_morning_5",
+      "speaker": "clover",
+      "file": "Audio/VO/clover_morning_5",
+      "text": "Good morning! I checked the charts, and the Grumble is definitely smaller. Well... a smidge. A smidge counts!",
+      "trigger": "clover.morning",
+      "voice_id": "0rEo3eAjssGDUCXHYENf",
+      "duration": 10.54
+    },
+    {
+      "id": "clover_morning_6",
+      "speaker": "clover",
+      "file": "Audio/VO/clover_morning_6",
+      "text": "Another Shatterday, another adventure. Pack your courage, and a spare sock.",
+      "trigger": "clover.morning",
+      "voice_id": "0rEo3eAjssGDUCXHYENf",
+      "duration": 6.46
+    },
+    {
+      "id": "clover_morning_7",
+      "speaker": "clover",
+      "file": "Audio/VO/clover_morning_7",
+      "text": "Morning, Pip! When I was a miner, we dug with spoons. Uphill. Both ways. You've got it easy!",
+      "trigger": "clover.morning",
+      "voice_id": "0rEo3eAjssGDUCXHYENf",
+      "duration": 9.51
+    },
+    {
+      "id": "clover_morning_8",
+      "speaker": "clover",
+      "file": "Audio/VO/clover_morning_8",
+      "text": "Wakey wakey! The cookie tin is full, the Teacup is warm, and I believe in you.",
+      "trigger": "clover.morning",
+      "voice_id": "0rEo3eAjssGDUCXHYENf",
+      "duration": 9.33
+    },
+    {
+      "id": "clover_request_offered_1",
+      "speaker": "clover",
+      "file": "Audio/VO/clover_request_offered_1",
+      "text": "I've got a few little jobs for you today. Pick whichever one tickles your whiskers.",
+      "trigger": "clover.request_offered",
+      "voice_id": "0rEo3eAjssGDUCXHYENf",
+      "duration": 5.78
+    },
+    {
+      "id": "clover_request_offered_2",
+      "speaker": "clover",
+      "file": "Audio/VO/clover_request_offered_2",
+      "text": "Requests are in! Do one for your old gran, and there's a treat in it for you.",
+      "trigger": "clover.request_offered",
+      "voice_id": "0rEo3eAjssGDUCXHYENf",
+      "duration": 6.26
+    },
+    {
+      "id": "clover_request_offered_3",
+      "speaker": "clover",
+      "file": "Audio/VO/clover_request_offered_3",
+      "text": "Fancy a challenge, sprout? Have a look at today's requests.",
+      "trigger": "clover.request_offered",
+      "voice_id": "0rEo3eAjssGDUCXHYENf",
+      "duration": 4.83
+    },
+    {
+      "id": "clover_request_complete_1",
+      "speaker": "clover",
+      "file": "Audio/VO/clover_request_complete_1",
+      "text": "Request complete! Oh, you clever bean. Your reward's on its way.",
+      "trigger": "clover.request_complete",
+      "voice_id": "0rEo3eAjssGDUCXHYENf",
+      "duration": 6.46
+    },
+    {
+      "id": "clover_request_complete_2",
+      "speaker": "clover",
+      "file": "Audio/VO/clover_request_complete_2",
+      "text": "You did it! I'm doing a little dance in my chair. Don't tell anyone.",
+      "trigger": "clover.request_complete",
+      "voice_id": "0rEo3eAjssGDUCXHYENf",
+      "duration": 7.85
+    },
+    {
+      "id": "clover_request_complete_3",
+      "speaker": "clover",
+      "file": "Audio/VO/clover_request_complete_3",
+      "text": "That's the job done! Gran is proud. Very proud indeed.",
+      "trigger": "clover.request_complete",
+      "voice_id": "0rEo3eAjssGDUCXHYENf",
+      "duration": 6.02
+    },
+    {
+      "id": "clover_air_low_1",
+      "speaker": "clover",
+      "file": "Audio/VO/clover_air_low_1",
+      "text": "Pip, your air's getting low. Time to start heading for the Teacup, dear.",
+      "trigger": "clover.air_low",
+      "voice_id": "0rEo3eAjssGDUCXHYENf",
+      "duration": 5.6
+    },
+    {
+      "id": "clover_air_low_2",
+      "speaker": "clover",
+      "file": "Audio/VO/clover_air_low_2",
+      "text": "Thirty seconds of air, sprout. Follow the arrow home!",
+      "trigger": "clover.air_low",
+      "voice_id": "0rEo3eAjssGDUCXHYENf",
+      "duration": 4.36
+    },
+    {
+      "id": "clover_air_low_3",
+      "speaker": "clover",
+      "file": "Audio/VO/clover_air_low_3",
+      "text": "Air's running thin! Wrap it up and scoot on back, please.",
+      "trigger": "clover.air_low",
+      "voice_id": "0rEo3eAjssGDUCXHYENf",
+      "duration": 4.56
+    },
+    {
+      "id": "clover_air_low_4",
+      "speaker": "clover",
+      "file": "Audio/VO/clover_air_low_4",
+      "text": "Mind your bubbles, Pip! The Teacup's waiting for you.",
+      "trigger": "clover.air_low",
+      "voice_id": "0rEo3eAjssGDUCXHYENf",
+      "duration": 3.86
+    },
+    {
+      "id": "clover_air_critical_1",
+      "speaker": "clover",
+      "file": "Audio/VO/clover_air_critical_1",
+      "text": "Ten seconds! Pip, home, now! Use the bungee if you have to!",
+      "trigger": "clover.air_critical",
+      "voice_id": "0rEo3eAjssGDUCXHYENf",
+      "duration": 6.0
+    },
+    {
+      "id": "clover_air_critical_2",
+      "speaker": "clover",
+      "file": "Audio/VO/clover_air_critical_2",
+      "text": "Air's nearly gone! Hurry, hurry, hurry!",
+      "trigger": "clover.air_critical",
+      "voice_id": "0rEo3eAjssGDUCXHYENf",
+      "duration": 3.09
+    },
+    {
+      "id": "clover_blackout_rescue_1",
+      "speaker": "clover",
+      "file": "Audio/VO/clover_blackout_rescue_1",
+      "text": "Gotcha! The rescue rocket's bringing you home. We lost some cargo, but I've still got you.",
+      "trigger": "clover.blackout_rescue",
+      "voice_id": "0rEo3eAjssGDUCXHYENf",
+      "duration": 7.12
+    },
+    {
+      "id": "clover_blackout_rescue_2",
+      "speaker": "clover",
+      "file": "Audio/VO/clover_blackout_rescue_2",
+      "text": "Oh, my heart! Don't scare me like that. The rescue rocket's on its way, sprout.",
+      "trigger": "clover.blackout_rescue",
+      "voice_id": "0rEo3eAjssGDUCXHYENf",
+      "duration": 7.42
+    },
+    {
+      "id": "clover_blackout_rescue_3",
+      "speaker": "clover",
+      "file": "Audio/VO/clover_blackout_rescue_3",
+      "text": "Easy does it, dear. You're safe. Half your cargo floated off, but cargo's replaceable. You're not.",
+      "trigger": "clover.blackout_rescue",
+      "voice_id": "0rEo3eAjssGDUCXHYENf",
+      "duration": 9.49
+    },
+    {
+      "id": "clover_cargo_full_1",
+      "speaker": "clover",
+      "file": "Audio/VO/clover_cargo_full_1",
+      "text": "Your pouch is full to bursting! Head back to the Teacup and cash in.",
+      "trigger": "clover.cargo_full",
+      "voice_id": "0rEo3eAjssGDUCXHYENf",
+      "duration": 5.82
+    },
+    {
+      "id": "clover_cargo_full_2",
+      "speaker": "clover",
+      "file": "Audio/VO/clover_cargo_full_2",
+      "text": "No more room in the cargo, dear. Time to go sell that lovely haul.",
+      "trigger": "clover.cargo_full",
+      "voice_id": "0rEo3eAjssGDUCXHYENf",
+      "duration": 5.73
+    },
+    {
+      "id": "clover_first_tool_hammer_1",
+      "speaker": "clover",
+      "file": "Audio/VO/clover_first_tool_hammer_1",
+      "text": "A Thumper Hammer! Now that's a proper tool. Give that rock a good bonk.",
+      "trigger": "clover.first_tool.hammer",
+      "voice_id": "0rEo3eAjssGDUCXHYENf",
+      "duration": 6.47
+    },
+    {
+      "id": "clover_first_tool_drill_1",
+      "speaker": "clover",
+      "file": "Audio/VO/clover_first_tool_drill_1",
+      "text": "The Twirly Drill! Whee! Mind your ears, sprout, it's a noisy one.",
+      "trigger": "clover.first_tool.drill",
+      "voice_id": "0rEo3eAjssGDUCXHYENf",
+      "duration": 7.05
+    },
+    {
+      "id": "clover_first_tool_laser_1",
+      "speaker": "clover",
+      "file": "Audio/VO/clover_first_tool_laser_1",
+      "text": "A Sunbeam Laser? Goodness. In my day, we just glared at rocks really hard.",
+      "trigger": "clover.first_tool.laser",
+      "voice_id": "0rEo3eAjssGDUCXHYENf",
+      "duration": 7.03
+    },
+    {
+      "id": "clover_milestone_10_1",
+      "speaker": "clover",
+      "file": "Audio/VO/clover_milestone_10_1",
+      "text": "Ten percent of the Grumble, gone! That's a whole lot of rock, sprout. Keep it up!",
+      "trigger": "clover.milestone.10",
+      "voice_id": "0rEo3eAjssGDUCXHYENf",
+      "duration": 6.53
+    },
+    {
+      "id": "clover_milestone_25_1",
+      "speaker": "clover",
+      "file": "Audio/VO/clover_milestone_25_1",
+      "text": "A quarter of the Grumble, dug and done! I've put a gold star on the fridge.",
+      "trigger": "clover.milestone.25",
+      "voice_id": "0rEo3eAjssGDUCXHYENf",
+      "duration": 6.22
+    },
+    {
+      "id": "clover_milestone_50_1",
+      "speaker": "clover",
+      "file": "Audio/VO/clover_milestone_50_1",
+      "text": "Halfway there! The Grumble's looking more like a Mumble now.",
+      "trigger": "clover.milestone.50",
+      "voice_id": "0rEo3eAjssGDUCXHYENf",
+      "duration": 5.62
+    },
+    {
+      "id": "clover_milestone_75_1",
+      "speaker": "clover",
+      "file": "Audio/VO/clover_milestone_75_1",
+      "text": "Seventy-five percent! Hollyhock is cheering. I can hear them all the way up here!",
+      "trigger": "clover.milestone.75",
+      "voice_id": "0rEo3eAjssGDUCXHYENf",
+      "duration": 7.02
+    },
+    {
+      "id": "clover_milestone_90_1",
+      "speaker": "clover",
+      "file": "Audio/VO/clover_milestone_90_1",
+      "text": "Ninety percent! Just a little bit left. You can do this, Pip. I know you can.",
+      "trigger": "clover.milestone.90",
+      "voice_id": "0rEo3eAjssGDUCXHYENf",
+      "duration": 6.76
+    },
+    {
+      "id": "clover_ending_win_1",
+      "speaker": "clover",
+      "file": "Audio/VO/clover_ending_win_1",
+      "text": "You did it, Pip! Hollyhock is safe! And... oh! Is that a tiny Grumble in your pocket? Well, bring it to the festival, dear!",
+      "trigger": "clover.ending.win",
+      "voice_id": "0rEo3eAjssGDUCXHYENf",
+      "duration": 11.43
+    },
+    {
+      "id": "clover_ending_lose_1",
+      "speaker": "clover",
+      "file": "Audio/VO/clover_ending_lose_1",
+      "text": "It's alright, sprout. We gave it our very best. Let's put the kettle on, and try again together.",
+      "trigger": "clover.ending.lose",
+      "voice_id": "0rEo3eAjssGDUCXHYENf",
+      "duration": 9.09
+    },
+    {
+      "id": "grumble_land_1",
+      "speaker": "grumble",
+      "file": "Audio/VO/grumble_land_1",
+      "text": "Oh, it's YOU again. The little fuzzy one with the pickaxe.",
+      "trigger": "grumble.land",
+      "voice_id": "6qtlupOXBYtv2nYY2VgL",
+      "duration": 5.11
+    },
+    {
+      "id": "grumble_land_2",
+      "speaker": "grumble",
+      "file": "Audio/VO/grumble_land_2",
+      "text": "Hmph. Land wherever you like. I'm not watching. I'm totally not watching.",
+      "trigger": "grumble.land",
+      "voice_id": "6qtlupOXBYtv2nYY2VgL",
+      "duration": 7.2
+    },
+    {
+      "id": "grumble_land_3",
+      "speaker": "grumble",
+      "file": "Audio/VO/grumble_land_3",
+      "text": "Back so soon? Don't you have anything better to do? Me neither.",
+      "trigger": "grumble.land",
+      "voice_id": "6qtlupOXBYtv2nYY2VgL",
+      "duration": 6.17
+    },
+    {
+      "id": "grumble_land_4",
+      "speaker": "grumble",
+      "file": "Audio/VO/grumble_land_4",
+      "text": "Welcome to my face. Please wipe your boots.",
+      "trigger": "grumble.land",
+      "voice_id": "6qtlupOXBYtv2nYY2VgL",
+      "duration": 3.76
+    },
+    {
+      "id": "grumble_land_5",
+      "speaker": "grumble",
+      "file": "Audio/VO/grumble_land_5",
+      "text": "Ha! You'll never dig through me. I'm VERY thick. My mum said so.",
+      "trigger": "grumble.land",
+      "voice_id": "6qtlupOXBYtv2nYY2VgL",
+      "duration": 7.09
+    },
+    {
+      "id": "grumble_land_6",
+      "speaker": "grumble",
+      "file": "Audio/VO/grumble_land_6",
+      "text": "Oh great, the Teacup. Clink, clink. Very scary.",
+      "trigger": "grumble.land",
+      "voice_id": "6qtlupOXBYtv2nYY2VgL",
+      "duration": 6.16
+    },
+    {
+      "id": "grumble_dig_face_1",
+      "speaker": "grumble",
+      "file": "Audio/VO/grumble_dig_face_1",
+      "text": "Hey! That's my nose!",
+      "trigger": "grumble.dig_face",
+      "voice_id": "6qtlupOXBYtv2nYY2VgL",
+      "duration": 3.01
+    },
+    {
+      "id": "grumble_dig_face_2",
+      "speaker": "grumble",
+      "file": "Audio/VO/grumble_dig_face_2",
+      "text": "Oi! Stop tickling my cheek!",
+      "trigger": "grumble.dig_face",
+      "voice_id": "6qtlupOXBYtv2nYY2VgL",
+      "duration": 1.65
+    },
+    {
+      "id": "grumble_dig_face_3",
+      "speaker": "grumble",
+      "file": "Audio/VO/grumble_dig_face_3",
+      "text": "Ow, ow, ow! Not the eyebrow! I worked hard on that eyebrow!",
+      "trigger": "grumble.dig_face",
+      "voice_id": "6qtlupOXBYtv2nYY2VgL",
+      "duration": 5.44
+    },
+    {
+      "id": "grumble_dig_face_4",
+      "speaker": "grumble",
+      "file": "Audio/VO/grumble_dig_face_4",
+      "text": "Do you MIND? That's my chin!",
+      "trigger": "grumble.dig_face",
+      "voice_id": "6qtlupOXBYtv2nYY2VgL",
+      "duration": 2.73
+    },
+    {
+      "id": "grumble_dig_face_5",
+      "speaker": "grumble",
+      "file": "Audio/VO/grumble_dig_face_5",
+      "text": "Ah... ah... AH-CHOO! Stop digging up my nose!",
+      "trigger": "grumble.dig_face",
+      "voice_id": "6qtlupOXBYtv2nYY2VgL",
+      "duration": 6.03
+    },
+    {
+      "id": "grumble_dig_face_6",
+      "speaker": "grumble",
+      "file": "Audio/VO/grumble_dig_face_6",
+      "text": "Quit it! That's my good side!",
+      "trigger": "grumble.dig_face",
+      "voice_id": "6qtlupOXBYtv2nYY2VgL",
+      "duration": 2.0
+    },
+    {
+      "id": "grumble_dig_face_7",
+      "speaker": "grumble",
+      "file": "Audio/VO/grumble_dig_face_7",
+      "text": "Hey! I was saving that frown!",
+      "trigger": "grumble.dig_face",
+      "voice_id": "6qtlupOXBYtv2nYY2VgL",
+      "duration": 2.16
+    },
+    {
+      "id": "grumble_dig_face_8",
+      "speaker": "grumble",
+      "file": "Audio/VO/grumble_dig_face_8",
+      "text": "Hee hee, that tickles! I mean... that HURTS. Very much. Grr.",
+      "trigger": "grumble.dig_face",
+      "voice_id": "6qtlupOXBYtv2nYY2VgL",
+      "duration": 7.11
+    },
+    {
+      "id": "grumble_milestone_10_1",
+      "speaker": "grumble",
+      "file": "Audio/VO/grumble_milestone_10_1",
+      "text": "Hey! Somebody's been eating my rocks! I feel... lighter.",
+      "trigger": "grumble.milestone.10",
+      "voice_id": "6qtlupOXBYtv2nYY2VgL",
+      "duration": 5.83
+    },
+    {
+      "id": "grumble_milestone_25_1",
+      "speaker": "grumble",
+      "file": "Audio/VO/grumble_milestone_25_1",
+      "text": "A quarter gone?! I'm going to need a smaller hat.",
+      "trigger": "grumble.milestone.25",
+      "voice_id": "6qtlupOXBYtv2nYY2VgL",
+      "duration": 3.86
+    },
+    {
+      "id": "grumble_milestone_50_1",
+      "speaker": "grumble",
+      "file": "Audio/VO/grumble_milestone_50_1",
+      "text": "Half of me is missing! Which half? THE GOOD HALF!",
+      "trigger": "grumble.milestone.50",
+      "voice_id": "6qtlupOXBYtv2nYY2VgL",
+      "duration": 4.05
+    },
+    {
+      "id": "grumble_milestone_75_1",
+      "speaker": "grumble",
+      "file": "Audio/VO/grumble_milestone_75_1",
+      "text": "Stop, stop! I'm practically a boulder now! Boulders have feelings too!",
+      "trigger": "grumble.milestone.75",
+      "voice_id": "6qtlupOXBYtv2nYY2VgL",
+      "duration": 6.55
+    },
+    {
+      "id": "grumble_milestone_90_1",
+      "speaker": "grumble",
+      "file": "Audio/VO/grumble_milestone_90_1",
+      "text": "I'm so small... I'm basically a pebble with opinions.",
+      "trigger": "grumble.milestone.90",
+      "voice_id": "6qtlupOXBYtv2nYY2VgL",
+      "duration": 4.96
+    },
+    {
+      "id": "grumble_event_pebble_shower_1",
+      "speaker": "grumble",
+      "file": "Audio/VO/grumble_event_pebble_shower_1",
+      "text": "Pebble shower! Ha! Bet you didn't bring an umbrella!",
+      "trigger": "grumble.event.pebble_shower",
+      "voice_id": "6qtlupOXBYtv2nYY2VgL",
+      "duration": 4.4
+    },
+    {
+      "id": "grumble_event_pebble_shower_2",
+      "speaker": "grumble",
+      "file": "Audio/VO/grumble_event_pebble_shower_2",
+      "text": "Incoming! Little rocks, for a little miner!",
+      "trigger": "grumble.event.pebble_shower",
+      "voice_id": "6qtlupOXBYtv2nYY2VgL",
+      "duration": 3.96
+    },
+    {
+      "id": "grumble_event_sun_sneeze_1",
+      "speaker": "grumble",
+      "file": "Audio/VO/grumble_event_sun_sneeze_1",
+      "text": "Ooh, the sun's got the sniffles! Better hide, fuzzball!",
+      "trigger": "grumble.event.sun_sneeze",
+      "voice_id": "6qtlupOXBYtv2nYY2VgL",
+      "duration": 4.59
+    },
+    {
+      "id": "grumble_event_sun_sneeze_2",
+      "speaker": "grumble",
+      "file": "Audio/VO/grumble_event_sun_sneeze_2",
+      "text": "Bless you, sun! Heh heh. Run along and hide, little digger.",
+      "trigger": "grumble.event.sun_sneeze",
+      "voice_id": "6qtlupOXBYtv2nYY2VgL",
+      "duration": 5.93
+    },
+    {
+      "id": "grumble_diary_1_1",
+      "speaker": "grumble",
+      "file": "Audio/VO/grumble_diary_1_1",
+      "text": "Dear diary. Space is very big... and very quiet. Nobody ever waves at a rock.",
+      "trigger": "grumble.diary.1",
+      "voice_id": "6qtlupOXBYtv2nYY2VgL",
+      "duration": 10.1
+    },
+    {
+      "id": "grumble_diary_2_1",
+      "speaker": "grumble",
+      "file": "Audio/VO/grumble_diary_2_1",
+      "text": "Dear diary. I saw a planet covered in flowers today. Somebody was having a party. I wasn't invited. Rocks never are.",
+      "trigger": "grumble.diary.2",
+      "voice_id": "6qtlupOXBYtv2nYY2VgL",
+      "duration": 12.0
+    },
+    {
+      "id": "grumble_diary_3_1",
+      "speaker": "grumble",
+      "file": "Audio/VO/grumble_diary_3_1",
+      "text": "Dear diary. The little digger came back again. It's annoying. It's also... the first visitor I've had in a thousand years.",
+      "trigger": "grumble.diary.3",
+      "voice_id": "6qtlupOXBYtv2nYY2VgL",
+      "duration": 13.03
+    },
+    {
+      "id": "grumble_diary_4_1",
+      "speaker": "grumble",
+      "file": "Audio/VO/grumble_diary_4_1",
+      "text": "Dear diary. I wasn't trying to crash. Honest. I just wanted to see the flower festival up close.",
+      "trigger": "grumble.diary.4",
+      "voice_id": "6qtlupOXBYtv2nYY2VgL",
+      "duration": 8.56
+    },
+    {
+      "id": "grumble_tiny_1",
+      "speaker": "grumble",
+      "file": "Audio/VO/grumble_tiny_1",
+      "text": "Oh! I'm tiny! I'm... actually kind of adorable?",
+      "trigger": "grumble.tiny",
+      "voice_id": "6qtlupOXBYtv2nYY2VgL",
+      "duration": 4.77
+    },
+    {
+      "id": "grumble_tiny_2",
+      "speaker": "grumble",
+      "file": "Audio/VO/grumble_tiny_2",
+      "text": "Can I really come to the festival? With YOU? I promise I won't bump into anything.",
+      "trigger": "grumble.tiny",
+      "voice_id": "6qtlupOXBYtv2nYY2VgL",
+      "duration": 6.28
+    },
+    {
+      "id": "grumble_tiny_3",
+      "speaker": "grumble",
+      "file": "Audio/VO/grumble_tiny_3",
+      "text": "Best. Shatterday. Ever.",
+      "trigger": "grumble.tiny",
+      "voice_id": "6qtlupOXBYtv2nYY2VgL",
+      "duration": 2.82
+    },
+    {
+      "id": "mossby_greet_1",
+      "speaker": "mossby",
+      "file": "Audio/VO/mossby_greet_1",
+      "text": "Ah, a customer! Welcome to the Moss and Mole Trading Post. Do mind the moss.",
+      "trigger": "mossby.greet",
+      "voice_id": "7cOBG34AiHrAzs842Rdi",
+      "duration": 6.36
+    },
+    {
+      "id": "mossby_greet_2",
+      "speaker": "mossby",
+      "file": "Audio/VO/mossby_greet_2",
+      "text": "Pip, my dear burrower! What delightful rubble have you brought me today?",
+      "trigger": "mossby.greet",
+      "voice_id": "7cOBG34AiHrAzs842Rdi",
+      "duration": 4.73
+    },
+    {
+      "id": "mossby_greet_3",
+      "speaker": "mossby",
+      "file": "Audio/VO/mossby_greet_3",
+      "text": "Splendid, splendid! Come in, come in. Everything's for sale, except my monocle.",
+      "trigger": "mossby.greet",
+      "voice_id": "7cOBG34AiHrAzs842Rdi",
+      "duration": 5.92
+    },
+    {
+      "id": "mossby_greet_4",
+      "speaker": "mossby",
+      "file": "Audio/VO/mossby_greet_4",
+      "text": "Good day! Shiny rocks in, shiny coins out. That's the Mossby way.",
+      "trigger": "mossby.greet",
+      "voice_id": "7cOBG34AiHrAzs842Rdi",
+      "duration": 5.76
+    },
+    {
+      "id": "mossby_big_sale_1",
+      "speaker": "mossby",
+      "file": "Audio/VO/mossby_big_sale_1",
+      "text": "Oh my word! What a haul! I may need a bigger till.",
+      "trigger": "mossby.big_sale",
+      "voice_id": "7cOBG34AiHrAzs842Rdi",
+      "duration": 5.24
+    },
+    {
+      "id": "mossby_big_sale_2",
+      "speaker": "mossby",
+      "file": "Audio/VO/mossby_big_sale_2",
+      "text": "Goodness gracious, that's a fortune in ore! A pleasure doing business!",
+      "trigger": "mossby.big_sale",
+      "voice_id": "7cOBG34AiHrAzs842Rdi",
+      "duration": 4.44
+    },
+    {
+      "id": "mossby_big_sale_3",
+      "speaker": "mossby",
+      "file": "Audio/VO/mossby_big_sale_3",
+      "text": "Marvellous! Simply marvellous! My whiskers are positively trembling.",
+      "trigger": "mossby.big_sale",
+      "voice_id": "7cOBG34AiHrAzs842Rdi",
+      "duration": 5.29
+    },
+    {
+      "id": "mossby_price_tip_starjam_1",
+      "speaker": "mossby",
+      "file": "Audio/VO/mossby_price_tip_starjam_1",
+      "text": "Psst. Starjam is UP today! Sticky fingers, fat wallets.",
+      "trigger": "mossby.price_tip.starjam",
+      "voice_id": "7cOBG34AiHrAzs842Rdi",
+      "duration": 5.97
+    },
+    {
+      "id": "mossby_price_tip_voidberry_1",
+      "speaker": "mossby",
+      "file": "Audio/VO/mossby_price_tip_voidberry_1",
+      "text": "Voidberries are fetching a pretty penny today. Just between us moles.",
+      "trigger": "mossby.price_tip.voidberry",
+      "voice_id": "7cOBG34AiHrAzs842Rdi",
+      "duration": 4.29
+    },
+    {
+      "id": "mossby_price_tip_frostcandy_low_1",
+      "speaker": "mossby",
+      "file": "Audio/VO/mossby_price_tip_frostcandy_low_1",
+      "text": "Frostcandy is a touch cheap today, I'm afraid. Perhaps hold on to it?",
+      "trigger": "mossby.price_tip.frostcandy_low",
+      "voice_id": "7cOBG34AiHrAzs842Rdi",
+      "duration": 4.59
+    },
+    {
+      "id": "mossby_price_tip_moonmilk_1",
+      "speaker": "mossby",
+      "file": "Audio/VO/mossby_price_tip_moonmilk_1",
+      "text": "Moonmilk prices are simply sky-high today! Do sell it before it pops.",
+      "trigger": "mossby.price_tip.moonmilk",
+      "voice_id": "7cOBG34AiHrAzs842Rdi",
+      "duration": 4.79
+    },
+    {
+      "id": "mossby_cant_afford_1",
+      "speaker": "mossby",
+      "file": "Audio/VO/mossby_cant_afford_1",
+      "text": "Ah. Bit short on coins, old bean. Come back after another dig.",
+      "trigger": "mossby.cant_afford",
+      "voice_id": "7cOBG34AiHrAzs842Rdi",
+      "duration": 4.32
+    },
+    {
+      "id": "mossby_cant_afford_2",
+      "speaker": "mossby",
+      "file": "Audio/VO/mossby_cant_afford_2",
+      "text": "Terribly sorry. The price is the price, even for you, dear Pip.",
+      "trigger": "mossby.cant_afford",
+      "voice_id": "7cOBG34AiHrAzs842Rdi",
+      "duration": 4.53
+    },
+    {
+      "id": "mossby_goodbye_1",
+      "speaker": "mossby",
+      "file": "Audio/VO/mossby_goodbye_1",
+      "text": "Toodle-oo! Dig deep, and come back rich!",
+      "trigger": "mossby.goodbye",
+      "voice_id": "7cOBG34AiHrAzs842Rdi",
+      "duration": 3.4
+    },
+    {
+      "id": "mossby_goodbye_2",
+      "speaker": "mossby",
+      "file": "Audio/VO/mossby_goodbye_2",
+      "text": "Farewell! Do give the Grumble a good bonk for me.",
+      "trigger": "mossby.goodbye",
+      "voice_id": "7cOBG34AiHrAzs842Rdi",
+      "duration": 3.11
+    },
+    {
+      "id": "pip_jump_1",
+      "speaker": "pip",
+      "file": "Audio/VO/pip_jump_1",
+      "text": "Hup!",
+      "trigger": "pip.jump",
+      "voice_id": "rBkiq5ZQ43ogwd6i4uIQ",
+      "duration": 0.22
+    },
+    {
+      "id": "pip_jump_2",
+      "speaker": "pip",
+      "file": "Audio/VO/pip_jump_2",
+      "text": "Hnn-hup!",
+      "trigger": "pip.jump",
+      "voice_id": "rBkiq5ZQ43ogwd6i4uIQ",
+      "duration": 0.92
+    },
+    {
+      "id": "pip_wheee_1",
+      "speaker": "pip",
+      "file": "Audio/VO/pip_wheee_1",
+      "text": "Wheeeeee!",
+      "trigger": "pip.wheee",
+      "voice_id": "rBkiq5ZQ43ogwd6i4uIQ",
+      "duration": 1.21
+    },
+    {
+      "id": "pip_oof_1",
+      "speaker": "pip",
+      "file": "Audio/VO/pip_oof_1",
+      "text": "Oof!",
+      "trigger": "pip.oof",
+      "voice_id": "rBkiq5ZQ43ogwd6i4uIQ",
+      "duration": 1.8
+    },
+    {
+      "id": "pip_oof_2",
+      "speaker": "pip",
+      "file": "Audio/VO/pip_oof_2",
+      "text": "Ugh... oof.",
+      "trigger": "pip.oof",
+      "voice_id": "rBkiq5ZQ43ogwd6i4uIQ",
+      "duration": 2.49
+    },
+    {
+      "id": "pip_yay_1",
+      "speaker": "pip",
+      "file": "Audio/VO/pip_yay_1",
+      "text": "Yaaaay!",
+      "trigger": "pip.yay",
+      "voice_id": "rBkiq5ZQ43ogwd6i4uIQ",
+      "duration": 1.9
+    },
+    {
+      "id": "pip_yay_2",
+      "speaker": "pip",
+      "file": "Audio/VO/pip_yay_2",
+      "text": "Hee hee! Yay!",
+      "trigger": "pip.yay",
+      "voice_id": "rBkiq5ZQ43ogwd6i4uIQ",
+      "duration": 2.11
+    },
+    {
+      "id": "pip_curious_1",
+      "speaker": "pip",
+      "file": "Audio/VO/pip_curious_1",
+      "text": "Hmm?",
+      "trigger": "pip.curious",
+      "voice_id": "rBkiq5ZQ43ogwd6i4uIQ",
+      "duration": 1.64
+    },
+    {
+      "id": "pip_gasp_1",
+      "speaker": "pip",
+      "file": "Audio/VO/pip_gasp_1",
+      "text": "Hah!",
+      "trigger": "pip.gasp",
+      "voice_id": "rBkiq5ZQ43ogwd6i4uIQ",
+      "duration": 1.01
+    },
+    {
+      "id": "pip_yawn_1",
+      "speaker": "pip",
+      "file": "Audio/VO/pip_yawn_1",
+      "text": "Hmmmmh...",
+      "trigger": "pip.yawn",
+      "voice_id": "rBkiq5ZQ43ogwd6i4uIQ",
+      "duration": 1.81
+    },
+    {
+      "id": "pip_pant_1",
+      "speaker": "pip",
+      "file": "Audio/VO/pip_pant_1",
+      "text": "Hah... hah... hah...",
+      "trigger": "pip.pant",
+      "voice_id": "rBkiq5ZQ43ogwd6i4uIQ",
+      "duration": 3.39
+    },
+    {
+      "id": "pip_aww_1",
+      "speaker": "pip",
+      "file": "Audio/VO/pip_aww_1",
+      "text": "Awww...",
+      "trigger": "pip.aww",
+      "voice_id": "rBkiq5ZQ43ogwd6i4uIQ",
+      "duration": 0.79
+    }
+  ]
+}

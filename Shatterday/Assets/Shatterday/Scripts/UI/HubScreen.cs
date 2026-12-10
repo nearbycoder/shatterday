@@ -1,0 +1,651 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using Shatterday.Audio;
+using Shatterday.Core;
+using Shatterday.Game;
+using Shatterday.Voxel;
+using UnityEngine;
+using UnityEngine.UIElements;
+using static Shatterday.UI.UIKit;
+
+namespace Shatterday.UI
+{
+    /// <summary>The Turnip: top bar, Clover's requests, daily rituals, stations and the big LAUNCH button.</summary>
+    public class HubScreen : UIScreen
+    {
+        Label _day, _daySub, _odo, _money, _stock;
+        VisualElement _goal, _goalFill; Label _goalName, _goalText;
+        VisualElement _requests, _rituals, _stations, _bubble, _left, _right;
+        Label _bubbleText; Image _bubblePortrait;
+        float _bubbleUntil;
+        VisualElement _modal, _modalBody, _modalTabs;
+        Label _modalTitle, _modalMoney;
+        string _station, _tab;
+        readonly Dictionary<string, Button> _stationBtns = new Dictionary<string, Button>();
+        Button _launchBtn;
+        VisualElement _coach; Label _coachText;
+        float _coachTimer; string _coachStation;
+        long _shownMoney = -1;
+
+        static readonly (string id, string label, string sub)[] Stations =
+        {
+            ("trade", "Trade Post", "sell ore"), ("workbench", "Workbench", "tools · poppers"), ("suit", "Suit Closet", "air · jetpack · bungee"),
+            ("teacup", "Teacup", "cargo · landing"), ("garden", "Garden Deck", "cannons"), ("buddies", "Buddy Hutch", "helpers"),
+            ("curios", "Curios", "collection"), ("log", "Logbook", "stats · awards"),
+        };
+
+        public HubScreen(GameRoot g, VisualElement parent) : base(g, parent, "hub")
+        {
+            Build();
+            AudioManager.Subtitle += (speaker, text) =>
+            {
+                if (!Visible) return;
+                _bubblePortrait.image = Resources.Load<Texture2D>("UI/portrait_" + speaker);
+                _bubbleText.text = text;
+                _bubble.EnableInClassList("left", _station != null);
+                UIKit.Show(_bubble, true);
+                _bubbleUntil = Time.unscaledTime + Mathf.Clamp(text.Length * 0.07f, 3f, 10f);
+            };
+            g.Session.MoneyChanged += () => { if (Visible) RefreshTop(); };
+        }
+
+        void Build()
+        {
+            // ── top bar: four equal stat chips and a menu button, one row, never overlapping ──
+            var top = El("hub-topbar", root);
+            var c1 = El("stat", top);
+            _day = Text("", "stat-title", c1, true);
+            _daySub = Text("", "stat-sub", c1);
+            var c2 = El("stat", top);
+            _odo = Text("", "stat-title", c2, true);
+            Text("of the Big Grumble dug away", "stat-sub", c2);
+            var c3 = El("stat", top);
+            _money = Text("", "stat-title gold", c3, true);
+            _stock = Text("", "stat-sub", c3);
+            // savings goal: the next tool is the big milestone, so keep it in sight
+            _goal = El("stat goal", top);
+            _goalName = Text("", "stat-sub strong", _goal, true);
+            var (gb, gf) = Bar("goal-bar", "orange", _goal);
+            _goalFill = gf;
+            _goalText = Text("", "stat-sub", _goal);
+            _goal.RegisterCallback<ClickEvent>(_ => OpenStation("workbench"));
+            Btn("Menu", OpenMenu, "menu-btn", top);
+
+            // ── left: Clover's requests · right: daily rituals ──
+            _left = El("hub-side left", root);
+            Text("CLOVER'S REQUESTS", "side-title", _left, true);
+            Text("Pick one for today's bonus", "side-hint", _left);
+            _requests = El("col", _left);
+            _right = El("hub-side right", root);
+            Text("DAILY RITUALS", "side-title", _right, true);
+            Text("Free little boosts for today's shift", "side-hint", _right);
+            _rituals = El("col", _right);
+
+            // ── Clover's speech: a dialogue box above the dock ──
+            _bubble = El("hub-bubble", root);
+            _bubble.pickingMode = PickingMode.Ignore;
+            _bubblePortrait = new Image { scaleMode = ScaleMode.ScaleToFit };
+            _bubblePortrait.AddToClassList("bubble-portrait");
+            _bubble.Add(_bubblePortrait);
+            _bubbleText = Text("", "bubble-text", _bubble);
+            UIKit.Show(_bubble, false);
+
+            // ── station dock ──
+            _stations = El("hub-dock", root);
+            foreach (var (id, label, sub) in Stations)
+            {
+                var sid = id;
+                var b = Btn("", () => { if (_station == sid) CloseModal(); else OpenStation(sid); }, "station-btn", _stations);
+                Text(label, "station-name", b, true).pickingMode = PickingMode.Ignore;
+                Text(sub, "station-sub", b).pickingMode = PickingMode.Ignore;
+                El("badge-dot", b).pickingMode = PickingMode.Ignore;
+                _stationBtns[id] = b;
+            }
+            var launch = Btn("", OnLaunch, "station-btn launch", _stations);
+            _launchBtn = launch;
+            Text("LAUNCH!", "station-name", launch, true).pickingMode = PickingMode.Ignore;
+            Text("start today's shift", "station-sub", launch).pickingMode = PickingMode.Ignore;
+
+            // first-timer tip, floating just above the dock
+            _coach = El("hub-coach row", root);
+            _coach.pickingMode = PickingMode.Ignore;
+            Text("TIP", "coach-chip", _coach, true);
+            _coachText = Text("", "coach-text", _coach);
+            UIKit.Show(_coach, false);
+        }
+
+        void UpdateCoach()
+        {
+            _coachTimer -= Time.unscaledDeltaTime;
+            if (_coachTimer <= 0f)
+            {
+                _coachTimer = 0.25f;
+                var tip = _modal == null ? Coach.HubTip(S) : null;
+                UIKit.Show(_coach, tip != null);
+                if (tip != null) _coachText.text = tip.text;
+                _coachStation = tip?.station;
+                foreach (var kv in _stationBtns) kv.Value.EnableInClassList("coach", kv.Key == _coachStation);
+                _launchBtn?.EnableInClassList("coach", _coachStation == "launch");
+            }
+            // gentle pulse on the highlighted button
+            float k = 1f + Mathf.Sin(Time.unscaledTime * 5f) * 0.035f;
+            foreach (var kv in _stationBtns) kv.Value.style.scale = kv.Key == _coachStation ? new Scale(new Vector3(k, k, 1f)) : new Scale(Vector3.one);
+            if (_launchBtn != null) _launchBtn.style.scale = _coachStation == "launch" ? new Scale(new Vector3(k, k, 1f)) : new Scale(Vector3.one);
+        }
+
+        void OpenMenu()
+        {
+            CloseModal();
+            var back = El("modal-backdrop", root);
+            back.pickingMode = PickingMode.Position;
+            var p = El("panel col menu-panel", back);
+            Text("The Turnip", "h2", p, true).style.marginBottom = 8;
+            Btn("Back to the Turnip", () => back.RemoveFromHierarchy(), "btn big teal", p);
+            Btn("Settings", () => SettingsPanel.Open(root), "btn ghost", p);
+            Btn("Save & quit to title", () => { back.RemoveFromHierarchy(); game.SaveNow(); game.ShowTitle(); }, "btn ghost", p);
+        }
+
+        public override void Show(bool show)
+        {
+            base.Show(show);
+            if (!show) CloseModal();
+        }
+
+        public void Greet(bool firstDay)
+        {
+            if (firstDay) Sfx.Say("clover.morning", true);
+            else
+            {
+                // milestone lines beat the regular morning chatter
+                float d = S.Destroyed01 * 100f;
+                foreach (var m in new[] { 90, 75, 50, 25, 10 })
+                {
+                    if (d >= m && !S.S.HasFlag("ms" + m))
+                    {
+                        S.S.SetFlag("ms" + m);
+                        Sfx.Say("grumble.milestone." + m, true);
+                        return;
+                    }
+                }
+                Sfx.Say("clover.morning", true);
+            }
+        }
+
+        public void Refresh()
+        {
+            RefreshTop();
+            RefreshRequests();
+            RefreshRituals();
+            RefreshBadges();
+            if (_modal != null) RenderStation();
+        }
+
+        void RefreshTop()
+        {
+            var s = S.S;
+            _day.text = (S.Diff.deadline ? $"Day {s.day} of {S.Data.days}" : $"Day {s.day}") + (s.ngPlus > 0 ? $"  ·  NG+{s.ngPlus}" : "");
+            _daySub.text = S.Diff.deadline ? $"{Mathf.Max(0, S.DaysLeft)} days until Shatterday" : "no deadline · dig at your own pace";
+            _daySub.EnableInClassList("bad", S.Diff.deadline && S.DaysLeft <= 10);
+            _odo.text = $"{S.Destroyed01 * 100f:0.000}%";
+            _money.text = Money(s.money);
+            long sv = S.StockValue();
+            _stock.text = sv > 0 ? $"+ {Money(sv)} of ore to sell" : "no ore in storage";
+            if (_modalMoney != null) _modalMoney.text = Money(s.money);
+            _shownMoney = s.money;
+            var next = S.NextTool();
+            UIKit.Show(_goal, next != null);
+            if (next != null)
+            {
+                bool ready = s.money >= next.price;
+                _goalName.text = "Next tool: " + next.name;
+                SetFill(_goalFill, next.price <= 0 ? 1f : s.money / (float)next.price);
+                _goalText.text = ready ? "Ready! Tap to buy it" : $"{Money(s.money)} of {Money(next.price)}";
+                _goal.EnableInClassList("affordable", ready);
+            }
+        }
+
+        void RefreshRequests()
+        {
+            _requests.Clear();
+            var s = S.S;
+            for (int i = 0; i < s.offeredRequests.Count; i++)
+            {
+                var r = s.offeredRequests[i];
+                bool active = s.activeRequest == r || (s.activeRequest != null && s.activeRequest.text == r.text && s.activeRequest.kind == r.kind);
+                var card = El("mini-card" + (active ? " selected" : ""), _requests);
+                var info = El("col grow", card);
+                Text(r.text, "mini-title", info);
+                Text($"{r.difficulty} · reward {Money(r.reward)}", "mini-sub", info);
+                int idx = i;
+                if (!active) Btn("Pick", () => { S.ChooseRequest(idx); Sfx.Say("clover.request_offered"); RefreshRequests(); }, "btn mini-btn teal", card);
+                else Text("Picked", "mini-done", card, true);
+            }
+        }
+
+        void RefreshRituals()
+        {
+            _rituals.Clear();
+            foreach (var r in S.Data.rituals)
+            {
+                bool done = S.S.ritualsToday.Contains(r.id);
+                var card = El("mini-card" + (done ? " done" : ""), _rituals);
+                var info = El("col grow", card);
+                Text(r.name, "mini-title strong", info, true);
+                Text(r.desc, "mini-sub", info);
+                var id = r.id;
+                if (!done) Btn("Do it", () =>
+                {
+                    S.DoRitual(id);
+                    Sfx.Play(id == "tea" ? "tea_pour" : id == "cookie" ? "cookie_crunch" : "water_leaf");
+                    if (id == "tea") Sfx.Play("kettle_whistle", 0.5f);
+                    RefreshRituals();
+                }, "btn mini-btn", card);
+                else Text("Done", "mini-done", card, true);
+            }
+        }
+
+        void RefreshBadges()
+        {
+            foreach (var kv in _stationBtns)
+            {
+                kv.Value.EnableInClassList("badge", StationHasAffordable(kv.Key));
+                kv.Value.EnableInClassList("active", kv.Key == _station);
+            }
+        }
+
+        bool StationHasAffordable(string id)
+        {
+            switch (id)
+            {
+                case "trade": return S.StockValue() > 0;
+                case "workbench":
+                    var nt = S.NextTool();
+                    if (nt != null && S.S.money >= nt.price) return true;
+                    return GroupAffordable("tools");
+                case "suit": return GroupAffordable("suit");
+                case "teacup": return GroupAffordable("teacup");
+                case "buddies": return GroupAffordable("buddies");
+                case "garden":
+                    return (S.SlotPrice >= 0 && S.S.money >= S.SlotPrice) || (S.FreeSlot() >= 0 && S.Data.cannons.Any(c => S.CannonPrice(c.id) <= S.S.money));
+            }
+            return false;
+        }
+
+        bool GroupAffordable(string group) => S.Data.upgrades.Any(u => u.group == group && S.CanBuy(u) == BuyResult.Ok);
+
+        public void Tick()
+        {
+            UpdateCoach();
+            if (Time.unscaledTime > _bubbleUntil) UIKit.Show(_bubble, false);
+            if (_shownMoney != S.S.money) RefreshTop();
+        }
+
+        public void Back()
+        {
+            if (_modal != null) CloseModal();
+        }
+
+        void OnLaunch()
+        {
+            Coach.Complete(S, "launch");
+            if (S.Lv("site_picker") > 0) { OpenSitePicker(); return; }
+            game.Launch(S.AutoSite());
+        }
+
+        void OpenSitePicker()
+        {
+            OpenModal("Where shall we land?");
+            _modalTabs.Clear();
+            for (int i = 0; i < S.Data.sites.Length; i++)
+            {
+                var site = S.Data.sites[i];
+                int idx = i;
+                var card = El("card row", _modalBody);
+                Text(site.name, "h3 grow", card, true);
+                Btn("Land here", () => { CloseModal(); game.Launch(idx); }, idx == S.S.site ? "btn teal" : "btn", card);
+            }
+        }
+
+        // ─────────────────────────── modal plumbing ───────────────────────────
+        void OpenModal(string title, bool side = false)
+        {
+            CloseModal();
+            VisualElement panel;
+            if (side)
+            {
+                // station panel docks on the right between the top bar and the dock; the 3D station stays visible
+                _modal = panel = El("panel col station-panel", root);
+                _modal.pickingMode = PickingMode.Position;
+            }
+            else
+            {
+                _modal = El("modal-backdrop", root);
+                _modal.pickingMode = PickingMode.Position;
+                panel = El("panel modal col", _modal);
+                panel.style.height = Length.Percent(86);
+            }
+            var head = El("row modal-head", panel);
+            _modalTitle = Text(title, "h2 grow", head, true);
+            _modalMoney = Text(Money(S.S.money), "h3 gold", head, true);
+            _modalMoney.style.marginRight = 12;
+            Btn("Close", CloseModal, "btn ghost small-btn", head);
+            _modalTabs = El("row tabs", panel);
+            var scroll = new ScrollView(ScrollViewMode.Vertical);
+            scroll.AddToClassList("scroll");
+            panel.Add(scroll);
+            _modalBody = scroll.contentContainer;
+        }
+
+        public void CloseModal()
+        {
+            if (_modal == null) return;
+            _modal.RemoveFromHierarchy();
+            _modal = null; _modalMoney = null;
+            if (_station != null && Visible) game.FocusStation(null);
+            UIKit.Show(_left, true);
+            UIKit.Show(_right, true);
+            _station = null;
+            Toasts.Dock(Toasts.Anchor.HubCenter);
+            if (Visible) { RefreshBadges(); RefreshTop(); }
+        }
+
+        public void OpenStation(string id)
+        {
+            var label = Stations.First(s => s.id == id).label;
+            OpenModal(label, true);
+            _station = id;
+            Coach.StationOpened(S, id);
+            // the station prop is framed on the left, so clear the side columns away
+            UIKit.Show(_left, false);
+            UIKit.Show(_right, false);
+            UIKit.Show(_bubble, false);
+            Toasts.Dock(Toasts.Anchor.HubLeft);
+            RefreshBadges();
+            game.FocusStation(id);
+            _tab = null;
+            if (id == "trade") Sfx.Say("mossby.greet");
+            RenderStation();
+        }
+
+        void Tabs(params (string id, string label)[] tabs)
+        {
+            _modalTabs.Clear();
+            if (_tab == null || tabs.All(t => t.id != _tab)) _tab = tabs[0].id;
+            if (tabs.Length < 2) return;
+            foreach (var (id, label) in tabs)
+            {
+                var tid = id;
+                var b = Btn(label, () => { _tab = tid; RenderStation(); }, "btn tab small-btn", _modalTabs);
+                b.EnableInClassList("active", id == _tab);
+            }
+        }
+
+        void RenderStation()
+        {
+            if (_modal == null || _station == null) return;
+            float scroll = 0;
+            var sv = _modalBody.parent?.parent as ScrollView;
+            if (sv != null) scroll = sv.scrollOffset.y;
+            _modalBody.Clear();
+            _modalMoney.text = Money(S.S.money);
+            switch (_station)
+            {
+                case "trade": RenderTrade(); break;
+                case "workbench": RenderWorkbench(); break;
+                case "suit": Tabs(("suit", "Suit")); Group("suit"); break;
+                case "teacup": Tabs(("teacup", "Teacup")); Group("teacup"); break;
+                case "buddies": Tabs(("buddies", "Buddies")); Group("buddies"); break;
+                case "garden": RenderGarden(); break;
+                case "curios": RenderCurios(); break;
+                case "log": RenderLog(); break;
+            }
+            if (sv != null) sv.schedule.Execute(() => sv.scrollOffset = new Vector2(0, scroll));
+        }
+
+        void Bought(BuyResult r, string what = null)
+        {
+            switch (r)
+            {
+                case BuyResult.Ok: Sfx.Play("upgrade_buy"); if (what != null) Toasts.Push("Bought!", what); break;
+                case BuyResult.TooPoor: Sfx.Play("cant_afford"); if (_station == "trade" || UnityEngine.Random.value < 0.3f) Sfx.Say("mossby.cant_afford"); break;
+                case BuyResult.NoSlot: Sfx.Play("cant_afford"); Toasts.Push("No free slot", "Open a Garden Deck slot first.", "warn"); break;
+                default: Sfx.Play("cant_afford"); break;
+            }
+            RefreshTop();
+            RenderStation();
+        }
+
+        // ─────────────────────────── stations ───────────────────────────
+        void RenderTrade()
+        {
+            Tabs(("sell", "Sell ore"), ("market", "Market upgrades"));
+            if (_tab == "market") { Group("market"); return; }
+            var top = El("row", _modalBody);
+            long all = S.StockValue();
+            var hint = Text("Prices drop as you sell a lot of one ore. They recover overnight.", "small grow", top);
+            hint.style.whiteSpace = WhiteSpace.Normal;
+            var sellAll = Btn(all > 0 ? $"Sell everything  {Money(all)}" : "Nothing to sell", () =>
+            {
+                long got = S.SellAll();
+                if (got > 0) Coach.Complete(S, "sell");
+                if (got > 0) { Sfx.Play("sell_coins_cascade"); game.Diorama.Celebrate(); if (got >= 10000) Sfx.Say("mossby.big_sale"); }
+                RefreshTop(); RenderStation();
+            }, "btn teal", top);
+            sellAll.SetEnabled(all > 0);
+
+            for (int i = 0; i < S.OreCount; i++)
+            {
+                var o = S.Data.ores[i];
+                float stock = S.S.oreStock[i];
+                bool seen = S.S.seenOres.Contains(o.id);
+                if (!seen && stock <= 0) continue;
+                var card = El("card row", _modalBody);
+                var sw = El(null, card);
+                sw.style.width = 22; sw.style.height = 22; sw.style.marginRight = 10;
+                sw.style.backgroundColor = VoxelMaterials.DisplayColor(S.MaterialOfOre(i));
+                sw.style.borderTopLeftRadius = sw.style.borderTopRightRadius = sw.style.borderBottomLeftRadius = sw.style.borderBottomRightRadius = 6;
+                var info = El("col grow", card);
+                Text(o.name, "h3", info, true);
+                var m = S.S.market[i];
+                string trend = m.lastChange > 0.005f ? $"▲ {m.lastChange * 100:0}%" : m.lastChange < -0.005f ? $"▼ {-m.lastChange * 100:0}%" : "steady";
+                var tl = Text($"${S.Price(i):0.0} each today ({trend}) · usual ${o.usual:0}", "tiny", info);
+                tl.style.color = m.lastChange > 0.005f ? new Color(0.48f, 0.89f, 0.55f) : m.lastChange < -0.005f ? new Color(1f, 0.42f, 0.48f) : new Color(0.96f, 0.94f, 0.89f, 0.65f);
+                Text($"{stock:0} units", "h3", card, true).style.marginRight = 10;
+                int ore = i;
+                if (stock >= 1)
+                {
+                    float q = Mathf.Max(1, Mathf.Floor(stock * 0.25f));
+                    Btn($"Sell {q:0}\n{Money(S.QuoteSell(ore, q))}", () => SellSome(ore, q), "btn small-btn ghost", card);
+                    Btn($"Sell all\n{Money(S.QuoteSell(ore, stock))}", () => SellSome(ore, S.S.oreStock[ore]), "btn small-btn", card);
+                }
+            }
+        }
+
+        void SellSome(int ore, float qty)
+        {
+            long got = S.Sell(ore, qty);
+            if (got > 0) Coach.Complete(S, "sell");
+            if (got > 0) { Sfx.Play("cash_register"); game.Diorama.Celebrate(); if (got >= 10000) Sfx.Say("mossby.big_sale"); }
+            RefreshTop(); RenderStation();
+        }
+
+        void RenderWorkbench()
+        {
+            Tabs(("tools", "Tools"), ("upgrades", "Tool upgrades"), ("poppers", "Poppers"));
+            if (_tab == "upgrades") { Group("tools"); return; }
+            if (_tab == "poppers") { RenderPoppers(); return; }
+            var next = S.NextTool();
+            foreach (var t in S.Data.tools)
+            {
+                bool owned = S.Owns(t.id);
+                bool equipped = S.S.currentTool == t.id;
+                bool isNext = next != null && next.id == t.id;
+                var card = El("card row" + (equipped ? " selected" : owned ? " owned" : isNext && S.S.money >= t.price ? " affordable" : !isNext ? " locked" : ""), _modalBody);
+                var info = El("col grow", card);
+                Text($"{t.name}  · tier {t.tier}", "h3", info, true);
+                var d = Text(t.desc, "small", info); d.style.whiteSpace = WhiteSpace.Normal;
+                Text($"digs ~{DigMath.ToolRate(S, t):0.#} m³/s · {t.rate:0.#} hits/s · reach {t.reach:0} m", "tiny", info);
+                var tid = t.id;
+                if (equipped) Text("Equipped", "h3 teal", card, true);
+                else if (owned) Btn("Equip", () => { S.S.currentTool = tid; Sfx.Play("upgrade_buy"); RenderStation(); }, "btn teal", card);
+                else if (isNext) Btn(Money(t.price), () =>
+                {
+                    var r = S.BuyTool(tid);
+                    if (r == BuyResult.Ok)
+                    {
+                        var key = tid == "thumper_hammer" ? "hammer" : tid == "twirly_drill" ? "drill" : tid == "sunbeam_laser" ? "laser" : null;
+                        if (key != null) Sfx.Say("clover.first_tool." + key, true);
+                    }
+                    Bought(r, t.name);
+                }, "btn", card);
+                else Text("Buy the one before first", "tiny", card);
+            }
+        }
+
+        void RenderPoppers()
+        {
+            foreach (var p in S.Data.poppers)
+            {
+                int have = S.PopperCount(p.id), max = S.PopperMax(p.id);
+                var card = El("card row" + (have >= max ? " owned" : S.S.money >= p.packPrice ? " affordable" : ""), _modalBody);
+                var info = El("col grow", card);
+                Text($"{p.name}  ({have}/{max})", "h3", info, true);
+                var d = Text(p.desc, "small", info); d.style.whiteSpace = WhiteSpace.Normal;
+                var pid = p.id;
+                var b = Btn($"+{p.packSize} for {Money(p.packPrice)}", () => Bought(S.BuyPopperPack(pid)), "btn", card);
+                b.SetEnabled(have < max);
+            }
+            var sep = Text("Popper upgrades", "h3", _modalBody, true); sep.style.marginTop = 10;
+            Group("poppers_upgrades");
+        }
+
+        void Group(string group)
+        {
+            foreach (var u in S.Data.upgrades.Where(u => u.group == group)) UpgradeCard(u);
+        }
+
+        void UpgradeCard(UpgradeDef u)
+        {
+            int lv = S.Lv(u.id);
+            var state = S.CanBuy(u);
+            string cls = state == BuyResult.Maxed ? " owned" : state == BuyResult.Ok ? " affordable" : state == BuyResult.Locked ? " locked" : "";
+            var card = El("card row" + cls, _modalBody);
+            var info = El("col grow", card);
+            Text(u.name, "h3", info, true);
+            var d = Text(u.desc, "small", info); d.style.whiteSpace = WhiteSpace.Normal;
+            if (u.maxLevel > 1) Pips(lv, Mathf.Min(u.maxLevel, 20), info);
+            if (state == BuyResult.Maxed) { Text(u.maxLevel > 1 ? "MAX" : "Owned", "h3 teal", card, true); return; }
+            if (state == BuyResult.Locked)
+            {
+                Text((u.requires.StartsWith("tool:") ? "Unlocks with the " : "Needs ") + S.RequirementName(u), "tiny", card);
+                return;
+            }
+            var id = u.id;
+            Btn(Money(S.Price(u)), () => Bought(S.Buy(id)), "btn", card);
+        }
+
+        void RenderGarden()
+        {
+            Tabs(("slots", "Deck slots"), ("cannons", "Cannons"), ("systems", "Systems & upgrades"));
+            if (_tab == "systems") { Group("garden_systems"); Group("garden_upgrades"); return; }
+            if (_tab == "cannons")
+            {
+                var hint = Text("Cannons fire at the Grumble from the Turnip while Pip is out on a shift. Ore they knock loose is only kept with a Tractor Vine.", "small", _modalBody);
+                hint.style.whiteSpace = WhiteSpace.Normal;
+                foreach (var c in S.Data.cannons)
+                {
+                    long price = S.CannonPrice(c.id);
+                    int copies = S.S.Count(S.S.cannonCopiesBought, c.id);
+                    var card = El("card row" + (S.S.money >= price ? " affordable" : ""), _modalBody);
+                    var info = El("col grow", card);
+                    Text(c.name + (copies > 0 ? $"  ×{copies}" : ""), "h3", info, true);
+                    var d = Text(c.desc, "small", info); d.style.whiteSpace = WhiteSpace.Normal;
+                    Text($"blasts ~{DigMath.CannonRate(S, c):N0} m³/min · {c.radius:0.#} m craters", "tiny", info);
+                    var cid = c.id;
+                    Btn(Money(price), () => Bought(S.BuyCannon(cid), c.name), "btn", card);
+                }
+                return;
+            }
+            for (int i = 0; i < S.S.slots.Count; i++)
+            {
+                var id = S.S.slots[i];
+                var card = El("card row", _modalBody);
+                Text($"Slot {i + 1}", "h3", card, true).style.width = 90;
+                if (string.IsNullOrEmpty(id)) { Text("empty", "small grow", card); continue; }
+                var cdef = S.Data.Cannon(id);
+                var udef = S.Data.Upgrade(id);
+                Text(cdef != null ? cdef.name : udef != null ? udef.name : id, "h3 grow", card, true);
+                int slot = i;
+                if (cdef != null) Btn("Uninstall", () => { S.Uninstall(slot); RenderStation(); }, "btn small-btn ghost", card);
+            }
+            if (S.SlotPrice >= 0)
+                Btn($"Open slot {S.S.slots.Count + 1}  ·  {Money(S.SlotPrice)}", () => Bought(S.OpenSlot()), "btn", _modalBody);
+            if (S.S.cannonStorage.Count > 0)
+            {
+                Text("In storage", "h3", _modalBody, true).style.marginTop = 10;
+                foreach (var id in S.S.cannonStorage.ToList())
+                {
+                    var card = El("card row", _modalBody);
+                    Text(S.Data.Cannon(id)?.name ?? id, "h3 grow", card, true);
+                    var cid = id;
+                    var b = Btn("Install", () => { S.InstallFromStorage(cid); RenderStation(); }, "btn small-btn teal", card);
+                    b.SetEnabled(S.FreeSlot() >= 0);
+                }
+            }
+        }
+
+        void RenderCurios()
+        {
+            Text($"{S.S.finds.Count} of {Curios.TotalInSets + 1} curios found", "h3", _modalBody, true);
+            foreach (var set in Curios.Sets)
+            {
+                int have = set.items.Count(c => S.S.finds.Contains(c.id));
+                bool complete = have == set.items.Length;
+                var card = El("card col" + (complete ? " owned" : ""), _modalBody);
+                var head = El("row", card);
+                Text(set.name, "h3 grow", head, true);
+                Text($"{have}/{set.items.Length}", "h3", head, true);
+                Text("Set bonus: " + set.bonusText, complete ? "small good" : "small", card);
+                foreach (var c in set.items)
+                {
+                    bool found = S.S.finds.Contains(c.id);
+                    var l = Text(found ? $"• {c.name} — {c.flavor}" : $"• ??? — {c.hint}", found ? "small" : "tiny", card);
+                    l.style.whiteSpace = WhiteSpace.Normal;
+                }
+            }
+        }
+
+        void RenderLog()
+        {
+            Tabs(("stats", "Stats"), ("achievements", "Achievements"));
+            var s = S.S;
+            if (_tab == "achievements")
+            {
+                Text($"{s.achievements.Count} of {Achievements.All.Length} unlocked", "h3", _modalBody, true);
+                foreach (var a in Achievements.All)
+                {
+                    bool got = s.achievements.Contains(a.id);
+                    var card = El("card row" + (got ? " owned" : " locked"), _modalBody);
+                    var info = El("col grow", card);
+                    Text(a.name, "h3", info, true);
+                    Text(a.desc, "small", info);
+                    if (got) Text("★", "h2 gold", card, true);
+                }
+                return;
+            }
+            void Line(string k, string v) { var r = El("card row", _modalBody); Text(k, "h3 grow", r); Text(v, "h3", r, true); }
+            Line("Difficulty", S.Diff.name);
+            Line("Grumble dug away", $"{S.Destroyed01 * 100f:0.000}%");
+            Line("Rock left", $"{s.remainingVolume:N0} m³ of {s.initialVolume:N0} m³");
+            Line("Money earned", Money(s.totalEarned));
+            Line("Dug by Pip", $"{s.dugByHandTotal:N0} m³");
+            Line("Dug by cannons & buddies", $"{s.dugByAutoTotal:N0} m³");
+            Line("Deepest dig", $"{s.maxDepthEver:0} m");
+            Line("Requests done", s.requestsCompleted.ToString());
+            Line("Naps (blackouts)", s.blackouts.ToString());
+            Line("Ores discovered", $"{s.seenOres.Count} / {S.Data.ores.Length}");
+            Line("Seed", s.seed.ToString());
+        }
+    }
+}

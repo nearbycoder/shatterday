@@ -1,0 +1,11 @@
+#@ {"budget": 600, "kind": "ground", "notes": "Moon Pearl (From the Deep curio, ~0.48 m): lilac clam shell propped wide open on its back hinge, pink lining inside both halves, cream growth ridges, and a big glowing moon-white pearl resting in the bottom half."}
+# Moon Pearl. Front = +Y (open side), up = +Z, origin at base centre. Top shell hinged at the back (y = -0.2), opened 65 degrees.
+def m_glowpearl(m) = mat(m, "GlowPearl", color=(0.97, 0.96, 1.0), emissive=(0.9, 0.9, 1.0), emissive_strength=2.0, roughness=0.3)
+SZ = 0.09
+def openT(m) = m | move(0, 0.2, -SZ) | rot(65, 0, 0) | move(0, -0.2, SZ)
+_dome = sphere(1, segs=10, rings=6) | scale(0.24, 0.2, 0.08)
+ShellBottom = m_lilac(_dome | scale(1, 1, 1.12) | cut(box(1, 1, 0.2, at=(0, 0, 0.1))) | move(0, 0, SZ))
+ShellTop = m_lilac(openT(_dome | cut(box(1, 1, 0.2, at=(0, 0, -0.1))) | move(0, 0, SZ + 0.004)))
+Lining = m_pink(cyl(1, 0.01, segs=10) | scale(0.215, 0.175, 1) | move(0, 0, SZ + 0.002) | add(openT(cyl(1, 0.008, segs=10) | scale(0.215, 0.175, 1) | move(0, 0, SZ + 0.001))))
+Ridges = m_cream(union([_dome | scale(1.04, 1.04, 1.165) | intersect(box(1, 1, 0.016, at=(0, 0, -0.03))) | move(0, 0, SZ), _dome | scale(1.05, 1.05, 1.17) | intersect(box(1, 1, 0.014, at=(0, 0, -0.062))) | move(0, 0, SZ)]) | add(openT(_dome | scale(1.04, 1.04, 1.04) | intersect(box(1, 1, 0.016, at=(0, 0, 0.032))) | move(0, 0, SZ + 0.004))))
+Pearl = m_glowpearl(sphere(0.075, segs=10, rings=7, at=(0, 0.03, SZ + 0.075)))

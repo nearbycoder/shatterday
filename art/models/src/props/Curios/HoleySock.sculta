@@ -1,0 +1,10 @@
+#@ {"budget": 500, "kind": "ground", "notes": "Holey Sock (Lost Luggage curio, ~0.5 m): one lonely cream sock with red stripes, ribbed red cuff, red heel + toe, and a dark hole worn through the toe."}
+# Holey Sock. Front = +Y (toe), up = +Z, origin at base centre.
+def m_sockred(m) = mat(m, "SockRed", color=(0.86, 0.24, 0.25), roughness=0.85)
+R = 0.1
+LY = -0.1
+Body = m_cream(union([cyl(R, 0.38, segs=8, z0=R) | move(0, LY, 0), sphere(R, segs=8, rings=5, at=(0, LY, R)), cyl(R, 0.24, segs=8, axis=y, at=(0, 0.02, R)), sphere(1, segs=8, rings=5) | scale(R, 0.11, R) | move(0, 0.14, R)]))
+Stripes = m_sockred([pipe(R + 0.008, R - 0.02, 0.04, segs=8) | move(0, LY, 0.27 + 0.08 * i) for i in range(2)])
+Cuff = m_sockred(torus(R, 0.03, segs=8, rings=3, at=(0, LY, R + 0.38)))
+ToeHeel = m_sockred(union([sphere(1, segs=8, rings=5) | scale(R + 0.008, 0.118, R + 0.008) | move(0, 0.14, R) | intersect(box(0.4, 0.2, 0.4, at=(0, 0.28, R))), sphere(R + 0.008, segs=8, rings=5, at=(0, LY, R)) | intersect(box(0.4, 0.2, 0.17, at=(0, LY - 0.13, 0.035)))]))
+Hole = m_dark([sphere(1, segs=8, rings=5) | scale(1.025 * (R + 0.008), 1.025 * 0.118, 1.025 * (R + 0.008)) | move(0, 0.14, R) | intersect(sphere(0.045, segs=7, rings=4, at=(0, 0.223, 0.176))), cyl(R - 0.028, 0.012, segs=6, at=(0, LY, R + 0.38))])

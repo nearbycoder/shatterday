@@ -1,0 +1,10 @@
+#@ {"budget": 600, "kind": "ground", "notes": "Silver Thimble (From the Deep curio, ~0.42 m): big shiny silver thimble standing on its rim, rows of dimples, a gold rolled rim and a tiny glowing teal gem on the front."}
+# Silver Thimble. Front = +Y, up = +Z, origin at base centre.
+def m_silver(m) = mat(m, "Silver", color=(0.84, 0.86, 0.9), metallic=0.7, roughness=0.35)
+def m_silverdark(m) = mat(m, "SilverDark", color=(0.48, 0.5, 0.56), metallic=0.6, roughness=0.5)
+Body = m_silver(revolve([(0, 0), (0.16, 0), (0.16, 0.03), (0.145, 0.3), (0.12, 0.37), (0.07, 0.405), (0, 0.415)], segs=12))
+Rim = m_brass(torus(0.158, 0.024, segs=12, rings=4, at=(0, 0, 0.026)))
+def rz(z) = 0.16 - 0.015 * (z - 0.03) / 0.27 - 0.003
+def dimple(z, k, n, ph) = box(0.012, 0.024, 0.024) | rot(45, 0, 0) | rot(0, 0, 360 * (k + ph) / n) | move(rz(z) * cos(2 * pi * (k + ph) / n), rz(z) * sin(2 * pi * (k + ph) / n), z)
+Dimples = m_silverdark([dimple(0.1 + 0.075 * floor(i / 7), i % 7, 7, 0.5 * floor(i / 7)) for i in range(21)] | add([box(0.024, 0.024, 0.012) | rot(0, 0, 45) | rot(0, 22, 0) | rot(0, 0, 72 * i) | move(0.085 * cos(2 * pi * i / 5), 0.085 * sin(2 * pi * i / 5), 0.392) for i in range(5)]))
+Gem = m_glowteal(sphere(1, segs=6, rings=3) | scale(0.03, 0.015, 0.03) | move(0, 0.158, 0.075))

@@ -1,0 +1,14 @@
+#@ {"budget": 3000, "kind": "ground", "require": ["Pad", "HazardStripes", "Hatch_L", "Hatch_R", "HatchRim"],
+#@  "pivots": {"Hatch_L": [-0.9, 0, 0.06], "Hatch_R": [0.9, 0, 0.06]},
+#@  "locators": {"TeacupDock": {"at": [0, 0, 0.1], "yaw": 0}},
+#@  "notes": "Hangar pad (5 m) with hazard stripes and a split floor hatch. Hatch_L/Hatch_R are children pivoted on their outer hinge edges: rotate about local Z (glTF forward axis) to open (+/-)."}
+# Teacup hangar pad. Front = +Y, up = +Z.
+Pad = m_steel(cyl(2.5, 0.1, segs=24, z0=0) | bevel(top_rim, 0.03))
+PadDisc = m_dark(cyl(2.0, 0.02, segs=24, z0=0.095))
+_wedge = [(0, 0), (2.4, 0), (2.4 * cos(pi / 12), 2.4 * sin(pi / 12))]
+HazardStripes = m_hazard([extrude2d([(2.05 * cos(pi / 8 * i), 2.05 * sin(pi / 8 * i)), (2.42 * cos(pi / 8 * i), 2.42 * sin(pi / 8 * i)), (2.42 * cos(pi / 8 * i + pi / 16), 2.42 * sin(pi / 8 * i + pi / 16)), (2.05 * cos(pi / 8 * i + pi / 16), 2.05 * sin(pi / 8 * i + pi / 16))], 0.08, 0.115) for i in range(16)])
+HatchRim = m_teal(pipe(1.05, 0.9, 0.05, segs=16) | move(0, 0, 0.11))
+Hatch_L = m_cream(cyl(0.89, 0.05, segs=16, at=(0, 0, 0.1)) | intersect(box(0.89, 2, 0.2, at=(-0.45, 0, 0.1))) | cut(box(0.03, 2, 0.2, at=(-0.005, 0, 0.1))))
+Hatch_R = m_cream(cyl(0.89, 0.05, segs=16, at=(0, 0, 0.1)) | intersect(box(0.89, 2, 0.2, at=(0.45, 0, 0.1))) | cut(box(0.03, 2, 0.2, at=(0.005, 0, 0.1))))
+HatchArrows = m_tangerine([extrude2d([(-0.25, -0.1), (0.0, 0.15), (0.25, -0.1), (0.12, -0.1), (0.0, 0.02), (-0.12, -0.1)], 0.125, 0.135) | move(0.45 * (2 * i - 1), 0, 0) for i in range(2)])
+PadLights = m_glowteal([cyl(0.08, 0.06, segs=6, at=(2.25 * cos(pi / 4 + pi / 2 * i), 2.25 * sin(pi / 4 + pi / 2 * i), 0.12)) for i in range(4)])

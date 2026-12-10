@@ -1,0 +1,11 @@
+#@ {"budget": 800, "kind": "floating", "require": ["Body", "Nose", "Fins", "Nozzle"],
+#@  "locators": {"Exhaust": {"at": [0, -0.33, 0]}, "Tip": {"at": [0, 0.36, 0]}},
+#@  "notes": "Burrow Rocket (14 m tunnel). Projectile: origin at centre, nose points +Z, Exhaust empty at the tail for flame FX."}
+# Burrow Rocket. Nose = +Y, up = +Z, origin at the centre.
+Body = m_cream(cyl(0.07, 0.36, segs=8, axis=y, at=(0, -0.04, 0)) | bevel(sharp, 0.01))
+Stripe = m_tangerine(cyl(0.073, 0.05, segs=8, axis=y, at=(0, 0.05, 0)))
+_prof = [(0.07 * cos(2 * pi * i / 8) * (1 - 0.4 * (i % 2)), 0.07 * sin(2 * pi * i / 8) * (1 - 0.4 * (i % 2))) for i in range(8)]
+Nose = m_steel(sweep(_prof, [(0, 0.13 + 0.23 * i / 8, 0) for i in range(9)], scale_end=0.08, twist=300))
+Fins = m_teal([extrude2d([(0.0, -0.06), (0.0, -0.22), (0.13, -0.3), (0.12, -0.2)], -0.008, 0.008) | rot(0, 120 * i + 90, 0) for i in range(3)])
+Nozzle = m_dark(cone(0.06, 0.045, 0.08, segs=8) | rot(90, 0, 0) | move(0, -0.25, 0))
+NozzleGlow = m_glowtan(cyl(0.045, 0.01, segs=8, axis=y, at=(0, -0.29, 0)))

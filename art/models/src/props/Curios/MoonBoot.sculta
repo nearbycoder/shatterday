@@ -1,0 +1,9 @@
+#@ {"budget": 600, "kind": "ground", "notes": "Moon Boot (Hollyhock History curio, ~0.5 m): one enormous chunky puffy cream moon boot on a thick dark treaded sole, tangerine straps with steel buckles and a fluffy teal cuff."}
+# Moon Boot. Front = +Y (toe), up = +Z, origin at base centre.
+LY = -0.08
+Sole = m_dark(box(0.25, 0.48, 0.07, at=(0, 0.02, 0.035)) | bevel(all, 0.025) | cut([box(0.3, 0.035, 0.03, at=(0, -0.15 + 0.1 * i, 0)) for i in range(4)]))
+_foot = sphere(1, segs=10, rings=6) | scale(0.125, 0.2, 0.115) | move(0, 0.05, 0.125)
+Boot = m_cream(union([cyl(0.12, 0.38, segs=10, z0=0.06) | move(0, LY, 0), _foot]))
+Straps = m_tangerine(sphere(1, segs=10, rings=6) | scale(0.131, 0.21, 0.121) | move(0, 0.05, 0.125) | intersect(box(0.4, 0.05, 0.4, at=(0, 0.075, 0.2))) | add(pipe(0.132, 0.1, 0.055, segs=10) | move(0, LY, 0.33)))
+Buckles = m_steel([box(0.03, 0.04, 0.045, at=(0.13, 0.075, 0.15)), box(0.04, 0.025, 0.04, at=(0.03, LY + 0.13, 0.33))])
+Cuff = m_teal(torus(0.115, 0.04, segs=10, rings=4, at=(0, LY, 0.45)))

@@ -1,0 +1,542 @@
+using System;
+using System.Collections.Generic;
+using Shatterday.Audio;
+using Shatterday.Core;
+using Shatterday.Player;
+using Shatterday.Visual;
+using Shatterday.Voxel;
+using UnityEngine;
+
+namespace Shatterday.Game
+{
+    /// <summary>
+    /// One day's mining shift on the Big Grumble: Teacup landing → dig until the air runs out
+    /// (or board/bungee home) → summary. Owns Pip, the Teacup, automation and gadgets.
+    /// </summary>
+    public class ShiftController : MonoBehaviour
+    {
+        public enum Phase { Idle, Landing, Playing, Leaving, Blackout }
+
+        public GameSession session;
+        public VoxelWorld world;
+        public Camera cam;
+        public Transform turnip;
+        float _embeddedTime;
+        public Shatterday.Visual.TurnipDeck deck;
+
+        public Phase State { get; private set; } = Phase.Idle;
+        public PipController Pip { get; private set; }
+        public MiningTool Tool { get; private set; }
+        public PipVisual Visual { get; private set; }
+        public ThirdPersonCamera CamRig { get; private set; }
+        public Automation Auto { get; private set; }
+        public Poppers Gadgets { get; private set; }
+        public ShiftEvents Events { get; private set; }
+        public CurioField Finds { get; private set; }
+        public Transform Teacup { get; private set; }
+        public Vector3 PadPos { get; private set; }
+        public Vector3 PadUp { get; private set; }
+        public int Site { get; private set; }
+        public float PhaseTime { get; private set; }
+
+        // HUD-facing state
+        public float BungeeHold { get; private set; }     // 0..1 while holding the bungee key
+        public bool NearTeacup { get; private set; }
+        public float Depth { get; private set; }
+        public float BungeeEta => Pip ? Vector3.Distance(Pip.transform.position, BoardPoint) / Mathf.Max(1f, session.BungeeSpeed) : 0f;
+        public Vector3 BoardPoint => PadPos + PadUp * 1.0f;
+        public readonly List<Scanner.Blip> Blips = new List<Scanner.Blip>();
+        public float BlipAge { get; private set; } = 99f;
+        public float BlackoutFade { get; private set; }
+        public string LastBlockedText { get; private set; }
+        public float LastBlockedTime { get; private set; } = -10f;
+
+        public event Action<GameSession.ShiftSummary> Finished;
+        public event Action<Vector3, string, Color> Popup;   // world pos, text, colour
+        public event Action<string, Color> Callout;          // screen message under the odometer
+
+        PlayerInput _input;
+        Animation _teacupAnim;
+        float _padRadiusFromCenter;
+        bool _airLowSaid, _airCritSaid, _cargoFullSaid, _headHomeSaid;
+        float _digTalkTimer;
+        float _scanCooldown;
+        float _loopToolTimer;
+        readonly List<GameObject> _flagObjects = new List<GameObject>();
+        GameObject _shiftRoot;
+        readonly float[] _popupAccum = new float[VoxelMaterials.MaxMaterials];
+        float _popupTimer;
+        Vector3 _popupPos;
+
+        const float BungeeHoldSeconds = 0.6f;
+        const float BoardRadius = 3.6f;
+
+        // ─────────────────────────── lifecycle ───────────────────────────
+        public void Begin(int site)
+        {
+            End(false);
+            Site = Mathf.Clamp(site, 0, session.Data.sites.Length - 1);
+            session.S.site = Site;
+            session.BeginShift();
+            _input = InputReader.Instance.State;
+            _shiftRoot = new GameObject("Shift");
+
+            PadPos = WorldBuilder.PadPosition(session, Site);
+            PadUp = WorldBuilder.PadUp(session, Site);
+            _padRadiusFromCenter = (PadPos - world.Center).magnitude;
+
+            BuildTeacup();
+            BuildPip();
+            BuildCamera();
+
+            FX.SetGravity(world.Center, 5f);
+
+            Auto = _shiftRoot.AddComponent<Automation>();
+            Auto.session = session; Auto.world = world; Auto.pip = Pip; Auto.tool = Tool;
+            Auto.padPos = PadPos;
+            Auto.turnipPos = turnip ? turnip.position : world.Center + PadUp * 150f;
+            if (deck) { deck.Sync(); Auto.muzzleFor = deck.FireFrom; }
+
+            Gadgets = _shiftRoot.AddComponent<Poppers>();
+            Gadgets.session = session; Gadgets.world = world; Gadgets.pip = Pip; Gadgets.tool = Tool; Gadgets.cam = cam.transform;
+            Gadgets.Begin();
+            foreach (var f in session.S.flags3d) _flagObjects.Add(Gadgets.SpawnFlag(f));
+
+            Finds = _shiftRoot.AddComponent<CurioField>();
+            Finds.session = session; Finds.world = world; Finds.shift = this;
+            Finds.Begin(Site, PadUp, _padRadiusFromCenter);
+            Events = _shiftRoot.AddComponent<ShiftEvents>();
+            Events.session = session; Events.world = world; Events.shift = this; Events.curios = Finds;
+            Events.Begin();
+
+            _airLowSaid = _airCritSaid = _cargoFullSaid = _headHomeSaid = false;
+            _digTalkTimer = 20f;
+            Blips.Clear(); BlipAge = 99f;
+            BlackoutFade = 0;
+            session.Toast += OnToast;
+            State = Phase.Landing;
+            PhaseTime = 0;
+            world.SetFocus(Pip.transform);
+            Sfx.Play("teacup_land");
+            float musicPick = session.Destroyed01;
+            Sfx.Music(musicPick < 0.35f ? "dig_calm" : "dig_mid");
+        }
+
+        void OnToast(string title, string body)
+        {
+            if (title == "NEW ORE!") { Sfx.Play("ore_pickup_rare"); Visual?.Celebrate(); }
+        }
+
+        /// <summary>Tears down the shift objects. finish=false means abandon silently (quit to title).</summary>
+        public void End(bool finish)
+        {
+            if (Auto) Auto.End();
+            if (Gadgets) Gadgets.ClearAll();
+            if (Events) Events.End();
+            Events = null; Finds = null;
+            _flagObjects.Clear();
+            if (State != Phase.Idle) session.Toast -= OnToast;
+            if (AudioManager.Instance) AudioManager.Instance.StopAllLoops();
+            if (_shiftRoot) Destroy(_shiftRoot);
+            if (Pip) Destroy(Pip.gameObject);
+            if (Teacup) Destroy(Teacup.gameObject);
+            if (CamRig) { CamRig.enabled = false; }
+            Pip = null; Tool = null; Visual = null; Teacup = null;
+            State = Phase.Idle;
+            InputReader.Instance?.SetCursorLocked(false);
+        }
+
+        // ─────────────────────────── construction ───────────────────────────
+        void BuildTeacup()
+        {
+            var root = new GameObject("Teacup").transform;
+            root.SetParent(_shiftRoot.transform, false);
+            var fwd = Vector3.ProjectOnPlane(Vector3.forward, PadUp);
+            if (fwd.sqrMagnitude < 0.01f) fwd = Vector3.ProjectOnPlane(Vector3.right, PadUp);
+            root.rotation = Quaternion.LookRotation(fwd.normalized, PadUp);
+            root.position = PadPos;
+            var model = Mats.Spawn("Teacup", root);
+            if (model != null)
+            {
+                PipVisual.FitHeight(model.transform, 3.2f);
+                _teacupAnim = model.GetComponentInChildren<Animation>();
+            }
+            else Placeholders.Teacup(root);
+            foreach (var c in root.GetComponentsInChildren<Collider>(true)) Destroy(c);
+            // straight-sided body collider so bumping the lander pushes Pip sideways, never down into the ground
+            var col = new GameObject("Body").AddComponent<BoxCollider>();
+            col.transform.SetParent(root, false);
+            col.size = new Vector3(2.5f, 4.4f, 2.5f); col.center = new Vector3(0, 1.0f, 0);
+            // pad ring + beacon so you can always find home
+            var ring = Mats.Spawn("PadRing", root);
+            if (ring) { PipVisual.FitLongest(ring.transform, PadRadiusVisual * 2f); ring.transform.localPosition = Vector3.up * 0.02f; }
+            var beacon = Mats.Spawn("LandingBeacon", root);
+            if (beacon) { PipVisual.FitHeight(beacon.transform, 6.5f); beacon.transform.localPosition += new Vector3(-2.6f, 0, -1.2f); }
+            else { var b = Placeholders.Beacon(root); b.transform.localPosition = new Vector3(-2.6f, 0, -1.2f); }
+            foreach (var c in root.GetComponentsInChildren<Collider>(true)) if (c != col) Destroy(c);
+            Teacup = root;
+            if (_teacupAnim != null) { var st = _teacupAnim["Deploy"]; if (st != null) { st.wrapMode = WrapMode.ClampForever; st.speed = 0; _teacupAnim.Play("Deploy"); st.time = 0; } }
+            Teacup.position = PadPos + PadUp * 26f;
+        }
+
+        const float PadRadiusVisual = WorldBuilder.PadRadius;
+
+        void BuildPip()
+        {
+            var go = new GameObject("Pip");
+            go.layer = Layers.Player;
+            go.transform.SetParent(_shiftRoot.transform, false);
+            go.AddComponent<Rigidbody>();
+            go.AddComponent<CapsuleCollider>();
+            Pip = go.AddComponent<PipController>();
+            Pip.world = world;
+            Pip.input = InputReader.Instance.State;
+            Pip.cameraTransform = cam.transform;
+            Pip.groundMask = ~(1 << Layers.Player);
+            Pip.MoveMul = session.MoveMul;
+            Pip.FuelMax = session.JetFuel;
+            Pip.Fuel = Pip.FuelMax;
+            Pip.controlsEnabled = false;
+
+            Tool = go.AddComponent<MiningTool>();
+            Tool.pip = Pip; Tool.world = world; Tool.session = session; Tool.input = Pip.input;
+            Tool.terrainMask = ~(1 << Layers.Player);
+            Tool.controlsEnabled = false;
+            Tool.Hit += OnHit;
+            Tool.BlockedByHardness += OnBlocked;
+            Tool.MoonmilkPopped += OnMoonmilk;
+
+            var visRoot = new GameObject("Visual");
+            visRoot.transform.SetParent(go.transform, false);
+            Visual = visRoot.AddComponent<PipVisual>();
+            Visual.pip = Pip; Visual.tool = Tool;
+            Visual.Build();
+            Visual.SetTool(session.S.currentTool);
+            Visual.SetHidden(true);
+
+            var door = DoorPoint();
+            Pip.Teleport(door, PadUp);
+            go.transform.rotation = Quaternion.LookRotation(Vector3.ProjectOnPlane(door - PadPos, PadUp).normalized, PadUp);
+            Pip.Teleport(door, PadUp);
+        }
+
+        Vector3 DoorPoint()
+        {
+            var fwd = Teacup ? Teacup.forward : Vector3.ProjectOnPlane(Vector3.forward, PadUp).normalized;
+            return PadPos + fwd * 4.4f + PadUp * 0.6f;
+        }
+
+        void BuildCamera()
+        {
+            CamRig = cam.GetComponent<ThirdPersonCamera>();
+            if (!CamRig) CamRig = cam.gameObject.AddComponent<ThirdPersonCamera>();
+            CamRig.target = Pip;
+            CamRig.input = Pip.input;
+            CamRig.collisionMask = ~(1 << Layers.Player);
+            CamRig.controlsEnabled = false;
+            CamRig.enabled = true;
+            Tool.cam = CamRig;
+            CamRig.SnapBehind();
+        }
+
+        // ─────────────────────────── per frame ───────────────────────────
+        void Update()
+        {
+            if (State == Phase.Idle || session.Shift == null) return;
+            float dt = Time.deltaTime;
+            PhaseTime += dt;
+            switch (State)
+            {
+                case Phase.Landing: UpdateLanding(dt); break;
+                case Phase.Playing: UpdatePlaying(dt); break;
+                case Phase.Leaving: UpdateLeaving(dt); break;
+                case Phase.Blackout: UpdateBlackout(dt); break;
+            }
+            BlipAge += dt;
+            if (_popupTimer > 0) { _popupTimer -= dt; if (_popupTimer <= 0) FlushPopups(); }
+        }
+
+        void UpdateLanding(float dt)
+        {
+            const float dur = 2.2f;
+            float k = Mathf.Clamp01(PhaseTime / dur);
+            float e = 1f - Mathf.Pow(1f - k, 3f);
+            Teacup.position = PadPos + PadUp * Mathf.Lerp(26f, 0f, e);
+            Teacup.rotation = Quaternion.AngleAxis((1f - e) * 140f, PadUp) * Quaternion.LookRotation(Vector3.ProjectOnPlane(Teacup.forward, PadUp).normalized, PadUp);
+            if (_teacupAnim != null) { var st = _teacupAnim["Deploy"]; if (st != null) st.time = Mathf.Clamp01((k - 0.6f) / 0.4f) * st.length; }
+            if (k > 0.8f && Teacup.GetComponentInChildren<ParticleSystem>() == null && PhaseTime - dt < dur * 0.8f + 0.0001f)
+                FX.Puff(PadPos, new Color(0.95f, 0.9f, 0.85f, 0.7f), 14, 3f, 3f, 1.2f, 1.1f);
+            if (k >= 1f)
+            {
+                State = Phase.Playing;
+                PhaseTime = 0;
+                Visual.SetHidden(false);
+                Pip.Teleport(DoorPoint(), PadUp);
+                Pip.controlsEnabled = true;
+                Tool.controlsEnabled = true;
+                CamRig.controlsEnabled = true;
+                CamRig.SnapBehind();
+                InputReader.Instance.SetCursorLocked(true);
+                Sfx.Play("door_hiss");
+                if (session.S.day == 1) Sfx.Say("clover.intro", true);
+                else if (UnityEngine.Random.value < 0.45f) Sfx.Say("grumble.land");
+            }
+        }
+
+        void UpdatePlaying(float dt)
+        {
+            var sh = session.Shift;
+            var inp = _input;
+            var pipPos = Pip.transform.position;
+
+            // depth below the landing pad surface
+            Depth = Mathf.Max(0f, _padRadiusFromCenter - (pipPos - world.Center).magnitude);
+            sh.maxDepth = Mathf.Max(sh.maxDepth, Depth);
+            sh.distance = Pip.DistanceTravelled;
+            session.UpdateRequestProgress();
+
+            // air
+            if (!session.TickAir(dt, Events ? Events.AirDrain : 0f)) { StartBlackout(); return; }
+            AirCallouts(sh);
+
+            // safety net: if physics ever shoves Pip into solid rock (through the surface mesh), pop them back out
+            if (!Pip.Bungeeing)
+            {
+                var up = Pip.Up;
+                bool embedded = world.IsSolidAt(pipPos + up * 0.3f) && world.IsSolidAt(pipPos + up * 0.7f) && world.IsSolidAt(pipPos + up * 1.1f);
+                _embeddedTime = embedded ? _embeddedTime + dt : 0f;
+                if (_embeddedTime > 0.3f)
+                {
+                    _embeddedTime = 0f;
+                    var dir = (pipPos - world.Center).normalized;
+                    var surf = world.SurfacePoint(dir);
+                    Pip.Teleport(surf + dir * 0.8f, dir);
+                    Debug.Log("[SHATTERDAY] Pip was stuck inside rock; popped back to the surface");
+                }
+            }
+
+            // board the Teacup
+            NearTeacup = (pipPos - BoardPoint).magnitude < BoardRadius;
+            if (NearTeacup && inp.interactPressed) { StartLeaving(); return; }
+
+            // bungee home
+            if (Pip.Bungeeing)
+            {
+                Pip.TickBungee(session.BungeeSpeed, dt);
+                BungeeHold = 1f;
+            }
+            else if (inp.bungee)
+            {
+                BungeeHold += dt / BungeeHoldSeconds;
+                if (BungeeHold >= 1f)
+                {
+                    Sfx.Play("bungee_zip");
+                    if ((Pip.transform.position - BoardPoint).magnitude >= 50f) session.Unlock("bungee");
+                    Pip.StartBungee(BoardPoint, () => StartLeaving());
+                }
+            }
+            else BungeeHold = Mathf.Max(0, BungeeHold - dt * 3f);
+
+            // gadgets
+            if (inp.cyclePopperPressed) { Gadgets.CycleSelection(); Sfx.Play("ui_click"); }
+            if (inp.popperPressed && !Pip.Bungeeing)
+            {
+                if (!Gadgets.Use()) { Sfx.Play("cant_afford", 0.6f); LastBlockedText = "No poppers — buy some at the Workbench"; LastBlockedTime = Time.time; }
+            }
+            if (inp.scanPressed && _scanCooldown <= 0) Scan();
+            _scanCooldown -= dt;
+
+            // tool loop sounds
+            UpdateToolLoops(dt);
+
+            // camera: hide Pip when the camera is squeezed in a tunnel
+            Visual.SetHidden(CamRig.TooClose);
+
+            // the Big Grumble chats while you dig its face
+            if (Tool.Firing) _digTalkTimer -= dt;
+            if (_digTalkTimer <= 0)
+            {
+                _digTalkTimer = UnityEngine.Random.Range(40f, 75f);
+                if (UnityEngine.Random.value < 0.5f) Sfx.Say("grumble.dig_face");
+            }
+            if (Pip.AirborneTime > 15f) session.Unlock("airborne");
+        }
+
+        void AirCallouts(ShiftState sh)
+        {
+            float frac = sh.air / Mathf.Max(1f, sh.airMax);
+            float eta = BungeeEta;
+            if (!_headHomeSaid && sh.air < eta + 8f && sh.air > 10f && (Pip.transform.position - BoardPoint).magnitude > 15f)
+            {
+                _headHomeSaid = true;
+                Sfx.Say("clover.air_low");
+            }
+            else if (!_airLowSaid && frac < 0.3f && sh.air > 12f)
+            {
+                _airLowSaid = true;
+                Sfx.Play("air_alert_beep");
+                if (!_headHomeSaid) Sfx.Say("clover.air_low");
+            }
+            if (!_airCritSaid && sh.air < 10f)
+            {
+                _airCritSaid = true;
+                Sfx.Say("clover.air_critical", true);
+            }
+            Sfx.Loop("air_critical_alarm", sh.air < 10f && sh.air > 0f, 0.5f);
+            if (!_cargoFullSaid && session.CargoUsed() >= session.CargoCapacity - 0.01f)
+            {
+                _cargoFullSaid = true;
+                Sfx.Say("clover.cargo_full");
+                Callout?.Invoke("POUCH FULL! Time to head home", new Color(1f, 0.42f, 0.48f));
+            }
+        }
+
+        void UpdateToolLoops(float dt)
+        {
+            var kind = session.CurrentTool.id;
+            bool firing = Tool.Firing && Tool.HasTarget && !Tool.TargetTooHard;
+            Sfx.Loop("drill_loop", firing && kind == "twirly_drill", 0.6f, 0.9f + session.ToolRate * 0.05f);
+            Sfx.Loop("laser_loop", firing && kind == "sunbeam_laser", 0.55f);
+            Sfx.Loop("plasma_loop", firing && kind == "plasma_whisk", 0.55f);
+            Sfx.Loop("jetpack_loop", Pip.Jetting, 0.45f);
+        }
+
+        void Scan()
+        {
+            _scanCooldown = 2.5f;
+            Sfx.Play("scanner_ping");
+            Scanner.Scan(world, Pip.transform.position, session.ScannerRange, 2, Blips);
+            BlipAge = 0;
+            if (Finds && Finds.Ping(Pip.transform.position, session.ScannerRange) > 0)
+                Callout?.Invoke("A curio is nearby! Look for the sparkle", new Color(1f, 0.85f, 0.4f));
+        }
+
+        // ─────────────────────────── digging feedback ───────────────────────────
+        void OnHit(Vector3 point, DigResult r, bool crit)
+        {
+            var toPip = Pip.transform.position + Pip.Up * 0.7f;
+            var n = (Tool.MuzzlePosition - point).normalized;
+            var kind = session.CurrentTool.kind;
+            byte rockMat = 0; float rockAmt = 0;
+            for (byte m = 1; m < VoxelMaterials.MaxMaterials; m++)
+            {
+                float v = r.removedByMaterial[m];
+                if (v <= 0) continue;
+                if (VoxelMaterials.IsOre(m))
+                {
+                    FX.OreSparks(point, toPip, VoxelMaterials.Get(m).color, Mathf.Clamp((int)(v * 6), 1, 8));
+                    _popupAccum[m] += v * session.Data.unitsPerM3 * session.Shift.groove;
+                    _popupPos = point;
+                    if (_popupTimer <= 0) _popupTimer = 0.45f;
+                    int ore = session.OreIndexOf(m);
+                    Sfx.Play(ore >= 4 ? "ore_pickup_rare" : "ore_pickup", 0.6f, 1f, 0.08f);
+                }
+                else if (v > rockAmt) { rockAmt = v; rockMat = m; }
+            }
+            if (rockMat != 0) FX.Debris(point + n * 0.2f, n, VoxelMaterials.Get(rockMat).color, Mathf.Clamp((int)(r.totalRemoved * 4) + 2, 2, 10), 2.4f, 0.1f);
+            if (crit) { Popup?.Invoke(point, "CRIT!", new Color(1f, 0.8f, 0.25f)); FX.Puff(point, new Color(1f, 0.85f, 0.4f, 0.9f), 3, 0.2f, 1.5f, 0.35f, 0.25f); }
+            switch (session.CurrentTool.id)
+            {
+                case "pebble_pick": Sfx.Play("pick_tap", 0.8f); CamRig.Shake(0.05f); break;
+                case "thumper_hammer": Sfx.Play("hammer_thump", 0.8f); CamRig.Shake(0.12f); break;
+                case "bumblebee_swarm": Sfx.Play("swarm_launch", 0.5f); Sfx.Play("swarm_impact", 0.6f); break;
+            }
+            if (kind == "beam" || kind == "swarm")
+            {
+                FX.Shot(Tool.MuzzlePosition, point, session.CurrentTool.id == "plasma_whisk" ? new Color(0.8f, 0.5f, 1f) : new Color(1f, 0.92f, 0.45f), 0.06f, 0.12f, null);
+            }
+            if (r.totalRemoved > 1.2f) Sfx.Play("rock_crumble", 0.5f, 1f, 0.15f);
+        }
+
+        void FlushPopups()
+        {
+            for (byte m = VoxelMaterials.FirstOre; m <= VoxelMaterials.LastOre; m++)
+            {
+                if (_popupAccum[m] < 0.5f) continue;
+                int ore = session.OreIndexOf(m);
+                Popup?.Invoke(_popupPos, $"+{Mathf.Max(1, Mathf.RoundToInt(_popupAccum[m]))} {session.Data.ores[ore].name}", VoxelMaterials.DisplayColor(m));
+                _popupAccum[m] = 0;
+            }
+        }
+
+        void OnBlocked(byte mat)
+        {
+            var info = VoxelMaterials.Get(mat);
+            if (mat == VoxelMaterials.Padstone) LastBlockedText = "That's the landing pad — it doesn't budge!";
+            else
+            {
+                string need = "a stronger tool";
+                foreach (var t in session.Data.tools) if (t.tier >= info.hardness) { need = "the " + t.name; break; }
+                LastBlockedText = $"{info.displayName} is too hard! You need {need}.";
+            }
+            LastBlockedTime = Time.time;
+            Sfx.Play("cant_afford", 0.5f);
+        }
+
+        void OnMoonmilk(Vector3 p)
+        {
+            FX.Blast(p, (p - world.Center).normalized, 3.2f, VoxelMaterials.Get(VoxelMaterials.Moonmilk).color);
+            Sfx.Play("moonmilk_pop");
+            CamRig.Shake(0.6f);
+            Popup?.Invoke(p, "POP!", new Color(0.85f, 0.95f, 1f));
+        }
+
+        // ─────────────────────────── ending the shift ───────────────────────────
+        void StartLeaving()
+        {
+            if (State != Phase.Playing) return;
+            if (session.Shift.air < 3f) session.Unlock("close_call");
+            State = Phase.Leaving;
+            PhaseTime = 0;
+            if (Pip.Bungeeing) Pip.StopBungee();
+            Pip.controlsEnabled = false; Tool.controlsEnabled = false;
+            Visual.SetHidden(true);
+            Sfx.Play("door_hiss");
+            if (AudioManager.Instance) AudioManager.Instance.StopAllLoops();
+            InputReader.Instance.SetCursorLocked(false);
+        }
+
+        void UpdateLeaving(float dt)
+        {
+            if (PhaseTime > 0.5f && PhaseTime - dt <= 0.5f) Sfx.Play("teacup_launch");
+            float k = Mathf.Clamp01((PhaseTime - 0.5f) / 1.8f);
+            Teacup.position = PadPos + PadUp * (k * k * 40f);
+            if (k > 0 && UnityEngine.Random.value < 0.6f) FX.Puff(Teacup.position, new Color(1f, 0.8f, 0.5f, 0.8f), 1, 0.4f, 2f, 0.7f, 0.6f);
+            if (PhaseTime >= 2.4f) Finish();
+        }
+
+        void StartBlackout()
+        {
+            State = Phase.Blackout;
+            PhaseTime = 0;
+            Pip.controlsEnabled = false; Tool.controlsEnabled = false;
+            if (Pip.Bungeeing) Pip.StopBungee();
+            if (AudioManager.Instance) AudioManager.Instance.StopAllLoops();
+            Sfx.Play("blackout_whoosh");
+            InputReader.Instance.SetCursorLocked(false);
+        }
+
+        void UpdateBlackout(float dt)
+        {
+            BlackoutFade = Mathf.Clamp01(PhaseTime / 1.6f);
+            if (PhaseTime > 1.7f && PhaseTime - dt <= 1.7f) Sfx.Say("clover.blackout_rescue", true);
+            if (PhaseTime >= 3.2f) Finish();
+        }
+
+        void Finish()
+        {
+            FlushPopups();
+            session.S.remainingVolume = world.RemainingVolume;
+            var summary = session.EndShift();
+            End(true);
+            Finished?.Invoke(summary);
+        }
+
+        /// <summary>Floating text over the world (used by curios and events).</summary>
+        public void RaisePopup(Vector3 pos, string text, Color color) => Popup?.Invoke(pos, text, color);
+        public void RaiseCallout(string text, Color color) => Callout?.Invoke(text, color);
+
+        /// <summary>Debug/bot helper: end the shift right now by boarding.</summary>
+        public void ForceBoard() { if (State == Phase.Playing) StartLeaving(); }
+    }
+}

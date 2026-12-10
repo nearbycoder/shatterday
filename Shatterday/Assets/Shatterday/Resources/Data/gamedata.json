@@ -1,0 +1,129 @@
+{
+  "version": 1,
+  "days": 90,
+  "startMoney": 0,
+  "baseAir": 60,
+  "baseCargo": 40,
+  "unitsPerM3": 3,
+  "grooveMax": 1.5,
+  "grooveRampSeconds": 6,
+  "saturationDecayPerDay": 0.06,
+  "blackoutCargoLoss": 0.5,
+  "difficulties": [
+    {"id": "cozy", "name": "Cozy", "desc": "The Grumble drifts past. No deadline - dig as long as you like.", "priceMul": 1.0, "deadline": false},
+    {"id": "classic", "name": "Classic", "desc": "90 Shatterdays to save Hollyhock. The way it's meant to be played.", "priceMul": 1.0, "deadline": true},
+    {"id": "tough", "name": "Tough", "desc": "Mossby is stingy: ore is worth 25% less. Same deadline.", "priceMul": 0.75, "deadline": true}
+  ],
+  "ores": [
+    {"id": "frostcandy", "name": "Frostcandy", "usual": 3, "demand": 3000, "squishGroup": 1, "desc": "Crunchy space ice. Cheap but plentiful."},
+    {"id": "pebblite", "name": "Pebblite", "usual": 4, "demand": 2600, "squishGroup": 1, "desc": "Shiny silver pebbles. Mossby uses them as paperweights."},
+    {"id": "rustroot", "name": "Rustroot", "usual": 6, "demand": 2400, "squishGroup": 2, "desc": "Orange iron roots. Found almost everywhere."},
+    {"id": "starjam", "name": "Starjam", "usual": 12, "demand": 1500, "squishGroup": 3, "desc": "Gooey gold. Sticks to everything, sells for plenty."},
+    {"id": "sugarglass", "name": "Sugarglass", "usual": 16, "demand": 1800, "squishGroup": 0, "desc": "Pink crystal that grows inside hollow geodes."},
+    {"id": "glowmoss", "name": "Glowmoss", "usual": 30, "demand": 1400, "squishGroup": 0, "desc": "Green moss-crystal that hums when you're near."},
+    {"id": "voidberry", "name": "Voidberry", "usual": 60, "demand": 700, "squishGroup": 0, "desc": "Deep purple berries. Do not eat. Probably."},
+    {"id": "moonmilk", "name": "Moonmilk", "usual": 110, "demand": 450, "squishGroup": 0, "desc": "Milky opal that POPS when you hit it. Handle with mittens."},
+    {"id": "grumbleheart", "name": "Grumbleheart", "usual": 200, "demand": 300, "squishGroup": 0, "desc": "Pulsing red crystal from the Grumble's core. Warm to the touch."}
+  ],
+  "rocks": [
+    {"id": "fluffstone", "name": "Fluffstone", "price": 0.4},
+    {"id": "grumblestone", "name": "Grumblestone", "price": 0.4},
+    {"id": "bramblerock", "name": "Bramblerock", "price": 0.6},
+    {"id": "sulkstone", "name": "Sulkstone", "price": 0.8},
+    {"id": "heartshell", "name": "Heartshell", "price": 1.0}
+  ],
+  "tools": [
+    {"id": "pebble_pick", "name": "Pebble Pick", "price": 0, "tier": 1, "damage": 0.6, "radius": 1.1, "rate": 2.0, "reach": 3.5, "kind": "melee", "desc": "Grandma Clover's old pick. Tap tap tap."},
+    {"id": "thumper_hammer", "name": "Thumper Hammer", "price": 400, "tier": 1, "damage": 0.95, "radius": 1.4, "rate": 2.4, "reach": 4.0, "kind": "melee", "desc": "Bigger thumps, bigger holes."},
+    {"id": "twirly_drill", "name": "Twirly Drill", "price": 2000, "tier": 2, "damage": 1.0, "radius": 1.6, "rate": 3.0, "reach": 5.0, "kind": "drill", "desc": "Spins through Bramblerock and Starjam."},
+    {"id": "sunbeam_laser", "name": "Sunbeam Laser", "price": 42000, "tier": 3, "damage": 1.15, "radius": 1.7, "rate": 3.8, "reach": 14.0, "kind": "beam", "desc": "Long reach. Cuts Sulkstone, Glowmoss, Voidberry and Moonmilk."},
+    {"id": "plasma_whisk", "name": "Plasma Whisk", "price": 125000, "tier": 4, "damage": 1.4, "radius": 1.9, "rate": 3.8, "reach": 18.0, "kind": "beam", "desc": "Whisks rock into fizz. Reaches the Heartshell core."},
+    {"id": "bumblebee_swarm", "name": "Bumblebee Swarm", "price": 600000, "tier": 4, "damage": 1.0, "radius": 1.6, "rate": 4.2, "reach": 120.0, "kind": "swarm", "desc": "A hive of tiny rockets. Hold to spray, toggle focus for a laser-straight swarm."}
+  ],
+  "upgrades": [
+    {"id": "oomph", "group": "tools", "name": "Oomph", "desc": "+4% tool damage", "maxLevel": 15, "basePrice": 30, "growth": 1.9, "perLevel": 0.04},
+    {"id": "zip", "group": "tools", "name": "Zip", "desc": "+2% hits per second", "maxLevel": 20, "basePrice": 20, "growth": 1.9, "perLevel": 0.02},
+    {"id": "swoosh", "group": "tools", "name": "Swoosh", "desc": "+1.5% dig radius", "maxLevel": 12, "basePrice": 30, "growth": 1.9, "perLevel": 0.015},
+    {"id": "lucky", "group": "tools", "name": "Lucky Clover", "desc": "+1% chance of a triple hit", "maxLevel": 15, "basePrice": 150, "growth": 1.75, "perLevel": 0.01, "requires": "tool:thumper_hammer"},
+    {"id": "tanks", "group": "suit", "name": "Bubble Tanks", "desc": "+13 s of air", "maxLevel": 12, "basePrice": 40, "growth": 1.5, "perLevel": 13},
+    {"id": "puffpack", "group": "suit", "name": "Puff Pack", "desc": "Jetpack: +1.2 s of fuel", "maxLevel": 12, "basePrice": 150, "growth": 1.55, "perLevel": 1.2, "requires": "tool:thumper_hammer"},
+    {"id": "boots", "group": "suit", "name": "Bounce Boots", "desc": "+5% run speed and jump", "maxLevel": 10, "basePrice": 100, "growth": 1.5, "perLevel": 0.05, "requires": "tool:thumper_hammer"},
+    {"id": "sniffer", "group": "suit", "name": "Sniffer", "desc": "Scanner range +13 m. Lv2 names ores. Lv6 finds curios.", "maxLevel": 6, "basePrice": 300, "growth": 2.1, "perLevel": 13, "requires": "tool:thumper_hammer"},
+    {"id": "bungee", "group": "suit", "name": "Bungee", "desc": "Reel home faster", "maxLevel": 4, "basePrice": 900, "growth": 2.0, "perLevel": 3.5, "requires": "tool:twirly_drill"},
+    {"id": "headlamp", "group": "suit", "name": "Headlamp", "desc": "Brighter light in deep tunnels", "maxLevel": 3, "basePrice": 800, "growth": 3.0, "perLevel": 1, "requires": "tool:twirly_drill"},
+    {"id": "cargo", "group": "teacup", "name": "Cargo Pouch", "desc": "x1.4 cargo space", "maxLevel": 14, "basePrice": 70, "growth": 1.85, "perLevel": 1.4},
+    {"id": "squisher", "group": "teacup", "name": "Squisher", "desc": "Common ores take less space", "maxLevel": 6, "basePrice": 400, "growth": 1.75, "perLevel": 1, "requires": "tool:thumper_hammer"},
+    {"id": "site_picker", "group": "teacup", "name": "Site Picker", "desc": "Choose where the Teacup lands", "maxLevel": 1, "basePrice": 1500, "growth": 1, "perLevel": 1, "requires": "tool:twirly_drill"},
+    {"id": "hop", "group": "teacup", "name": "Hop Thrusters", "desc": "Relocate the Teacup once per shift", "maxLevel": 1, "basePrice": 60000, "growth": 1, "perLevel": 1, "requires": "site_picker"},
+    {"id": "polish", "group": "market", "name": "Polish", "desc": "+6% ore prices", "maxLevel": 20, "basePrice": 200, "growth": 1.45, "perLevel": 0.06},
+    {"id": "word_of_mouth", "group": "market", "name": "Word of Mouth", "desc": "+20% demand: prices drop less when you sell a lot", "maxLevel": 10, "basePrice": 20000, "growth": 1.5, "perLevel": 0.2, "requires": "tool:sunbeam_laser"},
+    {"id": "digger_buddy", "group": "buddies", "name": "Digger Buddy", "desc": "A little drone that carves rock around you", "maxLevel": 1, "basePrice": 6000, "growth": 1, "perLevel": 1, "requires": "tool:twirly_drill"},
+    {"id": "digger_power", "group": "buddies", "name": "Digger: Power", "desc": "+25% Digger damage, cuts harder rock", "maxLevel": 8, "basePrice": 6250, "growth": 1.6, "perLevel": 0.25, "requires": "digger_buddy"},
+    {"id": "digger_speed", "group": "buddies", "name": "Digger: Speed", "desc": "+12% Digger rate", "maxLevel": 8, "basePrice": 5000, "growth": 1.6, "perLevel": 0.12, "requires": "digger_buddy"},
+    {"id": "digger_swarm", "group": "buddies", "name": "Digger: Swarm", "desc": "+1 Digger Buddy", "maxLevel": 3, "basePrice": 50000, "growth": 2.0, "perLevel": 1, "requires": "digger_buddy"},
+    {"id": "prospector_buddy", "group": "buddies", "name": "Prospector Buddy", "desc": "Mines ore near you, even through rock", "maxLevel": 1, "basePrice": 20000, "growth": 1, "perLevel": 1, "requires": "tool:sunbeam_laser"},
+    {"id": "prospector_power", "group": "buddies", "name": "Prospector: Power", "desc": "+25% Prospector damage, reaches rarer ore", "maxLevel": 8, "basePrice": 8000, "growth": 1.6, "perLevel": 0.25, "requires": "prospector_buddy"},
+    {"id": "prospector_range", "group": "buddies", "name": "Prospector: Range", "desc": "+6 m search range", "maxLevel": 6, "basePrice": 6000, "growth": 1.6, "perLevel": 6, "requires": "prospector_buddy"},
+    {"id": "puff_buddy", "group": "buddies", "name": "Puff Buddy", "desc": "+8 s of air every 60 s", "maxLevel": 1, "basePrice": 20000, "growth": 1, "perLevel": 1, "requires": "tool:sunbeam_laser"},
+    {"id": "puff_tank", "group": "buddies", "name": "Puff: Tank", "desc": "+1 s per refill", "maxLevel": 4, "basePrice": 15000, "growth": 1.6, "perLevel": 1, "requires": "puff_buddy"},
+    {"id": "puff_reload", "group": "buddies", "name": "Puff: Reload", "desc": "Refills 8% more often", "maxLevel": 4, "basePrice": 20000, "growth": 1.6, "perLevel": 0.08, "requires": "puff_buddy"},
+    {"id": "boomer_buddy", "group": "buddies", "name": "Boomer Buddy", "desc": "Lobs a popper every 10 s (3 m blast)", "maxLevel": 1, "basePrice": 50000, "growth": 1, "perLevel": 1, "requires": "tool:sunbeam_laser"},
+    {"id": "boomer_blast", "group": "buddies", "name": "Boomer: Blast", "desc": "+10% blast radius", "maxLevel": 8, "basePrice": 15000, "growth": 1.6, "perLevel": 0.1, "requires": "boomer_buddy"},
+    {"id": "boomer_reload", "group": "buddies", "name": "Boomer: Reload", "desc": "Pops 8% more often", "maxLevel": 8, "basePrice": 15000, "growth": 1.6, "perLevel": 0.08, "requires": "boomer_buddy"},
+    {"id": "tractor_vine", "group": "garden_systems", "name": "Tractor Vine", "desc": "Collects cannon ore and Teacup overflow into the Turnip hold", "maxLevel": 1, "basePrice": 20000, "growth": 1, "perLevel": 1, "requires": "tool:twirly_drill"},
+    {"id": "air_sprout", "group": "garden_systems", "name": "Air Sprout", "desc": "+30 s of air every shift (uses a slot)", "maxLevel": 1, "basePrice": 10000, "growth": 1, "perLevel": 30, "requires": "tool:twirly_drill"},
+    {"id": "cannon_power", "group": "garden_upgrades", "name": "Cannon Power", "desc": "+8% damage for all cannons", "maxLevel": 15, "basePrice": 6000, "growth": 1.7, "perLevel": 0.08, "requires": "tool:twirly_drill"},
+    {"id": "cannon_radius", "group": "garden_upgrades", "name": "Cannon Radius", "desc": "+3% blast radius for all cannons", "maxLevel": 15, "basePrice": 6000, "growth": 1.7, "perLevel": 0.03, "requires": "tool:twirly_drill"},
+    {"id": "cannon_rate", "group": "garden_upgrades", "name": "Cannon Rate", "desc": "+5% fire rate for all cannons", "maxLevel": 15, "basePrice": 6000, "growth": 1.7, "perLevel": 0.05, "requires": "tool:twirly_drill"},
+    {"id": "popper_blast", "group": "poppers_upgrades", "name": "Bigger Bangs", "desc": "+8% popper blast radius", "maxLevel": 10, "basePrice": 2000, "growth": 1.55, "perLevel": 0.08, "requires": "tool:twirly_drill"},
+    {"id": "popper_stock", "group": "poppers_upgrades", "name": "Deeper Pockets", "desc": "+50% popper stock", "maxLevel": 3, "basePrice": 4000, "growth": 2.5, "perLevel": 0.5, "requires": "tool:twirly_drill"}
+  ],
+  "slots": [0, 5000, 30000, 100000, 250000, 500000],
+  "cannons": [
+    {"id": "pea_shooter", "name": "Pea Shooter", "price": 1500, "damage": 0.5, "radius": 1.9, "interval": 0.65, "pattern": "random", "desc": "Little pops from orbit."},
+    {"id": "acorn_autocannon", "name": "Acorn Autocannon", "price": 8000, "damage": 0.6, "radius": 1.8, "interval": 0.78, "pattern": "burst", "desc": "Rapid-fire acorns."},
+    {"id": "root_driller", "name": "Root Driller", "price": 30000, "damage": 1.3, "radius": 3.2, "interval": 2.34, "pattern": "burrow", "desc": "Burrows in, bursts from inside."},
+    {"id": "rhubarb_railgun", "name": "Rhubarb Railgun", "price": 60000, "damage": 1.3, "radius": 2.2, "interval": 3.12, "pattern": "shaft", "desc": "A long, straight shaft deep into the rock."},
+    {"id": "pumpkin_mortar", "name": "Pumpkin Mortar", "price": 90000, "damage": 1.8, "radius": 4.5, "interval": 2.86, "pattern": "random", "desc": "Big round craters."},
+    {"id": "carrot_rockets", "name": "Carrot Rockets", "price": 150000, "damage": 1.0, "radius": 2.8, "interval": 1.17, "pattern": "salvo", "desc": "A crunchy salvo."},
+    {"id": "sunflower_beam", "name": "Sunflower Beam", "price": 250000, "damage": 0.9, "radius": 2.6, "interval": 0.143, "pattern": "sweep", "desc": "A sweeping orbital sunbeam."},
+    {"id": "sky_rake", "name": "Sky Rake", "price": 400000, "damage": 1.2, "radius": 3.4, "interval": 1.105, "pattern": "carpet", "desc": "Carpet bombardment, gardener style."},
+    {"id": "seed_of_night", "name": "Seed of Night", "price": 1200000, "damage": 2.5, "radius": 8.0, "interval": 14.95, "pattern": "gulp", "desc": "Plants a tiny black hole. Gulp."}
+  ],
+  "cannonDuplicateMul": 2.5,
+  "poppers": [
+    {"id": "popper", "name": "Popper", "packPrice": 300, "packSize": 3, "stock": 12, "radius": 2.6, "kind": "blast", "desc": "Blasts a round pit."},
+    {"id": "burrow_rocket", "name": "Burrow Rocket", "packPrice": 1000, "packSize": 3, "stock": 6, "radius": 1.4, "length": 14.0, "kind": "tunnel", "desc": "Burns a long tunnel."},
+    {"id": "mole_machine", "name": "Mole Machine", "packPrice": 4000, "packSize": 1, "stock": 3, "radius": 1.6, "length": 30.0, "kind": "bore", "desc": "A little robot that bores straight down."},
+    {"id": "gulp_seed", "name": "Gulp Seed", "packPrice": 20000, "packSize": 1, "stock": 3, "radius": 9.0, "kind": "blast", "desc": "A pocket black hole. Stand back!"},
+    {"id": "breadcrumb", "name": "Breadcrumb Flag", "packPrice": 200, "packSize": 1, "stock": 3, "radius": 0, "kind": "beacon", "desc": "A flag you can see through rock."}
+  ],
+  "buddies": {
+    "digger": {"damage": 1.0, "radius": 1.4, "rate": 3.0, "tier": 1},
+    "prospector": {"damage": 0.8, "radius": 1.2, "rate": 3.0, "range": 18.0, "tier": 2},
+    "boomer": {"radius": 3.0, "interval": 10.0},
+    "puff": {"seconds": 8, "interval": 60}
+  },
+  "squisher": [
+    {"mult": [1, 1, 1, 1]},
+    {"mult": [1, 1.5, 1, 1]},
+    {"mult": [1, 2, 1, 1]},
+    {"mult": [1, 2, 1.5, 1]},
+    {"mult": [1, 3, 2, 1]},
+    {"mult": [1, 3, 2, 1.5]},
+    {"mult": [1, 4, 3, 2]}
+  ],
+  "rituals": [
+    {"id": "tea", "name": "Clover's Tea", "desc": "+10 s of air on today's shift", "air": 10},
+    {"id": "cookie", "name": "Cookie Tin", "desc": "One emergency puff: +15 s when your air runs out", "air": 15},
+    {"id": "leaf", "name": "Water the Leaf", "desc": "+1% air on today's shift", "airPct": 0.01}
+  ],
+  "sites": [
+    {"id": "nose_ridge", "name": "Nose Ridge", "dir": [0.0, 0.25, 1.0]},
+    {"id": "left_cheek", "name": "Left Cheek", "dir": [-0.9, -0.15, 0.55]},
+    {"id": "frown_crater", "name": "Frown Crater", "dir": [0.35, -0.75, 0.6]},
+    {"id": "brow_peak", "name": "Brow Peak", "dir": [0.1, 1.0, 0.15]},
+    {"id": "chin_hollow", "name": "Chin Hollow", "dir": [0.0, -1.0, -0.2]},
+    {"id": "back_bumps", "name": "Back Bumps", "dir": [0.2, 0.1, -1.0]}
+  ]
+}

@@ -1,0 +1,15 @@
+#@ {"budget": 2000, "kind": "tool", "require": ["Body", "Grip", "Barrel", "Lens", "Muzzle"],
+#@  "locators": {"Muzzle": {"at": [0, 0.74, 0.15]}},
+#@  "notes": "Long-reach beam tool. Glowing sun-yellow lens, sun emblem on top, teal solar fins."}
+# SunbeamLaser — sleek long-barrel beam blaster. Front = +Y, up = +Z.
+Body = m_cream(box(0.15, 0.42, 0.15, at=(0, 0.09, 0.15)) | bevel(all, 0.04))
+Grip = m_tangerine(box(0.07, 0.085, 0.19, at=(0, 0, -0.01)) | bevel(all, 0.02) | rot(-14, 0, 0))
+RearCap = m_teal(cyl(0.085, 0.05, segs=8, axis=y, at=(0, -0.13, 0.15)) | bevel(sharp, 0.012))
+Barrel = m_cream(cyl(0.05, 0.34, segs=8, axis=y, at=(0, 0.46, 0.15)))
+Rings = m_teal([cyl(0.068, 0.035, segs=8, axis=y, at=(0, 0.35 + 0.095 * i, 0.15)) | bevel(sharp, 0.01) for i in range(3)])
+Flare = m_tangerine(cone(0.06, 0.10, 0.10, segs=8) | rot(-90, 0, 0) | move(0, 0.665, 0.15))
+Lens = mat(cyl(0.085, 0.03, segs=8, axis=y, at=(0, 0.72, 0.15)), "GlowSun", color=(1.0, 0.86, 0.35), emissive=(1.0, 0.78, 0.25), emissive_strength=3.0, roughness=0.6)
+SunDisc = m_tangerine(cyl(0.045, 0.025, segs=8, at=(0, 0.06, 0.24)))
+SunRays = m_hazard([cone(0.018, 0.0, 0.05, segs=4) | rot(0, 90, 0) | rot(0, 0, 45 * i) | move(0.06 * cos(pi * i / 4), 0.06 + 0.06 * sin(pi * i / 4), 0.24) for i in range(8)])
+SolarFins = m_teal([box(0.10, 0.18, 0.012, at=((2 * i - 1) * 0.12, 0.12, 0.16)) | rot(0, (2 * i - 1) * -20, 0) | bevel(all, 0.004) for i in range(2)])
+Trigger = m_dark(box(0.025, 0.03, 0.05, at=(0, 0.06, 0.05)))

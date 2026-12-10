@@ -1,0 +1,74 @@
+# SHATTERDAY - Mossby Mole (Moss & Mole Trading Post). Sculta-Pipe source.
+# Z-up metres, faces -Y (glTF +Z), character LEFT = +X, feet centre at origin. ~1.0 m tall.
+# Part names drive skin rules in mossby_build.py.
+
+flat()
+
+def egg() = revolve([(0,0.13),(0.17,0.145),(0.262,0.21),(0.3,0.31),(0.305,0.42),(0.285,0.53),(0.24,0.62),(0.17,0.69),(0,0.73)], segs=14)
+
+# ---------- fur: plump body (also reads as brown trousers below the apron) + stubby legs
+Mossby_Body = union([egg() | scale(1,0.92,1), cyl(0.095, 0.16, segs=10, at=(0.13,0,0.15)), cyl(0.095, 0.16, segs=10, at=(-0.13,0,0.15))])
+  | mat("Mossby_Fur", color=(0.55,0.42,0.35), roughness=0.85)
+Mossby_Head = union([sphere(0.215, segs=14, rings=9) | scale(1.0,0.95,0.93) | move(0,-0.02,0.795), sphere(0.075, segs=10, rings=6) | move(0.12,-0.12,0.74), sphere(0.075, segs=10, rings=6) | move(-0.12,-0.12,0.74)])
+  | mat("Mossby_Fur", color=(0.55,0.42,0.35), roughness=0.85)
+Mossby_Forearms = union([tube([(0.355,-0.02,0.475),(0.39,-0.03,0.42),(0.415,-0.04,0.36)], r=0.06), tube([(-0.355,-0.02,0.475),(-0.39,-0.03,0.42),(-0.415,-0.04,0.36)], r=0.06)])
+  | mat("Mossby_Fur", color=(0.55,0.42,0.35), roughness=0.85)
+Mossby_Muzzle = sphere(0.095, segs=10, rings=6) | scale(1.25,0.85,0.72) | move(0,-0.19,0.735)
+  | mat("Mossby_FurLight", color=(0.85,0.70,0.60), roughness=0.85)
+
+# ---------- cream shirt (upper torso band + rolled sleeves)
+_shirt = egg() | scale(1.025,0.945,1.0) | intersect(box(0.8, 0.8, 0.30, at=(0,0,0.57)))
+_sleeveL = tube([(0.20,0,0.61),(0.29,-0.01,0.54),(0.36,-0.02,0.475)], r=0.078)
+_sleeveR = tube([(-0.20,0,0.61),(-0.29,-0.01,0.54),(-0.36,-0.02,0.475)], r=0.078)
+_rollL = torus(0.074, 0.03, segs=10, rings=5) | rot(0,-45,0) | move(0.355,-0.02,0.478)
+_rollR = torus(0.074, 0.03, segs=10, rings=5) | rot(0,45,0) | move(-0.355,-0.02,0.478)
+_collar = torus(0.16, 0.035, segs=12, rings=5, at=(0,-0.01,0.675))
+Mossby_Shirt = union([_shirt, _collar])
+  | mat("Mossby_Shirt", color=(0.93,0.89,0.78), roughness=0.85)
+Mossby_Sleeves = union([_sleeveL, _sleeveR, _rollL, _rollR])
+  | mat("Mossby_Shirt", color=(0.93,0.89,0.78), roughness=0.85)
+
+# ---------- moss-green apron (bib + skirt) and pocket
+_apronShape = union([box(0.62, 0.5, 0.46, at=(0,-0.25,0.36)), box(0.36, 0.5, 0.14, at=(0,-0.25,0.64))])
+Mossby_Apron = egg() | scale(1.05,0.975,1.01) | intersect(_apronShape)
+  | mat("Mossby_Apron", color=(0.302,0.545,0.333), roughness=0.85)
+Mossby_Pocket = egg() | scale(1.085,1.01,1.0) | intersect(box(0.30, 0.5, 0.15, at=(0,-0.25,0.32)))
+  | mat("Mossby_Apron", color=(0.302,0.545,0.333), roughness=0.85)
+
+# ---------- leather straps, boots
+_strapL = tube([(0.15,-0.25,0.645),(0.20,-0.16,0.70),(0.225,0.0,0.725),(0.20,0.17,0.665),(0.16,0.25,0.56)], r=0.022)
+_strapR = tube([(-0.15,-0.25,0.645),(-0.20,-0.16,0.70),(-0.225,0.0,0.725),(-0.20,0.17,0.665),(-0.16,0.25,0.56)], r=0.022)
+Mossby_Straps = union([_strapL, _strapR])
+  | mat("Mossby_Leather", color=(0.62,0.37,0.18), roughness=0.75)
+def boot(x) = union([cyl(0.105, 0.11, segs=10, z0=0.02, at=(x,-0.005,0)), sphere(0.105, segs=10, rings=6) | scale(1.0,1.2,0.6) | move(x,-0.07,0.07), cyl(0.112, 0.03, segs=10, z0=0, at=(x,-0.03,0)) | scale(1,1.25,1) | move(0,0.0075,0)])
+Mossby_Boots = union([boot(0.13), boot(-0.13)])
+  | mat("Mossby_Leather", color=(0.62,0.37,0.18), roughness=0.75)
+
+# ---------- pink: nose (rigid head) and clawed hands
+Mossby_Nose = sphere(0.042, segs=10, rings=6) | scale(1.35,1.0,0.85) | move(0,-0.275,0.765)
+  | mat("Mossby_Pink", color=(0.93,0.62,0.62), roughness=0.7)
+def hand(x, s) = union([sphere(0.068, segs=10, rings=6) | scale(0.95,0.75,1.1) | move(x,-0.045,0.315), cone(0.02, 0.006, 0.07, segs=6) | rot(180,0,0) | move(x - s*0.03,-0.07,0.245), cone(0.02, 0.006, 0.07, segs=6) | rot(180,0,0) | move(x,-0.075,0.24), cone(0.02, 0.006, 0.07, segs=6) | rot(180,0,0) | move(x + s*0.03,-0.07,0.245)])
+Mossby_Hands = union([hand(0.425, 1), hand(-0.425, -1)])
+  | mat("Mossby_Pink", color=(0.93,0.62,0.62), roughness=0.7)
+
+# ---------- face details
+Mossby_Eyes = union([sphere(0.03, segs=8, rings=5) | scale(1,0.6,1.15) | move(0.075,-0.205,0.84), sphere(0.03, segs=8, rings=5) | scale(1,0.6,1.15) | move(-0.075,-0.205,0.84)])
+  | mat("Mossby_Eyes", color=(0.08,0.06,0.05), roughness=0.4)
+_rimL = torus(0.062, 0.011, segs=12, rings=4) | rot(90,0,0) | move(0.08,-0.222,0.842)
+_rimR = torus(0.062, 0.011, segs=12, rings=4) | rot(90,0,0) | move(-0.08,-0.222,0.842)
+_bridge = tube([(0.02,-0.228,0.85),(0,-0.234,0.858),(-0.02,-0.228,0.85)], r=0.009)
+_templeL = tube([(0.142,-0.218,0.846),(0.19,-0.13,0.85),(0.205,-0.03,0.85)], r=0.009)
+_templeR = tube([(-0.142,-0.218,0.846),(-0.19,-0.13,0.85),(-0.205,-0.03,0.85)], r=0.009)
+_loupe = union([cyl(0.03, 0.045, segs=8, axis=y, at=(-0.08,-0.22,0.945)), torus(0.031, 0.008, segs=8, rings=4) | rot(90,0,0) | move(-0.08,-0.245,0.945), box(0.012,0.012,0.05, at=(-0.08,-0.222,0.905))])
+Mossby_Glasses = union([_rimL, _rimR, _bridge, _templeL, _templeR, _loupe])
+  | mat("Mossby_Gold", color=(0.85,0.66,0.25), metallic=0.3, roughness=0.45)
+Mossby_Lens = union([cyl(0.054, 0.006, segs=12, axis=y, at=(0.08,-0.222,0.842)), cyl(0.054, 0.006, segs=12, axis=y, at=(-0.08,-0.222,0.842))])
+  | mat("Mossby_Lens", color=(0.85,0.95,1.0), roughness=0.1, alpha=0.3)
+
+# ---------- crystals peeking from the pocket + the gem Mossby polishes (attached to Hand_L)
+Mossby_PocketGems = union([cyl(0.022, 0.08, segs=6, at=(-0.05,-0.27,0.40)), cone(0.022, 0.0, 0.04, segs=6, at=(-0.05,-0.27,0.46))])
+  | mat("Mossby_GemTeal", color=(0.30,0.90,0.85), roughness=0.3, emissive=(0.14,0.78,0.72), emissive_strength=1.2)
+Mossby_PocketGems2 = union([cyl(0.025, 0.09, segs=6, at=(0.04,-0.27,0.405)), cone(0.025, 0.0, 0.045, segs=6, at=(0.04,-0.27,0.4725))])
+  | mat("Mossby_GemOrange", color=(1.0,0.62,0.25), roughness=0.3, emissive=(1.0,0.48,0.18), emissive_strength=1.2)
+Mossby_HeldGem = union([cyl(0.03, 0.07, segs=6, at=(0.43,-0.11,0.36)), cone(0.03, 0.0, 0.05, segs=6, at=(0.43,-0.11,0.42)), cone(0.0, 0.03, 0.03, segs=6, at=(0.43,-0.11,0.31))])
+  | mat("Mossby_GemTeal", color=(0.30,0.90,0.85), roughness=0.3, emissive=(0.14,0.78,0.72), emissive_strength=1.2)

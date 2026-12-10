@@ -1,0 +1,4 @@
+#@ {"budget": 300, "kind": "ground", "require": ["Ore", "Base"], "notes": "Faceted crimson heart crystal on a rock base with two shard buddies (hardness 4, pulses)."}
+Base = m_rockdark(rockbase(0.11, 0.1, 0.03, segs=7))
+_heart = [(0.0, -0.09), (0.075, -0.015), (0.085, 0.03), (0.065, 0.06), (0.035, 0.065), (0.0, 0.04), (-0.035, 0.065), (-0.065, 0.06), (-0.085, 0.03), (-0.075, -0.015)]
+Ore = ore(extrude2d(_heart, -0.022, 0.022) | bevel(all, 0.012) | rot(90, 0, 0) | move(0, 0, 0.115) | add([crystal(0.016, 0.03, 0.075, 0.02, 0.02, 0, 25), crystal(0.014, 0.025, -0.07, -0.02, 0.02, 0, -25)]), "Ore_Grumbleheart", 1.0, 0.18, 0.25, 2.5)

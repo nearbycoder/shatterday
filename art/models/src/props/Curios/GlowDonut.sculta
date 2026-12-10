@@ -1,0 +1,10 @@
+#@ {"budget": 500, "kind": "ground", "notes": "Glow Donut (Snacks curio, ~0.52 m): fat golden donut with thick pink icing and glowing teal / tangerine / red sprinkles."}
+# Glow Donut. Front = +Y, up = +Z, origin at base centre.
+RR = 0.17
+rr = 0.085
+Dough = m_wood(torus(RR, rr, segs=10, rings=8, at=(0, 0, rr)))
+Icing = m_pink(torus(RR, rr + 0.008, segs=10, rings=8, at=(0, 0, rr)) | cut(box(1, 1, 0.2, at=(0, 0, rr - 0.08))))
+def sprinkle(k) = box(0.05, 0.016, 0.016) | rot(0, 0, 47 * k) | move((RR + 0.05 * sin(2.3 * k)) * cos(2 * pi * k / 15), (RR + 0.05 * sin(2.3 * k)) * sin(2 * pi * k / 15), rr + sqrt((rr + 0.008) * (rr + 0.008) - 0.0025 * sin(2.3 * k) * sin(2.3 * k)))
+SprinklesTeal = m_glowteal([sprinkle(3 * i) for i in range(5)])
+SprinklesWarm = m_glowtan([sprinkle(3 * i + 1) for i in range(5)])
+SprinklesRed = m_glowred([sprinkle(3 * i + 2) for i in range(5)])

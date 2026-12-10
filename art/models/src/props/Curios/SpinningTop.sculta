@@ -1,0 +1,8 @@
+#@ {"budget": 500, "kind": "ground", "notes": "Spinning Top (Toys & Games curio, ~0.5 m): classic tangerine spinning top balanced on its steel tip, cream and teal stripes, wooden handle knob."}
+# Spinning Top. Front = +Y, up = +Z, origin at base centre (the tip touches z = 0).
+_prof = [(0, 0.07), (0.05, 0.075), (0.2, 0.2), (0.22, 0.24), (0.2, 0.28), (0.12, 0.33), (0, 0.34)]
+Body = m_tangerine(revolve(_prof, segs=12))
+StripeCream = m_cream(revolve(_prof, segs=12) | scale(1.025, 1.025, 1) | intersect(box(1, 1, 0.045, at=(0, 0, 0.24))))
+StripeTeal = m_teal(revolve(_prof, segs=12) | scale(1.03, 1.03, 1) | intersect(box(1, 1, 0.035, at=(0, 0, 0.14))) | add(revolve(_prof, segs=12) | scale(1.03, 1.03, 1) | intersect(box(1, 1, 0.025, at=(0, 0, 0.305)))))
+Handle = m_wood(cyl(0.032, 0.12, segs=8, z0=0.32) | add(sphere(0.045, segs=8, rings=5, at=(0, 0, 0.46))))
+Tip = m_steel(cone(0.008, 0.05, 0.085, segs=8, z0=0))

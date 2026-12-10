@@ -1,0 +1,305 @@
+using System;
+using System.Collections;
+using System.IO;
+using Shatterday.Game;
+using Shatterday.Player;
+using Shatterday.UI;
+using UnityEngine;
+
+namespace Shatterday.Testing
+{
+    /// <summary>
+    /// Automated tour for headless verification. Launch the player with
+    ///   -batchmode -shatterday-smoke &lt;outDir&gt; [-shatterday-seed N]
+    /// It renders camera + UI into textures (works without a window) and writes PNGs + a log.
+    /// </summary>
+    public class SmokeRunner : MonoBehaviour
+    {
+        string _out;
+        RenderTexture _camRT, _uiRT;
+        const int W = 1600, H = 900;
+        public static bool Active { get; private set; }
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
+        static void Boot()
+        {
+            var args = Environment.GetCommandLineArgs();
+            int i = Array.IndexOf(args, "-shatterday-smoke");
+            if (i < 0) return;
+            Active = true;
+            var go = new GameObject("SmokeRunner");
+            DontDestroyOnLoad(go);
+            var r = go.AddComponent<SmokeRunner>();
+            r._out = i + 1 < args.Length ? args[i + 1] : "smoke";
+        }
+
+        public static void Log(string msg) => Debug.Log("[SHATTERDAY] " + msg);
+
+        IEnumerator Start()
+        {
+            Directory.CreateDirectory(_out);
+            Log("smoke: output " + Path.GetFullPath(_out));
+            _camRT = new RenderTexture(W, H, 24, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB) { antiAliasing = 1 };
+            _uiRT = new RenderTexture(W, H, 24, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB);
+            while (GameRoot.I == null || UIRoot.Instance == null) yield return null;
+            var game = GameRoot.I;
+            // never touch the player's real saves; parallel smoke runs get different slots too
+            game.Slot = 90 + System.Diagnostics.Process.GetCurrentProcess().Id % 10;
+            var ps = UIRoot.Instance.Doc.panelSettings;
+            ps.targetTexture = _uiRT;
+            ps.clearColor = true;
+            ps.colorClearValue = new Color(0, 0, 0, 0);
+            float t0 = Time.realtimeSinceStartup;
+
+            yield return Wait(1.5f);
+            yield return Shot("01_title");
+
+            int seed = 4242;
+            var args = Environment.GetCommandLineArgs();
+            int si = Array.IndexOf(args, "-shatterday-seed");
+            if (si >= 0 && si + 1 < args.Length) int.TryParse(args[si + 1], out seed);
+            float g0 = Time.realtimeSinceStartup;
+            game.NewGame("classic", seed);
+            Log($"smoke: new game generated in {Time.realtimeSinceStartup - g0:0.00}s; volume {game.Session.S.initialVolume:N0} m³");
+            yield return Wait(1.0f);
+            yield return Shot("02_hub");
+
+            // give Pip a little money and buy a few things to exercise the shops
+            game.Session.Earn(5000, false);
+            game.Session.BuyTool("thumper_hammer");
+            game.Session.Buy("tanks");
+            game.Session.BuyPopperPack("popper");
+            game.Session.BuyCannon("pea_shooter");
+            game.Hub.Refresh();
+            yield return Wait(0.3f);
+            game.Hub.OpenStation("trade");
+            yield return Wait(1.6f);
+            yield return Shot("02b_trade");
+            game.Hub.OpenStation("workbench");
+            yield return Wait(1.6f);
+            yield return Shot("02c_workbench");
+            game.Hub.CloseModal();
+            yield return Wait(0.3f);
+
+            // shift 1 doubles as the Pebble Shower test: it starts 2 s after touchdown (short warning)
+            ShiftEvents.Force = ShiftEvents.Kind.PebbleShower; ShiftEvents.ForceStartAfter = 2f; ShiftEvents.WarningScale = 0.5f;
+            game.Launch(0);
+            yield return Wait(0.6f);
+            yield return Shot("03_landing");
+            while (game.Shift.State == ShiftController.Phase.Landing) yield return null;
+            yield return Wait(0.5f);
+            yield return Shot("04_on_pad");
+
+            // bot: look down a bit (negative look.y = pitch down, like pulling the mouse back), walk, mine
+            var ir = InputReader.Instance;
+            ir.source = InputSource.Bot;
+            var s = ir.State;
+            for (int k = 0; k < 20; k++) { s.ClearFrame(); s.look = new Vector2(0, -0.6f); yield return null; }
+            float until = Time.time + 9f;
+            int frames = 0; float dtSum = 0;
+            while (Time.time < until && game.Shift.State == ShiftController.Phase.Playing)
+            {
+                s.ClearFrame();
+                s.mine = true;
+                s.move = new Vector2(0, Mathf.Sin(Time.time * 0.7f) > 0.3f ? 0.6f : 0f);
+                s.look = new Vector2(Mathf.Sin(Time.time * 0.9f) * 0.8f, 0);
+                frames++; dtSum += Time.deltaTime;
+                yield return null;
+            }
+            Log($"smoke: mined 9s, avg frame {dtSum / Mathf.Max(1, frames) * 1000f:0.0} ms; dug {game.Session.Shift?.dugByHand:0.0} m³; cargo {game.Session.CargoUsed():0.0}");
+            yield return Shot("05_mining");
+            s.ClearFrame(); s.scanPressed = true; yield return null; s.ClearFrame();
+            yield return Wait(0.4f);
+            yield return Shot("06_scan");
+            bool blasted = false;
+            System.Action<Vector3, float> onBlast = (p, r) => blasted = true;
+            Shatterday.Visual.FX.Blasted += onBlast;
+            s.ClearFrame(); s.popperPressed = true; yield return null; s.ClearFrame();
+            float pt = Time.time;
+            while (!blasted && Time.time - pt < 4f) yield return null;
+            Shatterday.Visual.FX.Blasted -= onBlast;
+            if (blasted) { yield return Wait(0.12f); yield return Shot("07a_popper_blast"); }
+            yield return Wait(0.6f);
+            yield return Shot("07_popper");
+            s.ClearFrame(); s.look = new Vector2(180f, -20f); yield return null; yield return null; s.ClearFrame();
+            yield return Wait(0.5f);
+            yield return Shot("08_look_back");
+
+            // bungee home
+            float b0 = Time.time;
+            while (game.Shift.State == ShiftController.Phase.Playing && Time.time - b0 < 20f)
+            {
+                s.ClearFrame(); s.bungee = true; yield return null;
+            }
+            s.ClearFrame();
+            while (game.Current == GameRoot.Mode.Shift && Time.time - b0 < 30f) yield return null;
+            yield return Wait(0.6f);
+            yield return Shot("09_summary");
+            game.AfterSummary();
+            yield return Wait(0.8f);
+            yield return Shot("10_hub_day2");
+
+            // close-ups of the new set dressing: the Grumble's face and the Turnip's deck guns
+            game.HubCam.enabled = false;
+            var face = game.World.Center + Shatterday.Visual.GrumbleFace.FaceDir * 125f + Vector3.right * 20f;
+            game.Cam.transform.SetPositionAndRotation(face, Quaternion.LookRotation(game.World.Center + Vector3.up * 8f - face, Vector3.up));
+            game.Diorama.gameObject.SetActive(false);
+            game.Turnip.gameObject.SetActive(true);
+            yield return Wait(0.8f);
+            yield return Shot("11_grumble_face");
+            var tp = game.Turnip.position;
+            var cp = tp - (tp - game.World.Center).normalized * 34f + Vector3.up * 14f + Vector3.Cross(Vector3.up, tp - game.World.Center).normalized * 16f;
+            game.Cam.transform.SetPositionAndRotation(cp, Quaternion.LookRotation(tp - cp, Vector3.up));
+            yield return Wait(0.5f);
+            yield return Shot("12_turnip_deck");
+            game.HubCam.enabled = true;
+
+            // shift 2: Sun Sneeze + walk to a surface curio (release every held bot key first!)
+            s.ClearFrame(); s.bungee = false; s.mine = false; s.move = Vector2.zero;
+            ShiftEvents.Force = ShiftEvents.Kind.SunSneeze; ShiftEvents.ForceStartAfter = 1f; ShiftEvents.WarningScale = 0.25f;
+            game.Launch(0);
+            while (game.Shift.State != ShiftController.Phase.Playing) yield return null;
+            yield return Wait(2.6f);
+            yield return Shot("13_sneeze_warning");
+            yield return Wait(3.2f);
+            yield return Shot("14_sneeze_active");
+            Log($"smoke: sneeze active, sheltered {game.Shift.Events?.Sheltered}, air {game.Session.Shift?.air:0.0}");
+            yield return Wait(5f);
+            var finds = game.Shift.Finds;
+            CurioField.Pickup target = null;
+            if (finds != null) foreach (var it in finds.Items) if (!it.buried && !it.floating) { target = it; break; }
+            if (target != null && game.Shift.Pip)
+            {
+                // stand Pip 4 m short of it, facing it, so the shot shows the find; then step onto it
+                var up = target.up;
+                var back = Vector3.ProjectOnPlane(game.Shift.PadPos - target.anchor, up).normalized;
+                var stand = game.World.SurfacePoint((target.anchor + back * 4f - game.World.Center).normalized);
+                game.Shift.Pip.Teleport(stand + up * 0.6f, up);
+                game.Shift.Pip.transform.rotation = Quaternion.LookRotation(Vector3.ProjectOnPlane(target.anchor - stand, up).normalized, up);
+                game.Shift.CamRig.SnapBehind();
+                yield return Wait(0.8f);
+                yield return Shot("15_curio_surface");
+                game.Shift.Pip.Teleport(target.anchor - up * 0.2f, up);
+                yield return Wait(1.0f);
+                Log($"smoke: curio walk-in test, finds now {game.Session.S.finds.Count}");
+            }
+            else Log($"smoke: no surface curio to walk to (field {(finds != null ? finds.Items.Count.ToString() : "null")}, pip {(game.Shift.Pip != null)}, state {game.Shift.State})");
+            game.Shift.ForceBoard();
+            while (game.Current == GameRoot.Mode.Shift) yield return null;
+            yield return Wait(0.5f);
+            game.AfterSummary();
+            yield return Wait(0.5f);
+
+            // shift 3: Falling Satellite
+            ShiftEvents.Force = ShiftEvents.Kind.Satellite; ShiftEvents.ForceStartAfter = 1f; ShiftEvents.WarningScale = 0.5f;
+            game.Launch(0);
+            while (game.Shift.State != ShiftController.Phase.Playing) yield return null;
+            yield return Wait(5.6f);
+            yield return Shot("16_satellite_landed");
+            var ev = game.Shift.Events;
+            if (ev != null && ev.Marker.HasValue && game.Shift.Pip)
+            {
+                var m = ev.Marker.Value;
+                var up = (m - game.World.Center).normalized;
+                game.Shift.Pip.Teleport(m - up * 0.3f, up);
+                yield return Wait(1.0f);
+            }
+            Log($"smoke: satellite test, marker {ev?.Marker}, phase {ev?.Phase}, sprout found {game.Session.S.finds.Contains("sprout_1")}");
+            ShiftEvents.Force = ShiftEvents.Kind.None; ShiftEvents.ForceStartAfter = -1f; ShiftEvents.WarningScale = 1f;
+
+            // tunnel camera: dig a shaft + side tunnel well away from the pad, stand Pip in it facing the wall,
+            // so the camera has to sit inside rock and the cut-away has to open a window
+            {
+                var w = game.World; var sc = game.Shift;
+                var pu = sc.PadUp;
+                var side = Vector3.Cross(pu, Mathf.Abs(pu.y) < 0.9f ? Vector3.up : Vector3.right).normalized;
+                var u = (pu * Mathf.Cos(0.7f) + side * Mathf.Sin(0.7f)).normalized;
+                var surf = w.SurfacePoint(u);
+                var t = Vector3.ProjectOnPlane(side, u).normalized;
+                var dr = new Shatterday.Voxel.DigResult();
+                for (float d = 0; d <= 7f; d += 0.7f) w.DigSphere(surf - u * d, 1.3f, 255f * 3f, 9, dr, false);
+                var deep = surf - u * 7f;
+                for (float k = 0; k <= 7f; k += 0.7f) w.DigSphere(deep + t * k, 1.25f, 255f * 3f, 9, dr, false);
+                var b = Vector3.Cross(u, t).normalized;
+                sc.Pip.transform.rotation = Quaternion.LookRotation(b, u);
+                sc.Pip.Teleport(deep + t * 4.5f - u * 1.0f, u);
+                yield return Wait(1.2f);
+                sc.CamRig.SnapBehind();
+                yield return Wait(0.8f);
+                Log($"smoke: tunnel test, dug {dr.totalRemoved:0} m³, cutaway {sc.CamRig.CutawayActive}, pip hidden {sc.CamRig.TooClose}, depth {sc.Depth:0.0} m");
+                yield return Shot("19_tunnel_cutaway");
+            }
+            game.Shift.ForceBoard();
+            while (game.Current == GameRoot.Mode.Shift) yield return null;
+            yield return Wait(0.5f);
+            yield return Shot("17_summary_after_events");
+            game.AfterSummary();
+            yield return Wait(0.8f);
+            game.Hub.OpenStation("curios");
+            yield return Wait(1.8f);
+            yield return Shot("18_curio_cabinet");
+            game.Hub.CloseModal();
+
+            // the ending card + New Game+ (pretend the Grumble just shattered)
+            int curiosBefore = game.Session.S.finds.Count;
+            game.Session.S.won = true;
+            game.ShowEnding();
+            yield return Wait(1.2f);
+            yield return Shot("20_ending_win");
+            game.NewGamePlus();
+            yield return Wait(1.5f);
+            Log($"smoke: ng+ round {game.Session.S.ngPlus}, day {game.Session.S.day}, curios kept {game.Session.S.finds.Count}/{curiosBefore}");
+            yield return Shot("21_ngplus_hub");
+            Log($"smoke: done in {Time.realtimeSinceStartup - t0:0.0}s; day {game.Session.S.day}, money {game.Session.S.money}, destroyed {game.Session.Destroyed01 * 100f:0.000}%");
+            ir.source = InputSource.Human;
+            Core.SaveSystem.Delete(game.Slot);
+            Application.Quit(0);
+        }
+
+        static IEnumerator Wait(float seconds)
+        {
+            float end = Time.realtimeSinceStartup + seconds;
+            while (Time.realtimeSinceStartup < end) yield return null;
+        }
+
+        IEnumerator Shot(string name)
+        {
+            yield return new WaitForEndOfFrame();
+            var cam = GameRoot.I.Cam;
+            var prev = cam.targetTexture;
+            cam.targetTexture = _camRT;
+            cam.Render();
+            cam.targetTexture = prev;
+
+            var a = Read(_camRT);
+            var b = Read(_uiRT);
+            var pa = a.GetPixels32();
+            var pb = b.GetPixels32();
+            for (int i = 0; i < pa.Length; i++)
+            {
+                float al = pb[i].a / 255f;
+                if (al <= 0) { pa[i].a = 255; continue; }
+                pa[i].r = (byte)Mathf.Clamp(pb[i].r + pa[i].r * (1 - al), 0, 255);
+                pa[i].g = (byte)Mathf.Clamp(pb[i].g + pa[i].g * (1 - al), 0, 255);
+                pa[i].b = (byte)Mathf.Clamp(pb[i].b + pa[i].b * (1 - al), 0, 255);
+                pa[i].a = 255;
+            }
+            a.SetPixels32(pa);
+            a.Apply();
+            File.WriteAllBytes(Path.Combine(_out, name + ".png"), a.EncodeToPNG());
+            Destroy(a); Destroy(b);
+            Log("smoke: shot " + name);
+        }
+
+        static Texture2D Read(RenderTexture rt)
+        {
+            var prev = RenderTexture.active;
+            RenderTexture.active = rt;
+            var t = new Texture2D(rt.width, rt.height, TextureFormat.RGBA32, false);
+            t.ReadPixels(new Rect(0, 0, rt.width, rt.height), 0, 0);
+            t.Apply();
+            RenderTexture.active = prev;
+            return t;
+        }
+    }
+}

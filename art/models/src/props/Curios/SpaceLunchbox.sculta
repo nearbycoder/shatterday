@@ -1,0 +1,7 @@
+#@ {"budget": 500, "kind": "ground", "notes": "Space Lunchbox (Lost Luggage curio, ~0.47 m): retro teal tin lunchbox with tangerine lid, cream stripe, steel carry handle + clasps, big yellow star decal on the front."}
+# Space Lunchbox. Front = +Y, up = +Z, origin at base centre.
+Body = m_teal(box(0.46, 0.2, 0.25, at=(0, 0, 0.125)) | bevel(vertical, 0.04))
+Stripe = m_cream(box(0.47, 0.21, 0.035, at=(0, 0, 0.035)) | bevel(vertical, 0.045))
+Lid = m_tangerine(box(0.47, 0.21, 0.1, at=(0, 0, 0.29)) | bevel(vertical, 0.045) | bevel(top_rim, 0.025))
+Handle = m_steel(tube([(-0.13, 0, 0.32), (-0.11, 0, 0.4), (0, 0, 0.43), (0.11, 0, 0.4), (0.13, 0, 0.32)], r=0.016, segs=6) | add([box(0.04, 0.03, 0.06, at=(0.14 * (2 * i - 1), 0.11, 0.245)) | bevel(all, 0.008) for i in range(2)]))
+Star = m_hazard(extrude2d([((0.085 - 0.05 * (i % 2)) * cos(pi / 2 + pi / 5 * i), (0.085 - 0.05 * (i % 2)) * sin(pi / 2 + pi / 5 * i)) for i in range(10)], -0.112, -0.095) | rot(90, 0, 0) | move(0, 0, 0.145))
