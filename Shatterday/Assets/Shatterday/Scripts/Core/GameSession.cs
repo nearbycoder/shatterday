@@ -1001,7 +1001,9 @@ namespace Shatterday.Core
                 }
                 // a floor per difficulty, so early on "hard" is still worth more than "easy"
                 float[] floor = { 60f, 90f, 130f };
-                r.reward = (long)RoundNice(Mathf.Max(floor[k], dayIncome * rewardMul[k]));
+                // (the floor pays Tough's rate too: the first week's requests mostly pay the floor, and at full value
+                // they took Tough from day 67 to day 60, sim after pass 80)
+                r.reward = (long)RoundNice(Mathf.Max(floor[k] * Diff.priceMul, dayIncome * rewardMul[k]));
                 S.offeredRequests.Add(r);
             }
         }
