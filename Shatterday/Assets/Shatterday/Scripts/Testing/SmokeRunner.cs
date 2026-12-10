@@ -315,7 +315,10 @@ namespace Shatterday.Testing
             while (game.Shift.State != ShiftController.Phase.Playing) yield return null;
             yield return Wait(2.3f);
             yield return Shot("15c_satellite_warning");
-            yield return Wait(3.3f);
+            // the landing shot waits for the crash itself, then catches the crater while the camera still holds it
+            float landWait = 0f;
+            while (landWait < 14f && !(game.Shift.Events?.Title ?? "").Contains("LANDED")) { landWait += Time.unscaledDeltaTime; yield return null; }
+            yield return Wait(0.9f);
             yield return Shot("16_satellite_landed");
             var ev = game.Shift.Events;
             if (ev != null && ev.Marker.HasValue && game.Shift.Pip)

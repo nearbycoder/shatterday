@@ -101,6 +101,8 @@ namespace Shatterday.Visual
                 Color.RGBToHSV(info.color, out _, out float sat, out _);
                 byte glow = (byte)Mathf.Clamp(Mathf.Lerp(40f, 110f, Mathf.Clamp01(sat * 2.5f)) + info.color.a * 0.6f, 0, 255);
                 var col = new Color32(info.color.r, info.color.g, info.color.b, glow);
+                // silver Pebblite: a low glow and a shade darker, or the lit facets bloom to white "paper scraps" (eval16)
+                if (mat == VoxelMaterials.Pebblite) col = new Color32((byte)(info.color.r * 0.82f), (byte)(info.color.g * 0.84f), (byte)(info.color.b * 0.9f), 18);
                 int baseIdx = _v.Count;
                 var gv = _gemV[shape]; var gn = _gemN[shape]; var gt = _gemT[shape];
                 var anchor = new Vector4(pos.x - n.x * 0.12f, pos.y - n.y * 0.12f, pos.z - n.z * 0.12f, 0.55f * s);

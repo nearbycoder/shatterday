@@ -57,7 +57,9 @@ namespace Shatterday.Voxel
             Set(Heartshell, "heartshell", "Heartshell", new Color32(146, 48, 68, 30), 4, 0.5f, false);
             Set(Padstone, "padstone", "Landing Pad", new Color32(236, 224, 200, 0), 99, 0f, false);
             Set(Frostcandy, "frostcandy", "Frostcandy", new Color32(150, 222, 255, 90), 1, 1.2f, true);
-            Set(Pebblite, "pebblite", "Pebblite", new Color32(246, 242, 234, 95), 1, 1.0f, true);   // bright pearl: the old cream was the pale sand it sits in ("Pebblite · $4" over plain dirt, eval14)
+            // cool slate silver, mid value: the cream read as dirt (eval14) and the bright pearl, with its glow, as
+            // "unlit paper-white cutouts" that blew out the HUD (eval15, eval16). Against warm sand it stands out by hue.
+            Set(Pebblite, "pebblite", "Pebblite", new Color32(170, 182, 212, 55), 1, 1.0f, true);
             Set(Rustroot, "rustroot", "Rustroot", new Color32(218, 78, 58, 80), 1, 0.95f, true);   // rust red: an orange vein vanished into the sandy crust (eval11)
             Set(Starjam, "starjam", "Starjam", new Color32(255, 196, 52, 150), 2, 0.8f, true);
             Set(Sugarglass, "sugarglass", "Sugarglass", new Color32(255, 132, 204, 160), 2, 0.85f, true);

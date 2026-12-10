@@ -410,8 +410,11 @@ namespace Shatterday.UI
                 }
             }
             else if (_kTarget != long.MinValue) { _kTarget = long.MinValue; _target.text = ""; }
-            UIKit.Show(_target, _target.text.Length > 0);
-            _crosshair.style.opacity = tool && tool.HasTarget ? 1f : 0.45f;
+            // during a camera beat the view looks up at the sky while the aim stays on the ground: the crosshair
+            // and its tag would float over empty sky naming rock nobody can see ("Fluffstone" over the sun, eval15)
+            bool beat = sc.CamRig && sc.CamRig.InBeat;
+            UIKit.Show(_target, _target.text.Length > 0 && !beat);
+            _crosshair.style.opacity = beat ? 0f : tool && tool.HasTarget ? 1f : 0.45f;
             PlaceReticle(sc);
             // Groove shows while it builds and for a beat once it tops out, then gets out of the way: pinned to the
             // crosshair all shift long it stopped meaning anything (eval10)
@@ -423,7 +426,7 @@ namespace Shatterday.UI
                 bool max = sh.groove >= S.GrooveMax - 0.01f;
                 _groove.text = kg > 0 ? (max ? $"GROOVE ×{kg / 10f:0.0}  MAX!" : $"GROOVE ×{kg / 10f:0.0}") : "";
             }
-            _groove.style.opacity = kg > 0 ? Mathf.Clamp01((2.2f - (Time.time - _grooveAt)) / 0.6f) : 0f;
+            _groove.style.opacity = kg > 0 && !(sc.CamRig && sc.CamRig.InBeat) ? Mathf.Clamp01((2.2f - (Time.time - _grooveAt)) / 0.6f) : 0f;
 
             // alert: blocked / no gadget
             bool showAlert = Time.time - sc.LastBlockedTime < 2.2f;
@@ -440,9 +443,14 @@ namespace Shatterday.UI
                 else if (air < sc.BungeeEta + 6f && air > 0) prompt = InputReader.Instance.UsingGamepad ? "Hold LB to bungee home!" : "Hold R to bungee home!";
                 // a full pouch stays on screen until it's dealt with (the callout lasted 3 s, and the bot, like a
                 // distracted player, went on digging bare Fluffstone at 39/40 for half a minute, eval14 d4_s055-58)
-                else if (S.CargoUsed() >= S.CargoCapacity * 0.97f)
-                    prompt = InputReader.Instance.UsingGamepad ? "Pouch full! Walk back to the Teacup to bank it · hold LB to bungee home"
-                                                               : "Pouch full! Walk back to the Teacup to bank it · hold R to bungee home";
+                // (it waits while the "POUCH FULL!" callout is up: both at once read as the same message twice, eval15)
+                else if (S.CargoUsed() >= S.CargoCapacity * 0.97f && _liveCallouts.Count == 0)
+                    prompt = sc.WorthBankTrip
+                        ? (InputReader.Instance.UsingGamepad ? "Pouch full! Walk back to the Teacup to bank it · hold LB to bungee home"
+                                                             : "Pouch full! Walk back to the Teacup to bank it · hold R to bungee home")
+                        // no air for another load: don't send them on a walk that ends in an empty-pouch wander
+                        : (InputReader.Instance.UsingGamepad ? "Pouch full! Hold LB to bungee home and sell it"
+                                                             : "Pouch full! Hold R to bungee home and sell it");
             }
             UIKit.Show(_prompt, prompt != null);
             if (prompt != null) SetText(_prompt, prompt);
@@ -1206,6 +1214,15 @@ namespace Shatterday.UI
             // the next queued line takes the floor once the headline has moved to the rail and the last line has
             // been up long enough to read (stale ones are dropped: "POUCH FULL!" 8 s late is noise)
             for (int i = _pendingCallouts.Count - 1; i >= 0; i--) if (Time.time - _pendingCallouts[i].at > 8f) _pendingCallouts.RemoveAt(i);
+            // a pouch-full line is only true while the pouch is full: banking empties it, and "POUCH FULL!" beside a
+            // 0/40 pouch read as the HUD contradicting itself (eval16 d1_s020, d2_s030)
+            if (S.Shift != null && S.CargoUsed() < S.CargoCapacity * 0.9f)
+            {
+                for (int i = _pendingCallouts.Count - 1; i >= 0; i--)
+                    if (_pendingCallouts[i].text.StartsWith("POUCH FULL")) _pendingCallouts.RemoveAt(i);
+                for (int i = _liveCallouts.Count - 1; i >= 0; i--)
+                    if (_liveCallouts[i].el.text.StartsWith("POUCH FULL")) { _liveCallouts[i].el.RemoveFromHierarchy(); _liveCallouts.RemoveAt(i); }
+            }
             if (_pendingCallouts.Count > 0 && _eventBanner.resolvedStyle.display != DisplayStyle.Flex
                 && (_liveCallouts.Count == 0 || Time.time - _liveCallouts[_liveCallouts.Count - 1].born > 1.4f))
             {

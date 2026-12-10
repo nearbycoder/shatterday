@@ -114,6 +114,8 @@ namespace Shatterday.UI
 
         public static string Money(long v) => "$" + v.ToString("N0");
         public static string Money(double v) => "$" + Math.Round(v).ToString("N0");
+        /// <summary>"1 unit", "12 units" (the shift report said "1 units", eval15).</summary>
+        public static string Units(double n) => Math.Round(n) == 1 ? "1 unit" : Math.Round(n).ToString("N0") + " units";
 
         public static void Show(VisualElement e, bool show)
         {

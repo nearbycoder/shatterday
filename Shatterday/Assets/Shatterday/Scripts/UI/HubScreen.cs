@@ -569,7 +569,7 @@ namespace Shatterday.UI
                 string trend = m.lastChange > 0.005f ? $"▲ {m.lastChange * 100:0}%" : m.lastChange < -0.005f ? $"▼ {-m.lastChange * 100:0}%" : "steady";
                 var tl = Text($"${S.Price(i):0.0} each today ({trend}) · usual ${o.usual:0}", "tiny", info);
                 tl.style.color = m.lastChange > 0.005f ? new Color(0.48f, 0.89f, 0.55f) : m.lastChange < -0.005f ? new Color(1f, 0.42f, 0.48f) : new Color(0.96f, 0.94f, 0.89f, 0.65f);
-                Text($"{stock:0} units", "h3", card, true).style.marginRight = 10;
+                Text(Units(stock), "h3", card, true).style.marginRight = 10;
                 int ore = i;
                 if (stock >= 1)
                 {
@@ -702,7 +702,21 @@ namespace Shatterday.UI
                 var id = S.S.slots[i];
                 var card = El("card row", _modalBody);
                 Text($"Slot {i + 1}", "h3", card, true).style.width = 90;
-                if (string.IsNullOrEmpty(id)) { Text("empty", "small grow", card); continue; }
+                if (string.IsNullOrEmpty(id))
+                {
+                    // an empty slot shows what would go in it, with the price (day 1 was "Slot 1 · empty" over a
+                    // blank panel: nothing to want, eval15 d1_garden)
+                    var first = S.Data.cannons.OrderBy(c => S.CannonPrice(c.id)).FirstOrDefault();
+                    if (first == null) { Text("empty", "small grow", card); continue; }
+                    long fp = S.CannonPrice(first.id);
+                    var col = El("col grow", card);
+                    Text($"Empty: room for a {first.name}", "h3", col, true);
+                    var fd = Text($"{first.desc} Fires while Pip is out: about {DigMath.CannonRate(S, first):N0} m³ a minute.", "small", col);
+                    fd.style.whiteSpace = WhiteSpace.Normal;
+                    var fid = first.id;
+                    Btn(Money(fp), () => Bought(S.BuyCannon(fid), first.name), S.S.money >= fp ? "btn" : "btn ghost", card);
+                    continue;
+                }
                 var cdef = S.Data.Cannon(id);
                 var udef = S.Data.Upgrade(id);
                 Text(cdef != null ? cdef.name : udef != null ? udef.name : id, "h3 grow", card, true);

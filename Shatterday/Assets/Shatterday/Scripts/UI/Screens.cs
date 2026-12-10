@@ -234,7 +234,7 @@ namespace Shatterday.UI
             Text(sum.blackout ? $"Day {day}: Nap time!" : $"Day {day}: Shift report", "h1", _panel, true);
             if (sum.blackout)
             {
-                var t = Text($"Pip ran out of air and Grandma Clover reeled them home. Half the pouch spilled ({sum.cargoLostToBlackout:0} units).", "small bad", _panel);
+                var t = Text($"Pip ran out of air and Grandma Clover reeled them home. Half the pouch spilled ({Units(sum.cargoLostToBlackout)}).", "small bad", _panel);
                 t.style.whiteSpace = WhiteSpace.Normal;
             }
             var scroll = new ScrollView(); scroll.AddToClassList("scroll"); scroll.AddToClassList("tight"); _panel.Add(scroll);
@@ -260,11 +260,11 @@ namespace Shatterday.UI
                 Line(scroll, $"Dug away today: {todayM3:N0} m³", string.Join(" · ", parts), "teal");
             }
             else Line(scroll, "Rock dug by Pip", $"{sum.dugByHand:N0} m³");
-            Line(scroll, "Ore brought home", $"{sum.cargoUnits + sum.holdUnits:N0} units");
+            Line(scroll, "Ore brought home", Units(sum.cargoUnits + sum.holdUnits));
             // (part of the ore brought home, so say so: "110 brought home" beside "55 banked" read as a mismatch)
-            if (sum.bankTrips > 0) Line(scroll, sum.bankTrips == 1 ? "…of it banked mid-shift (1 trip)" : $"…of it banked mid-shift ({sum.bankTrips} trips)", $"{sum.bankedUnits:N0} units", "teal");
+            if (sum.bankTrips > 0) Line(scroll, sum.bankTrips == 1 ? "…of it banked mid-shift (1 trip)" : $"…of it banked mid-shift ({sum.bankTrips} trips)", Units(sum.bankedUnits), "teal");
             if (sum.closeCalls > 0 && sum.closeCallUnits >= 0.5f) Line(scroll, sum.closeCalls == 1 ? "Close call! Danger money" : $"Close calls! Danger money ×{sum.closeCalls}", $"+{sum.closeCallUnits:N0} ore", "orange");
-            if (sum.lostUnits > 0.5f) Line(scroll, "Ore that didn't fit", $"{sum.lostUnits:N0} units", "bad");
+            if (sum.lostUnits > 0.5f) Line(scroll, "Ore that didn't fit", Units(sum.lostUnits), "bad");
             if (sum.rubbleEarned > 0) Line(scroll, "Mossby bought the rubble", Money(sum.rubbleEarned), "gold");
             if (sum.requestDone) Line(scroll, "Clover's request", "+" + Money(sum.requestReward), "gold");
             else if (sum.requestPartial > 0) Line(scroll, "Halfway there: " + sum.requestMissed, "+" + Money(sum.requestPartial), "gold");

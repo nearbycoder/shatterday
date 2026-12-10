@@ -82,6 +82,7 @@ namespace Shatterday.Core
         public List<DayStat> history = new List<DayStat>();
         public bool won, lost;
         public int cracksSeen;      // how many of the Grumble's progress cracks the player has been shown
+        public int bites;           // how many cracks have taken their bite out of the Grumble's rim (GrumbleBites)
         public int ngPlus;          // New Game+ round (0 = first run); curios + achievements carry over
         public List<Vector3> pads = new List<Vector3>();     // landing pad surface points (world space, asteroid at origin)
         public List<Vector3> padUps = new List<Vector3>();

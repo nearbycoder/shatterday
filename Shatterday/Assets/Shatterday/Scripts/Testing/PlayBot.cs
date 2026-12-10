@@ -292,12 +292,18 @@ namespace Shatterday.Testing
                 float eta = sc.BungeeEta + 6f;
                 bool full = S.CargoUsed() >= S.CargoCapacity * 0.97f;
                 // a full pouch with plenty of air left: walk it back to the Teacup, bank it, and go out again
-                if (!goingHome && full && !banking && sh.air > eta * 2f + 25f && t < 200f)
-                { banking = true; bankSince = t; _hasTarget = true; _target = sc.BoardPoint; _targetKind = "bank"; _targetSince = t; }
+                // (the same test the game's prompt uses: a trip that leaves no air for another load is a dead tail)
+                if (!goingHome && full && !banking && sc.WorthBankTrip && t < 200f)
+                { banking = true; bankSince = t; _hasTarget = true; _target = sc.BoardPoint; _targetKind = "bank"; _targetSince = t; _bankBest = float.MaxValue; _bankBestAt = t; }
                 if (banking)
                 {
                     _target = sc.BoardPoint; _targetSince = t;
-                    if (S.CargoUsed() < 0.5f) { banking = false; _hasTarget = false; _banks++; }
+                    // a walk back that has stopped closing in (a wall between Pip and the Teacup) becomes a bungee:
+                    // eval16's day 4 stood 28 s against a ledge with a full pouch
+                    float dHome = Vector3.Distance(p, sc.BoardPoint);
+                    if (dHome < _bankBest - 1f) { _bankBest = dHome; _bankBestAt = t; }
+                    else if (t - _bankBestAt > 6f) { banking = false; goingHome = true; Log($"bank walk blocked day {S.S.day} t={t:0}, bungee"); }
+                    if (S.CargoUsed() < 0.5f) { banking = false; _hasTarget = false; _banks++; if (!sc.WorthGoingOut) goingHome = true; }
                     else if (t - bankSince > 25f || sh.air < eta) { banking = false; goingHome = true; }
                 }
                 if (!goingHome && ((full && !banking) || sh.air < eta || t > 240f)) goingHome = true;
@@ -379,6 +385,8 @@ namespace Shatterday.Testing
             _shifts.Add(rec);
             Log($"day {day}: {rec["seconds"]:0}s, hits {rec["hits"]}, rewards {rec["rewards"]}, stuck {rec["stuck"]}, blackout {blackout}, destroyed {S.Destroyed01 * 100f:0.000}%");
         }
+
+        float _bankBest = float.MaxValue, _bankBestAt;
 
         void PickTarget(ShiftController sc, GameSession S, Vector3 p, Vector3 up, float t)
         {

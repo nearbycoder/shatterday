@@ -68,6 +68,15 @@ namespace Shatterday.Visual
         bool _focusOn;
         public bool Focused => _focusOn;
 
+        /// <summary>Where the overview camera sits for a Grumble centred at <paramref name="asteroidCenter"/>.</summary>
+        public static Vector3 OverviewEye(Vector3 asteroidCenter)
+        {
+            var faceFlat = Vector3.ProjectOnPlane(GrumbleFace.FaceDir, Vector3.up).normalized;
+            var rot = Quaternion.LookRotation(-faceFlat, Vector3.up);
+            // (Create shifts the room by -OverviewCam.x so the camera sits square in front: x cancels)
+            return asteroidCenter + faceFlat * Distance + Vector3.up * Lift + rot * new Vector3(0f, OverviewCam.y, OverviewCam.z);
+        }
+
         public static HubDiorama Create(Transform parent, Vector3 asteroidCenter, GameSession session)
         {
             var go = new GameObject("HubDiorama");
@@ -535,6 +544,19 @@ namespace Shatterday.Visual
             }
         }
 
+        static Material _plinth;
+        static Material Plinth
+        {
+            get
+            {
+                if (_plinth) return _plinth;
+                _plinth = Mats.Toon(new Color(1f, 0.79f, 0.42f), new Color(1f, 0.62f, 0.25f) * 1.6f);
+                _plinth.SetFloat("_OutlineWidth", 0f);
+                _plinth.name = "Curio Plinth";
+                return _plinth;
+            }
+        }
+
         /// <summary>Every curio you've found stands on its set's shelf (Shelf_0..6); the Grumble's tooth crowns the cabinet.</summary>
         public void RefreshCurios()
         {
@@ -579,10 +601,19 @@ namespace Shatterday.Visual
                     if (ghost) ghost.SetActive(false);
                     if (!go)
                     {
-                        go = SpawnCurio(c.id, shelf, sz);
+                        // a found curio stands a size up on a warm glowing plinth, so it reads as a prize among
+                        // the silhouettes rather than one more shape on the shelf
+                        go = SpawnCurio(c.id, shelf, sz * 1.2f);
                         if (!go) continue;
                         go.transform.localPosition = lp;
                         go.transform.localRotation = lr;
+                        var plinth = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
+                        Object.Destroy(plinth.GetComponent<Collider>());
+                        plinth.name = "Plinth";
+                        plinth.transform.SetParent(go.transform, false);
+                        plinth.transform.localScale = new Vector3(sz * 0.95f, 0.006f, sz * 0.95f);
+                        plinth.transform.localPosition = new Vector3(0f, 0.004f, 0f);
+                        plinth.GetComponent<Renderer>().sharedMaterial = Plinth;
                         _shelfItems[c.id] = go;
                     }
                     go.SetActive(true);
@@ -633,6 +664,14 @@ namespace Shatterday.Visual
             if (station == "trade") { MossbyDo("Wave"); }
             RefreshBuddies();
             RefreshTool();
+            RefreshCurios();
+            // the cabinet door swings out of the way while you browse: through its tinted glass every curio, found
+            // or not, read as the same dusky shape (eval15 18_curio_cabinet)
+            if (_props.TryGetValue("curios", out var cabinet))
+            {
+                var door = PipVisual.FindDeep(cabinet, "GlassDoor");
+                if (door) foreach (var r in door.GetComponentsInChildren<Renderer>(true)) r.enabled = station != "curios";
+            }
             _focusOn = station != null && _props.TryGetValue(station, out _focusProp);
             if (!_focusOn) _focusProp = null;
             _fader.Rescan();

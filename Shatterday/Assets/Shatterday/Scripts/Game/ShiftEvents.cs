@@ -463,7 +463,9 @@ namespace Shatterday.Game
                 FX.Meteor(sky, _satTarget, new Color(1f, 0.55f, 0.2f, 1f), 2.2f, 2.4f, SatelliteImpact);
                 _satSky = sky; _satLaunch = Time.time;
                 var cam = shift.CamRig;
-                if (cam) cam.Beat(() => Vector3.Lerp(_satSky, _satTarget, Mathf.Clamp01((Time.time - _satLaunch) / 2.2f)), 3.6f, 55f, 0.5f);
+                // (held three seconds past the impact: the beat used to let go 1.4 s after it, and the landing
+                // frame showed Pip at the pad with only a label for the crash, eval15 16_satellite_landed)
+                if (cam) cam.Beat(() => Vector3.Lerp(_satSky, _satTarget, Mathf.Clamp01((Time.time - _satLaunch) / 2.2f)), 5.2f, 55f, 0.5f);
                 FX.Flash(_satTarget + up * 0.3f, new Color(1f, 0.4f, 0.2f, 0.6f), 5f, 2.2f);
                 Sfx.Play("cannon_rocket_salvo", 0.6f, 0.7f);
                 return;
@@ -501,9 +503,14 @@ namespace Shatterday.Game
         {
             var n = (_satTarget - world.Center).normalized;
             var r = new DigResult();
-            world.DigSphere(_satTarget, 2.6f, 255f * 2f, 3, r, false);
-            FX.Blast(_satTarget, n, 3.5f, VoxelMaterials.Get(VoxelMaterials.Fluffstone).color);
+            // a crash, not a pop: a crater you can stand in, a fireball, a ring of dust and molten shards
+            world.DigSphere(_satTarget, 3.6f, 255f * 2f, 3, r, false);
+            FX.Blast(_satTarget, n, 5f, VoxelMaterials.Get(VoxelMaterials.Fluffstone).color);
             FX.Ring(_satTarget, n, 7f, new Color(1f, 0.8f, 0.6f, 0.7f), 28);
+            FX.Ring(_satTarget + n * 0.2f, n, 11f, new Color(1f, 0.6f, 0.35f, 0.55f), 36);
+            FX.Flash(_satTarget + n * 1.2f, new Color(1f, 0.62f, 0.3f, 1f), 16f, 0.45f);
+            FX.HotStreaks(_satTarget + n * 0.4f, n, 30, 16f, 0.16f);
+            FX.Puff(_satTarget + n * 0.8f, new Color(0.95f, 0.86f, 0.8f, 0.8f), 12, 2.5f, 4.5f, 2.2f, 2.2f);
             Sfx.Play("popper_blast", 0.9f, 0.8f);
             if (shift.Pip && Vector3.Distance(shift.Pip.transform.position, _satTarget) < 40f) shift.CamRig?.Shake(0.45f);
             var rest = world.SurfacePoint(n) + n * 0.6f;

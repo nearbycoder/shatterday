@@ -340,6 +340,71 @@ namespace Shatterday.Voxel
             RemainingVolume = sum / 255.0 * voxelSize * voxelSize * voxelSize;
         }
 
+        NativeArray<byte> _floatVisited;
+        NativeArray<int> _floatQueue, _floatComps, _floatCount;
+
+        /// <summary>
+        /// Clears every piece of rock that has come loose from the main body and is smaller than
+        /// <paramref name="maxVoxels"/>: digging and blasts can cut a lump free, and it used to hang in the sky for
+        /// the rest of the game. Run between shifts (a Burst flood fill over the grid, a few ms). Returns the m³ removed.
+        /// </summary>
+        public float RemoveFloaters(int maxVoxels = 40000)
+        {
+            if (!Density.IsCreated) return 0f;
+            int n = Size * Size * Size;
+            if (!_floatVisited.IsCreated)
+            {
+                _floatVisited = new NativeArray<byte>(n, Allocator.Persistent, NativeArrayOptions.UninitializedMemory);
+                _floatQueue = new NativeArray<int>(n, Allocator.Persistent, NativeArrayOptions.UninitializedMemory);
+                _floatComps = new NativeArray<int>(2 * 4096, Allocator.Persistent);
+                _floatCount = new NativeArray<int>(1, Allocator.Persistent);
+            }
+            CompleteBakes();
+            new FloaterJob
+            {
+                density = Density, size = Size, iso = Iso,
+                visited = _floatVisited, queue = _floatQueue, comps = _floatComps, count = _floatCount,
+            }.Schedule().Complete();
+            int pieces = _floatCount[0];
+            if (pieces <= 1) return 0f;
+            int main = 0;
+            for (int p = 1; p < pieces; p++) if (_floatComps[p * 2 + 1] > _floatComps[main * 2 + 1]) main = p;
+            long removed = 0;
+            int cleared = 0;
+            for (int p = 0; p < pieces; p++)
+            {
+                int start = _floatComps[p * 2], len = _floatComps[p * 2 + 1];
+                if (p == main || len > maxVoxels) continue;
+                int minX = Size, minY = Size, minZ = Size, maxX = 0, maxY = 0, maxZ = 0;
+                for (int k = start; k < start + len; k++)
+                {
+                    int i = _floatQueue[k];
+                    if (Material[i] == VoxelMaterials.Padstone) continue;
+                    int x = i % Size, y = (i / Size) % Size, z = i / (Size * Size);
+                    // the piece's soft skin (density under the iso level around it) goes too, or it leaves a film
+                    for (int dz = -1; dz <= 1; dz++)
+                    for (int dy = -1; dy <= 1; dy++)
+                    for (int dx = -1; dx <= 1; dx++)
+                    {
+                        int xx = x + dx, yy = y + dy, zz = z + dz;
+                        if (!InBounds(xx, yy, zz)) continue;
+                        int j = Index(xx, yy, zz);
+                        byte d = Density[j];
+                        if (d == 0 || (d >= Iso && j != i)) continue;
+                        removed += d;
+                        Density[j] = 0;
+                    }
+                    if (x < minX) minX = x; if (y < minY) minY = y; if (z < minZ) minZ = z;
+                    if (x > maxX) maxX = x; if (y > maxY) maxY = y; if (z > maxZ) maxZ = z;
+                }
+                if (minX <= maxX) { MarkDirtyRange(minX - 2, minY - 2, minZ - 2, maxX + 2, maxY + 2, maxZ + 2); cleared++; }
+            }
+            float m3 = (float)(removed / 255.0 * voxelSize * voxelSize * voxelSize);
+            RemainingVolume -= m3;
+            if (cleared > 0) Debug.Log($"[SHATTERDAY] world: cleared {cleared} loose pieces, {m3:0.0} m³");
+            return m3;
+        }
+
         /// <summary>True when the nearest voxel to a world point is solid rock (density at or above the iso level).</summary>
         public bool IsSolidAt(Vector3 world)
         {
@@ -601,6 +666,10 @@ namespace Shatterday.Voxel
             if (Material.IsCreated) Material.Dispose();
             if (Wear.IsCreated) Wear.Dispose();
             if (_palette.IsCreated) _palette.Dispose();
+            if (_floatVisited.IsCreated) _floatVisited.Dispose();
+            if (_floatQueue.IsCreated) _floatQueue.Dispose();
+            if (_floatComps.IsCreated) _floatComps.Dispose();
+            if (_floatCount.IsCreated) _floatCount.Dispose();
             IsReady = false;
         }
 

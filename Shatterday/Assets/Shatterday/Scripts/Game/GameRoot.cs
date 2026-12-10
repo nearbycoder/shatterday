@@ -27,6 +27,7 @@ namespace Shatterday.Game
         public HubDiorama Diorama { get; private set; }
         public GrumbleFace Face { get; private set; }
         public GrumbleCracks Cracks { get; private set; }
+        public GrumbleBites Bites { get; private set; }
         public TurnipDeck Deck { get; private set; }
         public Mode Current { get; private set; } = Mode.Boot;
         public bool Paused { get; private set; }
@@ -81,6 +82,7 @@ namespace Shatterday.Game
             Diorama = HubDiorama.Create(transform, World.Center, Session);
             Face = GrumbleFace.Create(transform, World, Session);
             Cracks = GrumbleCracks.Create(transform, World);
+            Bites = GrumbleBites.Create(transform, World);
             Deck = TurnipDeck.Create(Turnip, Session, World.Center);
 
             var shiftGo = new GameObject("ShiftController");
@@ -139,7 +141,7 @@ namespace Shatterday.Game
             Diorama.gameObject.SetActive(room);
             Turnip.gameObject.SetActive(!room);
             if (m != Mode.Shift) { Face.Reproject(); Deck.Sync(); }
-            if (Session.S != null) Cracks.Sync(Session.Destroyed01, m == Mode.Title);
+            if (Session.S != null) { Cracks.Sync(Session.Destroyed01, m == Mode.Title); Bites.Sync(Session); }
             ModeChanged?.Invoke(m);
         }
 
@@ -236,7 +238,7 @@ namespace Shatterday.Game
         System.Collections.IEnumerator CrackBeat(int from)
         {
             yield return new WaitForSecondsRealtime(0.5f);
-            if (Current != Mode.Hub || !Diorama.Built || !Face) yield break;
+            if (Current != Mode.Hub || !Diorama.Built || !Face) { Debug.Log($"[SHATTERDAY] crack beat skipped: mode {Current}, room {Diorama.Built}"); yield break; }
             Diorama.View(null, out var p, out _, out _);
             var look = Face.transform.position;
             HubCam.SetRoomGoal(p, Vector3.Lerp(p, look, 0.08f), Vector3.zero, false);
@@ -245,6 +247,8 @@ namespace Shatterday.Game
             if (Current != Mode.Hub) { Hub.Cinematic(false); yield break; }
             Cracks.Reveal(from);
             Sfx.Play("grumble_rumble", 0.9f, 1.1f);
+            // ...and the crack takes a bite out of the rim, the boulder left hanging beside the notch
+            if (Bites.Carve(Session, GrumbleCracks.StageFor(Session.Destroyed01)) > 0) Sfx.Play("rock_crumble", 1f, 0.55f);
             Sfx.Play("rock_crumble", 0.8f, 0.8f);
             yield return new WaitForSecondsRealtime(GrumbleCracks.RevealSeconds * 0.4f);
             Sfx.Play("rock_crumble", 0.7f, 0.65f);

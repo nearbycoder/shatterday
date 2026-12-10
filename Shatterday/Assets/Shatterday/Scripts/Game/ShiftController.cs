@@ -44,6 +44,18 @@ namespace Shatterday.Game
         public bool NearTeacup { get; private set; }
         public float Depth { get; private set; }
         public float BungeeEta => Pip ? Vector3.Distance(Pip.transform.position, BoardPoint) / Mathf.Max(1f, session.BungeeSpeed) : 0f;
+
+        // ── is another load worth it? ──
+        // A bank trip used to be advised whenever there was air to walk back, so the end of a shift was half a
+        // minute of an empty pouch and draining air with nothing to dig into (eval15: a 45.7 s reward gap, d2_s034-38).
+        // A trip now has to leave time for half a load at the pace this shift has filled the pouch.
+        float _loadStart, _lastLoad = 60f;
+        /// <summary>Seconds this load has taken so far (pouch last empty → now), 20-120.</summary>
+        public float LoadSeconds => Mathf.Clamp(PhaseTime - _loadStart, 20f, 120f);
+        /// <summary>A full pouch: walk it to the Teacup and go out again, or call it a day?</summary>
+        public bool WorthBankTrip => session.Shift != null && session.Shift.air > BungeeEta * 2.2f + 20f + 0.5f * LoadSeconds;
+        /// <summary>Just banked: is there air for half another load?</summary>
+        public bool WorthGoingOut => session.Shift != null && session.Shift.air > BungeeEta + 10f + 0.5f * Mathf.Clamp(_lastLoad, 20f, 120f);
         public Vector3 BoardPoint => PadPos + PadUp * 1.0f;
         public readonly List<Scanner.Blip> Blips = new List<Scanner.Blip>();
         public float BlipAge { get; private set; } = 99f;
@@ -396,6 +408,7 @@ namespace Shatterday.Game
             {
                 State = Phase.Playing;
                 PhaseTime = 0;
+                _loadStart = 0f; _lastLoad = 60f;
                 // probes: one landing frame took 203 ms in eval12 and the frame named no culprit below this method
                 using (Shatterday.Core.Telemetry.Watch("Land.Show")) Visual.SetHidden(false);
                 using (Shatterday.Core.Telemetry.Watch("Land.Teleport")) Pip.Teleport(DoorPoint(), PadUp);
@@ -531,7 +544,7 @@ namespace Shatterday.Game
             if (!_cargoFullSaid && session.CargoUsed() >= session.CargoCapacity * 0.97f)   // 39/40 counts: a last unit rarely fits a whole bite
             {
                 _cargoFullSaid = true;
-                bool time = sh.air > BungeeEta * 2.2f + 20f;
+                bool time = WorthBankTrip;
                 // Clover's line says "go sell": only true when there's no time left for a trip to the Teacup
                 if (!time) Sfx.Say("clover.cargo_full");
                 Callout?.Invoke(time ? "POUCH FULL! Walk it back to the Teacup to bank it" : "POUCH FULL! Time to head home", new Color(1f, 0.42f, 0.48f));
@@ -782,8 +795,9 @@ namespace Shatterday.Game
             Sfx.Play("upgrade_buy", 0.5f);
             Popup?.Invoke(cup, $"+{Mathf.RoundToInt(n)} banked", new Color(0.45f, 1f, 0.9f));
             _cargoFullSaid = false;
-            bool more = sh.air > BungeeEta + 25f;
-            Callout?.Invoke(more ? "BANKED! Back to digging" : "BANKED! Hop in (E) before your air runs out", new Color(0.45f, 1f, 0.9f));
+            _lastLoad = PhaseTime - _loadStart; _loadStart = PhaseTime;
+            bool more = WorthGoingOut;
+            Callout?.Invoke(more ? "BANKED! Back to digging" : "BANKED! That's a full day: hop in (E) and head home", new Color(0.45f, 1f, 0.9f));
             if (sh.bankTrips == 1) session.Unlock("first_bank");
         }
         public readonly List<Vector3> GeodePings = new List<Vector3>();
@@ -809,6 +823,22 @@ namespace Shatterday.Game
             if (cache >= 0.5f) Popup?.Invoke(g.pos, $"+{Mathf.RoundToInt(cache)} {name}", (Color)gold);
             session.Notify("JACKPOT!", cache >= 0.5f ? $"A geode full of {name}" : "Pouch full - the cache spilled!");
             if (session.S.geodesCracked == 1) Sfx.Say("clover.geode", true);
+            StartCoroutine(GeodeFountain(g.pos, up, toPip, gold));
+        }
+
+        /// <summary>The jackpot keeps going for a couple of seconds: gems and gold sparks fountain out of the open
+        /// geode in pulses, so the moment still reads a beat later (eval15: "the geode jackpot has no fanfare").</summary>
+        System.Collections.IEnumerator GeodeFountain(Vector3 pos, Vector3 up, Vector3 toPip, Color32 gold)
+        {
+            for (int i = 0; i < 8; i++)
+            {
+                yield return new WaitForSeconds(0.3f);
+                if (State != Phase.Playing || !Pip) yield break;
+                FX.Gems(pos + up * 0.4f, toPip, Pip.Up, gold, 5);
+                FX.HotStreaks(pos + up * 0.3f, up, 6, 9f, 0.09f);
+                FX.Flash(pos + up * 0.6f, new Color(1f, 0.85f, 0.45f, 0.8f), 3.2f + (i % 2) * 1.2f, 0.25f);
+                if (i % 3 == 0) Sfx.Play("ore_pickup_rare", 0.5f, 1.1f + i * 0.05f);
+            }
         }
 
         void FlushPopups()
@@ -893,6 +923,8 @@ namespace Shatterday.Game
         void Finish()
         {
             FlushPopups();
+            // lumps the day's digging cut loose don't hang in the sky until the end of the game
+            world.RemoveFloaters();
             session.S.remainingVolume = world.RemainingVolume;
             var summary = session.EndShift();
             End(true);

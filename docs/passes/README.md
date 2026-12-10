@@ -60,6 +60,7 @@ After v1.0.0 the goal moved up: the game should look, run and feel like a top-ti
 | eval13 | 59 | **72.9** | 20.0 | 14.0 | 15.0 | 15.0 | 2.0 | 6.9 |
 | eval14 | 63 | **73.6** | 20.0 | 15.0 | 15.0 | 15.0 | 3.0 | 5.6 |
 | eval15 | 67 | **74.4** | 20.0 | 15.0 | 15.0 | 15.0 | 2.5 | 6.9 |
+| eval16 | 71 | **70.8** | 20.0 | 15.0 | 15.0 | 15.0 | 1.5 | 4.3 |
 
 \* eval8: an outside ffmpeg job at 900% CPU during the bot run. † eval11: hitch bursts that a re-run reproduced (pass 53). ‡ eval12: 27 hitches in five bursts, with an outside Chromium at about 1000% CPU and no memory stalls in vmstat.
 
@@ -220,6 +221,38 @@ Then the brief changed: "Do 10 more rounds of performance and quality optimizing
 - **There is a cliff after the drill** (the laser costs $15,000).
 - **Nothing is at stake:** being caught in an event "has no visible cost".
 - **Numbers contradict each other:** the hub's "+416 m³ yesterday" against the report's "Rock dug by Pip 161 m³", and 110 units brought home against 55 banked.
+
+## What eval16 said (after pass 71)
+
+−3.6. **The automated half held at 65 of 65:**
+- **Performance:** 0 hitches, 3.96 ms average frame, 7.9 ms at the 99th percentile.
+- **Pacing:** the longest gap between rewards fell from 45.7 s to 26.3 s.
+- **Progression:** every sim window passes on the new upgrade tiers (sim71).
+
+Both critics scored lower. Some of that is the usual swing on similar frames, but the frames also showed real faults, and several of them are bugs.
+
+**Visual critic: 4.6 → 4.25** (lighting 4, materials 3, characters 5, vfx 4, ui 6, composition 4, world 4, overall 4).
+- **Pebblite is "paper-white cutouts"** that also wash out the AIR readout.
+- **Lumps cut loose by digging float in the sky** as white islands (d5_s077–s080).
+- **The sky has a visible pinch** where the stars converge (07_popper, 13, 14, d3_s049).
+- **The sun is still "a flat beige paper-plate disc".**
+- **Event cameras still aim at empty sky** with Pip under the AIR bar.
+- **Wrong or doubled HUD text:** "POUCH FULL" twice, and ore tags overlapping.
+- **Placeholder-grade VFX**, bare hub props and a floating eye in the ending.
+
+**Fun critic: 6.3 → 5.4** (clarity 6, core_feel 5, rewards 6, progression 5, variety 5, onboarding 6, retention 5).
+- **The Grumble never visibly loses:** d1_hub to d5_hub show the same rock.
+- **Digging reads as glowing smudges and paper chips.**
+- **"POUCH FULL!" shows beside a 0/40 pouch** (d1_s020, d2_s030).
+- **On day 4 the bot stood 28 s against a wall** by the Teacup with a full pouch, and telemetry said stuck=0.
+- **The same few metres every day,** and only two event types.
+- **Upgrades are bought but not felt.** There's a long gap between the drill ($1,000) and the laser ($15,000).
+- **Frostcandy, the "NEW ORE!", pays $2,** less than Pebblite.
+
+What the frames showed, and what pass 75 does about it:
+- **The sun.** A misused `Mathf.SmoothStep` (Unity's interpolates between its first two arguments; it isn't GLSL's smoothstep) had held the sun's whole halo mesh at about 85% alpha since it was made. The flat beige disc was that halo; the real disc was a dot in its middle.
+- **The sky pinch.** The pole of the panorama.
+- **The floating islands.** Nothing removed rock that digging had cut loose.
 
 ## What eval15 said (after pass 67)
 
@@ -418,6 +451,15 @@ A first run of this eval was thrown away. Pass 60's first squeezed-text audit me
 | eval9 | 70.2 | 64.2 | 4.5 | 5.4 |
 | eval10 | 71.0 | 64.0 | 4.1 | 6.0 |
 
+## Plan for 72–75 (from eval15)
+
+| Pass | Theme |
+|---|---|
+| 72 | Labels that tell the truth: no aim tags in camera beats, one pouch-full message, "1 unit", a cannon in the empty Garden slot, lit curios |
+| 73 | Every crack takes a bite out of the Grumble's rim |
+| 74 | End on a high: bank trips only when there's air for another load |
+| 75 | Payoffs you can see in a still: the sun, the satellite crash, the geode jackpot (plus eval16's sun, sky, Pebblite and floater bugs) |
+
 ## Plan for 68–71 (from eval14)
 
 | Pass | Theme |
@@ -571,6 +613,10 @@ Evaluations run after passes 4, 8, 12 and 16, then after every 4 passes until th
 | | [69](69.md) | A room, not a dashboard: the hub's side columns move into a plan shown before launch; a small "today" pill |
 | | [70](70.md) | Upgrades you can feel: Oomph, Zip, Swoosh and Lucky in 4–5 big steps, with the dig rate before and after on each card |
 | | [71](71.md) | Always a next step: when no tool is in reach, the goal bar points at the cheapest upgrade |
+| **P: Payoffs** | [72](72.md) | Labels that tell the truth: no aim tags while the camera looks up, one pouch-full message, "1 unit", a cannon in the empty Garden slot, lit curios |
+| | [73](73.md) | Every crack takes a bite: a notch carved in the Grumble's rim, with the boulder left hanging beside it |
+| | [74](74.md) | End on a high: a bank trip only when there's air for half another load; otherwise bungee home |
+| | [75](75.md) | Payoffs you can see in a still: a real sun (a SmoothStep bug had made it a flat disc), a satellite crater, a jackpot fountain, no sky pinch, silver Pebblite, no floating islands |
 
 ## Pass logs
 
