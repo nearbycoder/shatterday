@@ -487,7 +487,7 @@ Six passes, run in parallel: one child thread and git worktree each, taking turn
 
 | Pass | Theme |
 |---|---|
-| 76 | Event two-shots: Pip and the threat share the frame; the camera never loses Pip |
+| 76 | Pip and the trouble in one frame: event two-shots, a camera that cranes up before it loses Pip, a lift over ore gems, a Teacup that switches off at the lens |
 | 77 | Labels that keep their distance: world labels placed one by one around a safe zone for Pip, floating text on dark chips, one callout per milestone, banners that clear on pickup |
 | 78 | Rock, not haze: wall strata, cool crevices, a lantern beam in tunnels, less bloom; the hub Grumble loses the pad square and burn smudges; debris shrinks instead of dithering; crisp Hollyhock coasts |
 | 79 | A face that holds together, a helmet with a face: the Grumble's face rides one boulder through the ending with a flash and shock rings; Pip turns to wave on landing and looks back over a shoulder |
