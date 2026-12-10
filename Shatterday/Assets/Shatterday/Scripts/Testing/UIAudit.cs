@@ -55,15 +55,22 @@ namespace Shatterday.Testing
                     if (size.x > it.el.contentRect.width + 3f && it.el.resolvedStyle.textOverflow != TextOverflow.Ellipsis)
                         issues.Add(new Issue { kind = "overflow", a = Describe(it.el) });
                 }
-                else if (it.el.resolvedStyle.textOverflow != TextOverflow.Ellipsis && it.el.style.overflow.value != Overflow.Hidden)
+                else if (it.el.resolvedStyle.textOverflow != TextOverflow.Ellipsis)
                 {
-                    // wrapping text that needs more lines than its box holds spills out over its neighbours (a
-                    // squeezed button: the Workbench tabs collapsed into one smear in eval13)
-                    var cr = it.el.contentRect;
-                    if (cr.width > 1f)
+                    // wrapping text still can't break inside a word: a box narrower than its widest word spills
+                    // (a squeezed button: the Workbench tabs collapsed into one smear in eval13). Measuring the
+                    // wrapped height instead flagged every toast and dock label, so test words only.
+                    float cw = it.el.contentRect.width;
+                    if (cw > 1f)
                     {
-                        var size = it.el.MeasureTextSize(it.el.text, cr.width, VisualElement.MeasureMode.Exactly, 0, VisualElement.MeasureMode.Undefined);
-                        if (size.y > cr.height * 1.6f + 6f) issues.Add(new Issue { kind = "overflow", a = Describe(it.el) });
+                        float widest = 0f;
+                        string plain = it.el.enableRichText ? System.Text.RegularExpressions.Regex.Replace(it.el.text, "<[^>]+>", "") : it.el.text;
+                        foreach (var word in plain.Split(' ', '\n'))
+                        {
+                            if (word.Length == 0) continue;
+                            widest = Mathf.Max(widest, it.el.MeasureTextSize(word, 0, VisualElement.MeasureMode.Undefined, 0, VisualElement.MeasureMode.Undefined).x);
+                        }
+                        if (widest > cw + 3f) issues.Add(new Issue { kind = "overflow", a = Describe(it.el) });
                     }
                 }
             }

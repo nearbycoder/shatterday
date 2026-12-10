@@ -150,6 +150,10 @@ namespace Shatterday.Game
                     StageLeft = SatWarn * WarningScale;
                     Title = "SOMETHING'S FALLING!"; Sub = "Keep your eyes on the sky…";
                     Sfx.Play("rocket_tunnel", 0.7f);
+                    // pick the landing now, so the warning can point the view at the glint it will fall from
+                    // (eval14 d3_s043: "keep your eyes on the sky" while the camera looked at the ground)
+                    PlanSatellite(shift.Pip);
+                    if (shift.CamRig) shift.CamRig.Beat(() => _satSky, Mathf.Max(2.4f, StageLeft + 0.4f), 44f, 0.56f);
                     break;
             }
             Debug.Log($"[SHATTERDAY] events: {k} warning");
@@ -163,7 +167,8 @@ namespace Shatterday.Game
             var up = pip.Up;
             var fwd = Vector3.ProjectOnPlane(cam.transform.forward, up).normalized;
             var at = pip.transform.position + up * 40f + fwd * 30f;
-            cam.Beat(() => at, seconds, 40f);
+            // half the target's height: Pip's helmet stays at the bottom of the frame, the falling rocks fill the rest
+            cam.Beat(() => at, seconds, 40f, 0.42f);
         }
 
         void LookAtSun(float seconds)
@@ -172,8 +177,23 @@ namespace Shatterday.Game
             if (!cam || !pip) return;
             // only when the sun is actually up over Pip's horizon; on the night side the sneeze can't reach you anyway
             if (Vector3.Dot(-SceneDressing.SunDir, pip.Up) < 0.08f) return;
-            // the sun sits off to one side of the frame (the top centre belongs to the event banner)
-            cam.Beat(() => pip ? pip.transform.position + Quaternion.AngleAxis(24f, pip.Up) * (-SceneDressing.SunDir) * 400f : Vector3.zero, seconds, 50f);
+            // the sun sits up and to the left of the frame: the top centre is the crack panel and the right side the
+            // event rail (eval14 14_sneeze_active: the sun hid behind the cracks panel). Aim right of the sun about
+            // the view's own up axis, which shifts it sideways at any height (a turn about Pip's up did nothing
+            // with the sun high overhead).
+            cam.Beat(() =>
+            {
+                if (!pip) return Vector3.zero;
+                var sd = -SceneDressing.SunDir;
+                var r = Vector3.Cross(pip.Up, sd);
+                r = r.sqrMagnitude < 1e-4f ? cam.transform.right : r.normalized;
+                // drop the aim 14° under the sun, then turn it 22° right about the view's own up: the sun lands up
+                // and left of centre at any height. The beat follows this aim all the way (with the sun high, Pip
+                // drops out of the bottom for those two seconds; the sun is the point of the beat).
+                var a = Quaternion.AngleAxis(14f, r) * sd;
+                a = Quaternion.AngleAxis(22f, Vector3.Cross(a, r).normalized) * a;
+                return pip.transform.position + a * 400f;
+            }, seconds, 72f, 1f);
         }
 
         static void Heat(float w)
@@ -231,7 +251,9 @@ namespace Shatterday.Game
             while (_pebbleTimer <= 0f)
             {
                 _pebbleTimer += 1f / 7f;
-                DropPebble(pip, 24f, Random.value < 0.1f);
+                // a third of them come down in front of the camera: a shower you can see, not only hear
+                float roll = Random.value;
+                DropPebble(pip, 24f, roll < 0.1f, roll > 0.66f);
             }
             if (StageLeft <= 0f)
             {
@@ -394,24 +416,54 @@ namespace Shatterday.Game
         Vector3 _satTarget, _satSky;
         float _satLaunch = -99f, _satSmokeAt;
 
+        Vector3 _satDir, _satT;
+        float _satGlint;
+
+        /// <summary>Where Sprout-1 will come down: 18-32 m off, out in front of the camera so the fall is seen, and
+        /// the point in the sky it falls from (low enough to frame under the HUD's top panel).</summary>
+        void PlanSatellite(PipController pip)
+        {
+            if (!pip) return;
+            var pipPos = pip.transform.position;
+            var up = (pipPos - world.Center).normalized;
+            var t = Vector3.ProjectOnPlane(Random.onUnitSphere, up).normalized;
+            if (shift.CamRig) t = Vector3.ProjectOnPlane(t * 0.35f + shift.CamRig.transform.forward * 1.3f, up).normalized;
+            float arc = Random.Range(18f, 32f);
+            _satDir = Quaternion.AngleAxis(arc / Mathf.Max(10f, (pipPos - world.Center).magnitude) * Mathf.Rad2Deg, Vector3.Cross(up, t)) * up;
+            _satT = t;
+            _satTarget = world.SurfacePoint(_satDir);
+            // the glint hangs about 50° up over Pip's own horizon (measured from the landing spot, the curve of a
+            // 56 m rock tipped it down behind the ridges: eval15 tour, no glint in sight)
+            _satSky = pipPos + up * 42f + t * 50f;
+            _satGlint = 0f;
+        }
+
         void TickSatellite(PipController pip)
         {
             if (Phase == Stage.Warning)
             {
+                // a glint high up where it will come from: something to look at while the countdown runs
+                _satGlint -= Time.deltaTime;
+                if (_satGlint <= 0f)
+                {
+                    _satGlint = 0.22f;
+                    float pulse = 0.6f + 0.4f * Mathf.Sin(Time.time * 11f);
+                    FX.Flash(_satSky, new Color(1f, 0.82f, 0.5f, 1f), 6f + 4f * pulse, 0.3f);
+                    FX.Flash(_satSky, new Color(1f, 0.95f, 0.85f, 1f), 2.2f, 0.3f);    // a hard white core: a star, not a smudge
+                }
                 if (StageLeft > 0f) return;
                 Phase = Stage.Active;
-                var pipPos = pip.transform.position;
-                var up = (pipPos - world.Center).normalized;
-                var t = Vector3.ProjectOnPlane(Random.onUnitSphere, up).normalized;
-                float arc = Random.Range(18f, 32f);
-                var dir = Quaternion.AngleAxis(arc / Mathf.Max(10f, (pipPos - world.Center).magnitude) * Mathf.Rad2Deg, Vector3.Cross(up, t)) * up;
-                _satTarget = world.SurfacePoint(dir);
-                var sky = _satTarget + dir * 90f + t * 40f;
+                var up = (pip.transform.position - world.Center).normalized;
+                if (_satDir == Vector3.zero) PlanSatellite(pip);
+                var dir = _satDir;
+                _satTarget = world.SurfacePoint(dir);     // (the ground may have moved since the warning)
+                var sky = _satSky;
                 Title = "INCOMING!"; Sub = "Look up!";
-                FX.Shot(sky, _satTarget, new Color(1f, 0.55f, 0.2f, 1f), 2.2f, 1.6f, SatelliteImpact);
+                // a burning lump with a short fiery tail you can follow down (a bare streak read as a laser)
+                FX.Meteor(sky, _satTarget, new Color(1f, 0.55f, 0.2f, 1f), 2.2f, 2.4f, SatelliteImpact);
                 _satSky = sky; _satLaunch = Time.time;
                 var cam = shift.CamRig;
-                if (cam) cam.Beat(() => Vector3.Lerp(_satSky, _satTarget, Mathf.Clamp01((Time.time - _satLaunch) / 2.2f)), 3.6f, 55f);
+                if (cam) cam.Beat(() => Vector3.Lerp(_satSky, _satTarget, Mathf.Clamp01((Time.time - _satLaunch) / 2.2f)), 3.6f, 55f, 0.5f);
                 FX.Flash(_satTarget + up * 0.3f, new Color(1f, 0.4f, 0.2f, 0.6f), 5f, 2.2f);
                 Sfx.Play("cannon_rocket_salvo", 0.6f, 0.7f);
                 return;

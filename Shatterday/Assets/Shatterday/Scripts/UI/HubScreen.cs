@@ -17,7 +17,8 @@ namespace Shatterday.UI
         Label _day, _daySub, _odo, _odoSub, _money, _stock;
         VisualElement[] _crackPips, _crackFill;
         VisualElement _goal, _goalFill; Label _goalName, _goalText;
-        VisualElement _requests, _rituals, _stations, _bubble, _left, _right;
+        VisualElement _requests, _rituals, _stations, _bubble, _left, _right, _today;
+        Label _todayReq, _todayBoost;
         Label _bubbleText; Image _bubblePortrait;
         float _bubbleUntil;
         VisualElement _modal, _modalBody, _modalTabs;
@@ -82,15 +83,15 @@ namespace Shatterday.UI
             _goal.RegisterCallback<ClickEvent>(_ => OpenStation(_goalStation ?? "workbench"));
             Btn("Menu", OpenMenu, "menu-btn", top);
 
-            // ── left: Clover's requests · right: daily rituals ──
-            _left = El("hub-side left", root);
-            Text("CLOVER'S REQUESTS", "side-title", _left, true);
-            Text("Pick one for today's bonus", "side-hint", _left);
-            _requests = El("col", _left);
-            _right = El("hub-side right", root);
-            Text("MORNING BOOST", "side-title", _right, true);
-            Text("Pick one for today's shift", "side-hint", _right);
-            _rituals = El("col", _right);
+            // ── today's picks: Clover's request and the morning boost are chosen in the plan that LAUNCH opens.
+            // Six cards down the sides turned the room into wallpaper ("the hub HUD covers about half the screen",
+            // eval14); the room keeps a small reminder of what's picked, which reopens the plan ──
+            _today = El("today-pill col", root);
+            _today.RegisterCallback<ClickEvent>(_ => OpenPlan(false));
+            Text("TODAY", "side-title", _today, true);
+            _todayReq = Text("", "mini-sub", _today);
+            _todayBoost = Text("", "mini-sub", _today);
+            UIKit.Show(_today, false);
 
             // ── Clover's speech: a dialogue box above the dock ──
             _bubble = El("hub-bubble", root);
@@ -168,10 +169,26 @@ namespace Shatterday.UI
         /// (a new crack opening), so the panels don't cover the thing you're meant to watch.</summary>
         public void Cinematic(bool on)
         {
-            var d = on ? DisplayStyle.None : DisplayStyle.Flex;
-            if (_left != null) _left.style.display = d;
-            if (_right != null) _right.style.display = d;
+            _cinematic = on;
+            RefreshToday();
             if (_bubble != null) _bubble.style.visibility = on ? Visibility.Hidden : Visibility.Visible;
+        }
+
+        bool _cinematic;
+
+        /// <summary>The small "today" reminder: what's picked, shown only on the open room (no station, no plan).</summary>
+        void RefreshToday()
+        {
+            if (_today == null) return;
+            var s = S.S;
+            string req = s.activeRequest != null ? $"{s.activeRequest.text} · {Money(s.activeRequest.reward)}" : null;
+            string boost = null;
+            foreach (var r in S.RitualOffer()) if (s.ritualsToday.Contains(r.id)) { boost = r.name; break; }
+            bool show = (req != null || boost != null) && _modal == null && !_cinematic;
+            UIKit.Show(_today, show);
+            if (!show) return;
+            _todayReq.text = req ?? "No request picked";
+            _todayBoost.text = boost ?? "No boost picked";
         }
 
         public void Greet(bool firstDay)
@@ -199,8 +216,9 @@ namespace Shatterday.UI
             RefreshTop();
             RefreshRequests();
             RefreshRituals();
+            RefreshToday();
             RefreshBadges();
-            if (_modal != null) RenderStation();
+            if (_modal != null && _station != null) RenderStation();
         }
 
         static string Pct(float p) => (p >= 10f ? p.ToString("0") : p >= 1f ? p.ToString("0.0") : p >= 0.1f ? p.ToString("0.00") : p.ToString("0.000")) + "%";
@@ -259,6 +277,7 @@ namespace Shatterday.UI
 
         void RefreshRequests()
         {
+            if (_requests == null || _requests.panel == null) return;
             _requests.Clear();
             var s = S.S;
             for (int i = 0; i < s.offeredRequests.Count; i++)
@@ -279,6 +298,7 @@ namespace Shatterday.UI
 
         void RefreshRituals()
         {
+            if (_rituals == null || _rituals.panel == null) return;
             _rituals.Clear();
             bool chosen = S.RitualChosenToday;
             foreach (var r in S.RitualOffer())
@@ -346,8 +366,38 @@ namespace Shatterday.UI
         void OnLaunch()
         {
             Coach.Complete(S, "launch");
+            // anything still to pick for today? The plan comes first (its own LAUNCH goes straight out)
+            bool req = S.S.offeredRequests.Count > 0 && S.S.activeRequest == null;
+            bool boost = !S.RitualChosenToday && S.RitualOffer().Count > 0;
+            if (req || boost) { OpenPlan(true); return; }
+            LaunchNow();
+        }
+
+        void LaunchNow()
+        {
             if (S.Lv("site_picker") > 0) { OpenSitePicker(); return; }
             game.Launch(S.AutoSite());
+        }
+
+        /// <summary>Today's plan: Clover's requests on the left, the morning boost on the right, LAUNCH under them.</summary>
+        public void OpenPlan(bool launching = true)
+        {
+            OpenModal("Today's plan", false, 52f);
+            _modalTabs.Clear();
+            var cols = El("row plan-cols", _modalBody);
+            _left = El("col plan-col", cols);
+            Text("CLOVER'S REQUESTS", "side-title", _left, true);
+            Text("Pick one for today's bonus", "side-hint", _left);
+            _requests = El("col", _left);
+            _right = El("col plan-col", cols);
+            Text("MORNING BOOST", "side-title", _right, true);
+            Text("Pick one for today's shift", "side-hint", _right);
+            _rituals = El("col", _right);
+            RefreshRequests();
+            RefreshRituals();
+            var foot = El("row plan-foot", _modalBody);
+            if (launching) Btn("LAUNCH!", () => { CloseModal(); LaunchNow(); }, "btn big", foot);
+            else Btn("Done", CloseModal, "btn teal big", foot);
         }
 
         void OpenSitePicker()
@@ -365,7 +415,7 @@ namespace Shatterday.UI
         }
 
         // ─────────────────────────── modal plumbing ───────────────────────────
-        void OpenModal(string title, bool side = false)
+        void OpenModal(string title, bool side = false, float heightPct = 86f)
         {
             CloseModal();
             VisualElement panel;
@@ -380,7 +430,7 @@ namespace Shatterday.UI
                 _modal = El("modal-backdrop", root);
                 _modal.pickingMode = PickingMode.Position;
                 panel = El("panel modal col", _modal);
-                panel.style.height = Length.Percent(86);
+                panel.style.height = Length.Percent(heightPct);
             }
             var head = El("row modal-head", panel);
             _modalTitle = Text(title, "h2 grow", head, true);
@@ -400,11 +450,9 @@ namespace Shatterday.UI
             _modal.RemoveFromHierarchy();
             _modal = null; _modalMoney = null;
             if (_station != null && Visible) game.FocusStation(null);
-            UIKit.Show(_left, true);
-            UIKit.Show(_right, true);
             _station = null;
             Toasts.Dock(Toasts.Anchor.HubCenter);
-            if (Visible) { RefreshBadges(); RefreshTop(); }
+            if (Visible) { RefreshBadges(); RefreshTop(); RefreshToday(); }
         }
 
         public void OpenStation(string id)
@@ -413,9 +461,8 @@ namespace Shatterday.UI
             OpenModal(label, true);
             _station = id;
             Coach.StationOpened(S, id);
-            // the station prop is framed on the left, so clear the side columns away
-            UIKit.Show(_left, false);
-            UIKit.Show(_right, false);
+            // the station prop is framed on the left, so clear the room's reminder and the speech box away
+            UIKit.Show(_today, false);
             UIKit.Show(_bubble, false);
             Toasts.Dock(Toasts.Anchor.HubLeft);
             RefreshBadges();
@@ -607,6 +654,14 @@ namespace Shatterday.UI
             Text(u.name, "h3", info, true);
             var d = Text(u.desc, "small", info); d.style.whiteSpace = WhiteSpace.Normal;
             if (u.maxLevel > 1) Pips(lv, Mathf.Min(u.maxLevel, 20), info);
+            // what the next level does, in numbers you feel: dig speed for the tool upgrades, triple-hit odds for Lucky
+            if (state != BuyResult.Maxed && state != BuyResult.Locked)
+            {
+                if (u.id == "oomph" || u.id == "zip" || u.id == "swoosh")
+                    Text($"dig speed {DigMath.ToolRate(S, S.CurrentTool):0.##} → {DigMath.ToolRate(S, S.CurrentTool, u.id):0.##} m³/s", "tiny teal", info);
+                else if (u.id == "lucky")
+                    Text($"triple hits {S.CritChance:P0} → {S.CritChance + u.perLevel:P0}", "tiny teal", info);
+            }
             if (state == BuyResult.Maxed) { Text(u.maxLevel > 1 ? "MAX" : "Owned", "h3 teal", card, true); return; }
             if (state == BuyResult.Locked)
             {

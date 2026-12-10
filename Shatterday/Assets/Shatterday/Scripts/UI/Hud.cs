@@ -32,7 +32,7 @@ namespace Shatterday.UI
         Label _coachText;
         Label _eventTitle, _eventSub, _shelterChip, _eventMarkerText;
         VisualElement _eventRail; Label _railTitle, _railSub, _railChip;
-        string _lastEvTitle; float _evTitleAt;
+        string _lastEvTitle; float _evTitleAt; bool _evTitleBeat;
         readonly List<(Vector3 w, float alpha, bool geode, float d)> _pingTmp = new List<(Vector3, float, bool, float)>();
         readonly List<VisualElement> _curioDots = new List<VisualElement>();
         VisualElement _radarBox, _cargoBox, _bottomCenter;
@@ -438,6 +438,11 @@ namespace Shatterday.UI
                 bool worthLeaving = sc.PhaseTime > 20f || S.CargoUsed() > 0.01f || air < S.Shift.airMax * 0.5f;
                 if (sc.NearTeacup && worthLeaving) prompt = InputReader.Instance.UsingGamepad ? "Ⓧ Board the Teacup (end shift)" : "E — Board the Teacup and head home";
                 else if (air < sc.BungeeEta + 6f && air > 0) prompt = InputReader.Instance.UsingGamepad ? "Hold LB to bungee home!" : "Hold R to bungee home!";
+                // a full pouch stays on screen until it's dealt with (the callout lasted 3 s, and the bot, like a
+                // distracted player, went on digging bare Fluffstone at 39/40 for half a minute, eval14 d4_s055-58)
+                else if (S.CargoUsed() >= S.CargoCapacity * 0.97f)
+                    prompt = InputReader.Instance.UsingGamepad ? "Pouch full! Walk back to the Teacup to bank it · hold LB to bungee home"
+                                                               : "Pouch full! Walk back to the Teacup to bank it · hold R to bungee home";
             }
             UIKit.Show(_prompt, prompt != null);
             if (prompt != null) SetText(_prompt, prompt);
@@ -929,11 +934,16 @@ namespace Shatterday.UI
             var ev = sc.Events;
             bool show = ev != null && !string.IsNullOrEmpty(ev.Title) && (ev.Phase == ShiftEvents.Stage.Warning || ev.Phase == ShiftEvents.Stage.Active);
             if (!show) _lastEvTitle = null;
-            else if (!string.Equals(ev.Title, _lastEvTitle)) { _lastEvTitle = ev.Title; _evTitleAt = Time.time; }
-            // a new headline gets the centre for 3 s, then it moves to the side rail
-            bool big = show && Time.time - _evTitleAt < 3.2f;
+            else if (!string.Equals(ev.Title, _lastEvTitle)) { _lastEvTitle = ev.Title; _evTitleAt = Time.time; _evTitleBeat = false; }
+            // a new headline gets the centre for 3 s, then it moves to the side rail. While the camera swings up to
+            // the sky for it, the headline goes straight to the rail (lit up): the centre banner sat on the very sky
+            // it told you to watch (eval14 d3_s043)
+            if (show && sc.CamRig && sc.CamRig.InBeat) _evTitleBeat = true;
+            bool fresh = show && Time.time - _evTitleAt < 3.2f;
+            bool big = fresh && !_evTitleBeat;
             UIKit.Show(_eventBanner, big);
             UIKit.Show(_eventRail, show && !big);
+            _eventRail.EnableInClassList("fresh", show && !big && fresh);
             if (show)
             {
                 var title = big ? _eventTitle : _railTitle;

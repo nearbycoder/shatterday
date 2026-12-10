@@ -263,7 +263,7 @@ namespace Shatterday.UI
             Line(scroll, "Ore brought home", $"{sum.cargoUnits + sum.holdUnits:N0} units");
             // (part of the ore brought home, so say so: "110 brought home" beside "55 banked" read as a mismatch)
             if (sum.bankTrips > 0) Line(scroll, sum.bankTrips == 1 ? "…of it banked mid-shift (1 trip)" : $"…of it banked mid-shift ({sum.bankTrips} trips)", $"{sum.bankedUnits:N0} units", "teal");
-            if (sum.closeCalls > 0) Line(scroll, sum.closeCalls == 1 ? "Close call! Danger money" : $"Close calls! Danger money ×{sum.closeCalls}", $"+{sum.closeCallUnits:N0} ore", "orange");
+            if (sum.closeCalls > 0 && sum.closeCallUnits >= 0.5f) Line(scroll, sum.closeCalls == 1 ? "Close call! Danger money" : $"Close calls! Danger money ×{sum.closeCalls}", $"+{sum.closeCallUnits:N0} ore", "orange");
             if (sum.lostUnits > 0.5f) Line(scroll, "Ore that didn't fit", $"{sum.lostUnits:N0} units", "bad");
             if (sum.rubbleEarned > 0) Line(scroll, "Mossby bought the rubble", Money(sum.rubbleEarned), "gold");
             if (sum.requestDone) Line(scroll, "Clover's request", "+" + Money(sum.requestReward), "gold");

@@ -528,7 +528,7 @@ namespace Shatterday.Game
                 Sfx.Say("clover.air_critical", true);
             }
             Sfx.Loop("air_critical_alarm", sh.air < 10f && sh.air > 0f, 0.5f);
-            if (!_cargoFullSaid && session.CargoUsed() >= session.CargoCapacity - 0.01f)
+            if (!_cargoFullSaid && session.CargoUsed() >= session.CargoCapacity * 0.97f)   // 39/40 counts: a last unit rarely fits a whole bite
             {
                 _cargoFullSaid = true;
                 bool time = sh.air > BungeeEta * 2.2f + 20f;
@@ -686,7 +686,12 @@ namespace Shatterday.Game
             // the rock glows warm round the bite for a moment, so the contact point always reads
             FX.DigGlow(point, kind == "beam" ? new Color(1f, 0.75f, 0.35f) : new Color(1f, 0.6f, 0.3f), heavy ? 0.9f : kind == "beam" ? 0.5f : 0.65f);
             // contact flash at the bite
-            if (kind != "beam" && kind != "swarm") FX.Flash(point + n * 0.15f, new Color(1f, 0.9f, 0.7f, 0.55f), heavy ? 1.1f : 0.7f, 0.07f);
+            if (kind != "beam" && kind != "swarm")
+            {
+                FX.Flash(point + n * 0.15f, new Color(1f, 0.9f, 0.7f, 0.55f), heavy ? 1.1f : 0.7f, 0.07f);
+                // metal on stone: a spray of white-hot shards off the strike
+                FX.HotStreaks(point + n * 0.1f, n, heavy ? 8 : 5, heavy ? 11f : 8.5f, heavy ? 0.09f : 0.07f);
+            }
             // each tool bites differently, so an upgrade shows on screen and not only in the numbers:
             // the hammer slams a dust ring across the face, the drill grinds a spiral of hot sparks,
             // the beams scorch and spit embers

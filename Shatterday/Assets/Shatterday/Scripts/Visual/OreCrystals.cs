@@ -258,6 +258,7 @@ namespace Shatterday.Visual
                 _mat.SetFloat("_OreFlecks", 0f);
                 _mat.SetFloat("_NearFade", 2.4f);          // a cluster at the lens shrinks into the rock instead of filling the frame
                 _mat.SetFloat("_NearShrink", 1f);
+                _mat.SetFloat("_FarShrink", 110f);         // and folds away from orbit (flecks on the hero rock)
                 _mat.SetFloat("_RockDetail", 0f);
                 _mat.SetFloat("_BakedAO", 0f);
                 _mat.SetFloat("_VertexEmission", 1.6f);

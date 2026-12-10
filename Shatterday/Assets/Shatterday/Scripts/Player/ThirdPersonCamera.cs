@@ -107,14 +107,20 @@ namespace Shatterday.Player
         // event beats: for a couple of seconds the view swings toward something worth seeing (the sun, a falling
         // satellite, a sky full of pebbles) with Pip still in the foreground; the mouse only nudges it meanwhile
         System.Func<Vector3> _beatTarget;
-        float _beatStart, _beatEnd, _beatMaxUp;
+        float _beatStart, _beatEnd, _beatMaxUp, _beatFollow, _beatPitch;
         public bool InBeat => _beatTarget != null;
+        /// <summary>In a beat the boom stays about level with Pip's head and the view tilts up from there: dropping
+        /// the boom to look up met the ground and pulled the lens onto Pip's helmet (eval14 12b: the ears filled
+        /// the frame and the sky the event was in got a sliver).</summary>
+        const float BeatBoomFloor = -6f;
 
         /// <summary>Swing the follow camera toward <paramref name="target"/> (re-read every frame) for
-        /// <paramref name="seconds"/>, looking up at most <paramref name="maxUp"/> degrees.</summary>
-        public void Beat(System.Func<Vector3> target, float seconds, float maxUp = 48f)
+        /// <paramref name="seconds"/>, looking up at most <paramref name="maxUp"/> degrees, through
+        /// <paramref name="follow"/> of the target's elevation (less keeps Pip in the frame, more centres the target).</summary>
+        public void Beat(System.Func<Vector3> target, float seconds, float maxUp = 48f, float follow = 0.75f)
         {
-            _beatTarget = target; _beatStart = Time.time; _beatEnd = Time.time + seconds; _beatMaxUp = maxUp;
+            if (_beatTarget == null) _beatPitch = Pitch;
+            _beatTarget = target; _beatStart = Time.time; _beatEnd = Time.time + seconds; _beatMaxUp = maxUp; _beatFollow = follow;
         }
 
         float BeatWeight()
@@ -168,15 +174,23 @@ namespace Shatterday.Player
                 {
                     // from behind Pip, looking up at it: Pip stays in the lower third, the event fills the rest
                     float elev = Mathf.Atan2(Vector3.Dot(to, up), flat.magnitude) * Mathf.Rad2Deg;
-                    float wantPitch = Mathf.Clamp(-elev * 0.75f, -_beatMaxUp, 18f);
+                    float wantPitch = Mathf.Clamp(-elev * _beatFollow, -_beatMaxUp, 18f);
                     float k = (1f - Mathf.Exp(-5f * dt)) * beat;
                     _forward = Vector3.ProjectOnPlane(Vector3.Slerp(_forward, flat.normalized, k), up).normalized;
-                    Pitch = Mathf.Lerp(Pitch, wantPitch, k);
+                    _beatPitch = Mathf.Lerp(_beatPitch, wantPitch, 1f - Mathf.Exp(-5f * dt));
                 }
+            }
+            // the beat's pitch is laid over the player's, never written into it: when the beat ends the view settles
+            // back where the player had it (it used to stay pointing at the sky)
+            float basePitch = Pitch, beatView = Pitch;
+            if (beat > 0f)
+            {
+                beatView = Mathf.Lerp(Pitch, _beatPitch, beat);
+                basePitch = Mathf.Max(beatView, Mathf.Min(Pitch, BeatBoomFloor));
             }
 
             var right = Vector3.Cross(up, _forward);
-            float vp = Pitch > viewMaxDown ? viewMaxDown + (Pitch - viewMaxDown) * viewSoft : Pitch;
+            float vp = basePitch > viewMaxDown ? viewMaxDown + (basePitch - viewMaxDown) * viewSoft : basePitch;
             ViewPitch = vp;
             var look = Quaternion.AngleAxis(vp, right) * _forward;
             var aimDir = Quaternion.AngleAxis(Pitch, right) * _forward;
@@ -198,8 +212,8 @@ namespace Shatterday.Player
 
             // looking down pulls the camera in over the shoulder (the dig face stays big and the horizon stays up);
             // looking up backs it off a touch to show more sky
-            float down = Mathf.InverseLerp(10f, maxPitch, Pitch);
-            float upLook = Mathf.InverseLerp(0f, minPitch, Pitch);
+            float down = Mathf.InverseLerp(10f, maxPitch, basePitch);
+            float upLook = Mathf.InverseLerp(0f, minPitch, basePitch);
             float wantDist = distance * Mathf.Lerp(1f, 0.74f, down * down) * Mathf.Lerp(1f, 1.12f, upLook);
             var shoulderOffset = right * shoulder * Mathf.Lerp(1f, 1.25f, down);
 
@@ -329,6 +343,10 @@ namespace Shatterday.Player
             // little as the boom shortens, so Pip rides higher in the frame
             float closeK = Mathf.InverseLerp(2.4f, minDistance, _currentDist);
             if (closeK > 0f) look = Quaternion.AngleAxis(closeK * 14f, right) * look;
+            // a beat looks up from a level boom: Pip rides low in the frame, the sky fills the rest. The beat owns
+            // the view direction outright (a boom lifted over a pit rim, or the close-up tip, pitched it back down
+            // and the sun ended up off the top edge: eval15 tour)
+            if (beat > 0.001f) look = Vector3.Slerp(look, Quaternion.AngleAxis(beatView, right) * _forward, beat).normalized;
             var gpPos = pos + _shakeOffset + _kick;
             var gpRot = Quaternion.LookRotation(look, up);
 

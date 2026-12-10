@@ -33,6 +33,7 @@ Material:
     - _Cutaway: 0
     - _DstBlend: 0
     - _Fade: 1
+    - _FarShrink: 0
     - _FogStrength: 1
     - _FresnelAlpha: 0
     - _NearFade: 0

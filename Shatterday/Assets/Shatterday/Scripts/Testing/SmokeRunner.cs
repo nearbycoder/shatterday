@@ -4,6 +4,7 @@ using System.IO;
 using Shatterday.Game;
 using Shatterday.Player;
 using Shatterday.UI;
+using Shatterday.Voxel;
 using UnityEngine;
 
 namespace Shatterday.Testing
@@ -120,6 +121,12 @@ namespace Shatterday.Testing
             yield return Shot("02c_workbench");
             game.Hub.CloseModal();
             yield return Wait(0.3f);
+            // the plan LAUNCH opens: today's request and morning boost
+            game.Hub.OpenPlan();
+            yield return Wait(0.8f);
+            yield return Shot("02d_plan");
+            game.Hub.CloseModal();
+            yield return Wait(0.3f);
 
             // shift 1 is a calm first day, as in real play (events start on day 2)
             ShiftEvents.Force = ShiftEvents.Kind.None; ShiftEvents.ForceStartAfter = -1f; ShiftEvents.WarningScale = 1f;
@@ -164,7 +171,8 @@ namespace Shatterday.Testing
             yield return Wait(0.4f);
             yield return Shot("06_scan");
             bool blasted = false;
-            System.Action<Vector3, float> onBlast = (p, r) => blasted = true;
+            Vector3 blastAt = default; float blastR = 0f;
+            System.Action<Vector3, float> onBlast = (p, r) => { blasted = true; blastAt = p; blastR = r; };
             Shatterday.Visual.FX.Blasted += onBlast;
             // aim a little higher so the popper lands out in front of the lens, not at Pip's feet
             s.ClearFrame(); s.look = new Vector2(0f, 10f); yield return null; s.ClearFrame();
@@ -172,7 +180,38 @@ namespace Shatterday.Testing
             float pt = Time.time;
             while (!blasted && Time.time - pt < 4f) yield return null;
             Shatterday.Visual.FX.Blasted -= onBlast;
-            if (blasted) { yield return Wait(0.2f); yield return Shot("07a_popper_blast"); }
+            if (blasted)
+            {
+                // the blast from the side, a few crater-widths off: from behind Pip a popper that rolled back
+                // downhill went off under the lens, and the shot was one orange blur (eval14 07a_popper_blast)
+                var rig = game.Shift.CamRig;
+                var bup = (blastAt - game.World.Center).normalized;
+                var toPip = Vector3.ProjectOnPlane(game.Shift.Pip.transform.position - blastAt, bup);
+                if (toPip.sqrMagnitude < 0.01f) toPip = Vector3.ProjectOnPlane(game.Cam.transform.forward, bup);
+                toPip.Normalize();
+                var side = Vector3.Cross(bup, toPip);
+                float br = Mathf.Max(2f, blastR);
+                // try both sides and three heights; take the first spot in open air with a clear line to the crater
+                // (one fixed spot looked straight into a hillside: a frame of flat yellow rock)
+                var lookAt = blastAt + bup * br * 0.5f;
+                var eye = blastAt + bup * br * 6f - toPip * br * 2f;
+                bool clear = false;
+                foreach (float h in new[] { 2.0f, 3.2f, 4.6f })
+                    foreach (float sd in new[] { 1f, -1f })
+                    {
+                        if (clear) break;
+                        var e = blastAt + side * sd * br * 4.2f + bup * br * h - toPip * br * 1.2f;
+                        if (game.World.SampleDensity(e) > VoxelWorld.Iso - 8) continue;
+                        var d = lookAt - e; float dl = d.magnitude;
+                        if (game.World.RaycastVoxels(e, d / dl, Mathf.Max(0.5f, dl - br * 0.8f), out _, out _)) continue;
+                        eye = e; clear = true;
+                    }
+                Log($"smoke: blast vantage {(clear ? "clear" : "fallback overhead")}, radius {blastR:0.0}");
+                rig.SetCinematic(eye, lookAt, bup);
+                yield return Wait(0.12f);
+                yield return Shot("07a_popper_blast");
+                rig.ReleaseCinematic(0.3f);
+            }
             yield return Wait(0.6f);
             yield return Shot("07_popper");
             s.ClearFrame(); s.look = new Vector2(180f, -20f); yield return null; yield return null; s.ClearFrame();
@@ -239,6 +278,10 @@ namespace Shatterday.Testing
             ProbeRenderers(new Vector2(0.69f, 0.67f));
             yield return Wait(3.2f);
             yield return Shot("14_sneeze_active");
+            {
+                var sv = game.Cam.WorldToViewportPoint(game.Cam.transform.position - Shatterday.Visual.SceneDressing.SunDir * 1000f);
+                Log($"smoke: sun in view at ({sv.x:0.00}, {sv.y:0.00}, {(sv.z > 0 ? "front" : "behind")})");
+            }
             Log($"smoke: sneeze active, sheltered {game.Shift.Events?.Sheltered}, air {game.Session.Shift?.air:0.0}");
             yield return Wait(5f);
             var finds = game.Shift.Finds;
@@ -270,7 +313,9 @@ namespace Shatterday.Testing
             ShiftEvents.Force = ShiftEvents.Kind.Satellite; ShiftEvents.ForceStartAfter = 1f; ShiftEvents.WarningScale = 0.5f;
             game.Launch(0);
             while (game.Shift.State != ShiftController.Phase.Playing) yield return null;
-            yield return Wait(5.6f);
+            yield return Wait(2.3f);
+            yield return Shot("15c_satellite_warning");
+            yield return Wait(3.3f);
             yield return Shot("16_satellite_landed");
             var ev = game.Shift.Events;
             if (ev != null && ev.Marker.HasValue && game.Shift.Pip)

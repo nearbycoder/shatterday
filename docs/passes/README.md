@@ -58,6 +58,8 @@ After v1.0.0 the goal moved up: the game should look, run and feel like a top-ti
 | eval11 | 51 | **67.9** | 16.0† | 15.0 | 14.6 | 15.0 | 3.0 | 4.3 |
 | eval12 | 55 | **69.0** | 16.0‡ | 15.0 | 14.9 | 15.0 | 3.0 | 5.1 |
 | eval13 | 59 | **72.9** | 20.0 | 14.0 | 15.0 | 15.0 | 2.0 | 6.9 |
+| eval14 | 63 | **73.6** | 20.0 | 15.0 | 15.0 | 15.0 | 3.0 | 5.6 |
+| eval15 | 67 | **74.4** | 20.0 | 15.0 | 15.0 | 15.0 | 2.5 | 6.9 |
 
 \* eval8: an outside ffmpeg job at 900% CPU during the bot run. † eval11: hitch bursts that a re-run reproduced (pass 53). ‡ eval12: 27 hitches in five bursts, with an outside Chromium at about 1000% CPU and no memory stalls in vmstat.
 
@@ -219,6 +221,79 @@ Then the brief changed: "Do 10 more rounds of performance and quality optimizing
 - **Nothing is at stake:** being caught in an event "has no visible cost".
 - **Numbers contradict each other:** the hub's "+416 m³ yesterday" against the report's "Rock dug by Pip 161 m³", and 110 units brought home against 55 banked.
 
+## What eval15 said (after pass 67)
+
++0.8, a new best. **The automated half is perfect again: 65 of 65.**
+- **Performance:** 0 hitches, 3.76 ms average frame, 7.2 ms at the 99th percentile.
+- **Stability:**
+  - 0 UI issues;
+  - camera in rock 0%;
+  - no errors, never stuck.
+- **Progression:** every sim window passes. The economy is unchanged since eval13, so the sim was carried over from eval14.
+
+**Visual critic: 4.75 → 4.6** (lighting 5, materials 4, characters 5, vfx 4, ui 5, composition 4, world 5, overall 5). The critic named four frames that "hint at something lovely" (d4_s075, 15c_satellite_warning, d3_s054, d4_s070). Remaining:
+- **The Grumble is still "smeared sponge".** The mouth is almost invisible, an eye floats free in 20b, and the dialogue portrait is a muddy thumbnail.
+- **Terrain is flat pastel facets** washed out by bloom and haze. Stripe and stain artifacts show in d2_s029, d3_s052, d5_s086 and d2_s034.
+- **VFX payoffs are weak:**
+  - the blast reads as a 2D ring, and debris shows a screen-door dither;
+  - meteors read as rising beams;
+  - the sun is a flat disc with no corona;
+  - the satellite landing is just a label;
+  - the geode jackpot has no fanfare.
+- **Event cameras still miss Pip** (13, 14, 12b). Walls pin the camera, the Teacup fills the frame, and hub tab cameras frame a plant pot.
+- **Pebblite looks like white paper scraps,** and the crystals are matte.
+- **Wrong or doubled labels:**
+  - "Rustroot" on Pebblite;
+  - "POUCH FULL" shown twice at once;
+  - "1 units" on the summary;
+  - an unreadable minimap.
+- **A sparse hub,** curios shown as dark silhouettes, and empty panels.
+
+**Fun critic: 5.9 → 6.3** (clarity 7, core_feel 6, rewards 7, progression 5, variety 6, onboarding 7, retention 6). Remaining:
+- **The shrinking can't be seen:** 0.221% gone after day 5, and the Logbook says 0.000%.
+- **The deadline has no teeth:** all six sim profiles win, novice on day 80.
+- **Digging looks soft,** and the target label sits away from the swing.
+- **Upgrade drips** of +2–4%. Pass 70 already answers this.
+- **A dead tail at the end of shifts:** an empty pouch, low air and a 45.7 s reward gap. It wants a bungee prompt or a bonus for unused air.
+- **Every shift is in the same patch** near the pad.
+- **Label noise:** GROOVE is never explained, and a target tag floats over empty sky during beats.
+- **The curio cabinet doesn't light found curios,** and the day-1 Garden Deck has no cannon preview.
+
+## What eval14 said (after pass 63)
+
++0.7, a new best. **The automated half is perfect: 65 of 65.**
+- **Performance:** 0 hitches, max frame 27 ms, average 3.8 ms.
+- **Stability:**
+  - 0 UI issues;
+  - camera in rock 0%;
+  - no errors, never stuck.
+- **Feel:** first hit 0.006 s after landing.
+- **Progression:** every sim window passes (the economy hasn't changed since eval13).
+
+A first run of this eval was thrown away. Pass 60's first squeezed-text audit measured wrapped height, and it flagged 23 labels that looked fine. The audit now tests the widest word, and the re-run had 0 issues.
+
+**Visual critic: 4.5 → 4.75** (lighting 5, materials 4, characters 5, vfx 4, ui 6, composition 4, world 5, overall 5). Remaining:
+- **The Grumble from orbit** is a smeared noise blob with blue blotches and decal-like features.
+- **The terrain reads as untextured facets** with camouflage-like colour zones and heavy haze.
+- **Digging, the popper blast and the scan barely show.**
+- **Murky frames where the camera meets rock** (d2_s030, d4_s054).
+- **Pebblite looks like dirt:** "Pebblite · $4" over plain ground. Ore crystals clip through Pip.
+- **Events are hidden:**
+  - no pebbles in the pebble-shower frame;
+  - the sneezing sun sits behind the crack panel;
+  - "Something's falling!" shows while the camera faces the ground.
+- **The hub HUD covers half the screen,** and the hub set is sparse.
+
+**Fun critic: 6.3 → 5.9** (clarity 7, core_feel 5, rewards 6, progression 5, variety 6, onboarding 7, retention 5). Remaining:
+- **The Grumble's shrinking can't be seen in the first hour.** Wants a landmark chunk knocked off with each crack.
+- **Digging isn't punchy.**
+- **The camera hides the action.**
+- **A full pouch wastes time:** 39/40 while Pip digs Fluffstone.
+- **Tiny payouts and a $5,000 wall right after the drill,** then runaway late-game money.
+- **+2–4% micro-upgrades.**
+- **Events with no stakes,** and a "Danger money +0 ore" line in the report.
+- **Crowded screens, and the depth game never shows up.**
+
 ## What eval13 said (after pass 59)
 
 +3.9, the best total so far (eval6 was 72.5). The automated half is 64 of 65:
@@ -342,6 +417,24 @@ Then the brief changed: "Do 10 more rounds of performance and quality optimizing
 | eval8 | 65.4 (≈69.4 on a quiet machine) | 59.6 | 4.25 | 5.4 |
 | eval9 | 70.2 | 64.2 | 4.5 | 5.4 |
 | eval10 | 71.0 | 64.0 | 4.1 | 6.0 |
+
+## Plan for 68–71 (from eval14)
+
+| Pass | Theme |
+|---|---|
+| 68 | A hero rock, not a sponge: calmer far ore, a cleaner cave shade, an inked mouth |
+| 69 | A room, not a dashboard: no side columns on the hub, a plan before launch, a small "today" pill |
+| 70 | Upgrades you can feel: fewer, larger steps with the dig rate shown before and after |
+| 71 | Always a next step: the goal bar points at the next upgrade when no tool is near |
+
+## Plan for 64–67 (from eval14)
+
+| Pass | Theme |
+|---|---|
+| 64 | A full pouch says so: warn at 97%, keep a standing prompt, no "+0" close calls |
+| 65 | Pebblite that reads as ore, not dirt |
+| 66 | Strikes you can see in a still: stretched white-hot shards, a blast shot from the side, pebbles with short burning tails |
+| 67 | Look where the trouble is: level-boom sky beats, the sun beside the panels, a satellite you see coming, headlines on the rail |
 
 ## Plan for 60–63 (from eval13)
 
@@ -470,6 +563,14 @@ Evaluations run after passes 4, 8, 12 and 16, then after every 4 passes until th
 | | [61](61.md) | A face that keeps score: every crack moves the Grumble's expression; features 30% bigger |
 | | [62](62.md) | Keep Pip in the picture: pull in when a ridge hides Pip, tip the view on close-ups, a headlamp from behind the lens |
 | | [63](63.md) | One voice at a time: tips wait for subtitles and never repeat the controls card |
+| **N: Look up** | [64](64.md) | A full pouch says so: a 97% warning, a standing prompt until you bank, no "+0" close calls |
+| | [65](65.md) | Pebblite that isn't dirt: a pale, warm vein against the rock |
+| | [66](66.md) | Strikes you can see in a still: stretched white-hot shards on every hit and blast, a side-on blast shot, pebbles with short burning tails |
+| | [67](67.md) | Look where the trouble is: sky beats from a level boom, the sun beside the panels, a satellite glint before the fall, headlines on the rail |
+| **O: A room and a rock** | [68](68.md) | A hero rock, not a sponge: far ore held calm, crystals that shrink away at distance, a softer cave shade, a mouth inked like the brows |
+| | [69](69.md) | A room, not a dashboard: the hub's side columns move into a plan shown before launch; a small "today" pill |
+| | [70](70.md) | Upgrades you can feel: Oomph, Zip, Swoosh and Lucky in 4–5 big steps, with the dig rate before and after on each card |
+| | [71](71.md) | Always a next step: when no tool is in reach, the goal bar points at the cheapest upgrade |
 
 ## Pass logs
 

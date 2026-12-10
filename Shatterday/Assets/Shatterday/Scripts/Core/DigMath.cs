@@ -38,12 +38,14 @@ namespace Shatterday.Core
         public static float ToolRate(ToolDef t) =>
             VolumePerHit(t.damage * DamageToDensity, t.radius) * t.rate * (t.kind == "swarm" ? 3f : 1f);
 
-        /// <summary>Dig speed with the player's current tool upgrades.</summary>
-        public static float ToolRate(GameSession s, ToolDef t)
+        /// <summary>Dig speed with the player's current tool upgrades (with <paramref name="bump"/> one level
+        /// higher, for a "what you'd get" preview on the upgrade card).</summary>
+        public static float ToolRate(GameSession s, ToolDef t, string bump = null)
         {
-            float dmg = t.damage * (1 + s.Lv("oomph") * s.Per("oomph")) * (1 + s.SetBonus("damage"));
-            float rate = t.rate * (1 + s.Lv("zip") * s.Per("zip"));
-            float rad = t.radius * (1 + s.Lv("swoosh") * s.Per("swoosh"));
+            int L(string id) => s.Lv(id) + (id == bump ? 1 : 0);
+            float dmg = t.damage * (1 + L("oomph") * s.Per("oomph")) * (1 + s.SetBonus("damage"));
+            float rate = t.rate * (1 + L("zip") * s.Per("zip"));
+            float rad = t.radius * (1 + L("swoosh") * s.Per("swoosh"));
             return VolumePerHit(dmg * DamageToDensity, rad) * rate * (t.kind == "swarm" ? 3f : 1f);
         }
 

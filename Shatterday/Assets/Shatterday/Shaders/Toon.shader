@@ -27,6 +27,7 @@ Shader "Shatterday/Toon"
         _NearFade ("Dither away within this distance of the lens (m, 0 = off)", Float) = 0
         _NearShrink ("Near fade by shrinking: 0 dither, 1 toward the UV2 anchor (xyz, w = radius), 2 toward the object origin", Float) = 0
         _ViewBias ("Pull toward the camera (m, at most 1% of the distance): decals laid over bumpy rock", Float) = 0
+        _FarShrink ("Shrink into the anchor beyond this distance (m, 0 = off; needs _NearShrink 1)", Float) = 0
         [Enum(UnityEngine.Rendering.BlendMode)] _SrcBlend ("Src Blend", Float) = 1
         [Enum(UnityEngine.Rendering.BlendMode)] _DstBlend ("Dst Blend", Float) = 0
         [Enum(Off,0,On,1)] _ZWrite ("ZWrite", Float) = 1
@@ -61,6 +62,7 @@ Shader "Shatterday/Toon"
             half _FresnelAlpha;
             half _NearShrink;
             float _ViewBias;
+            float _FarShrink;
         CBUFFER_END
 
         // Tunnel cut-away (set by ThirdPersonCamera): terrain between the camera and Pip is dissolved
@@ -95,6 +97,9 @@ Shader "Shatterday/Toon"
             // ...and anything that would grow through the hero's helmet (only when it truly overlaps: a vein Pip is
             // about to dig must stay in full view)
             if (_CutPip.w > 0.0) k = min(k, saturate((distance(aWS, _CutPip.xyz) - rad - 0.1) / 0.45));
+            // ...and small loose things far off (ore crystal clusters) fold away: from orbit each cluster was a
+            // two-pixel white fleck, and hundreds of them read as "random blotches" on the hero rock (eval14)
+            if (_FarShrink > 0.0) k = min(k, saturate((_FarShrink - dc) / (_FarShrink * 0.35)));
             k = k * k * (3.0 - 2.0 * k);
             return aWS + (posWS - aWS) * k;
         }
@@ -373,7 +378,9 @@ Shader "Shatterday/Toon"
                     // far away the crust settles toward two clean tones, lilac flanks and peach tops, keeping
                     // its brightness and a third of its own colour, so the asteroid reads as one sculpted rock
                     // (ore calms at half strength: from orbit its per-cell colour read as square blotches)
-                    half calmK = saturate((distance(pw, _WorldSpaceCameraPos) - 35.0) / 70.0) * 0.6h * (1.0h - isOre * 0.5h) * (1.0h - isPad);
+                    // (from orbit, 90 m and more, ore calms all the way: its cells were the hero's "blue blotches", eval14)
+                    float camD = distance(pw, _WorldSpaceCameraPos);
+                    half calmK = saturate((camD - 35.0) / 70.0) * 0.6h * (1.0h - isOre * 0.5h * (1.0h - saturate((camD - 90.0) / 50.0))) * (1.0h - isPad);
                     half3 tone = lerp(half3(0.74h, 0.62h, 0.80h), half3(0.98h, 0.78h, 0.64h), smoothstep(0.25h, 0.85h, top));
                     half lum = dot(albedo, half3(0.3h, 0.59h, 0.11h));
                     half3 calm = tone * (lum / dot(tone, half3(0.3h, 0.59h, 0.11h)));
@@ -386,8 +393,11 @@ Shader "Shatterday/Toon"
                 #if defined(_SCREEN_SPACE_OCCLUSION)
                     ssao = GetScreenSpaceAmbientOcclusion(GetNormalizedScreenSpaceUV(i.positionCS));
                 #endif
-                // caves and tunnels: baked occlusion darkens both the sun and the sky light
-                half cave = ao * ao * ao;
+                // caves and tunnels: baked occlusion darkens both the sun and the sky light. A ramp, not a cube: ao^3
+                // took a cell in a shallow dimple (ao 0.8) to half light, so every little pit on open ground was a
+                // dark triangle ("star-shaped dark notches", and from orbit a sponge of pockmarks: eval14). Real
+                // tunnels (ao under 0.35) stay as dark as before.
+                half cave = smoothstep(0.2h, 0.85h, ao);
                 half3 col = ShadeLight(mainLight, albedo, n) * lerp(0.25h, 1.0h, cave) * ssao.directAmbientOcclusion;
 
                 // ambient (spherical harmonics) keeps caves readable, but much dimmer deep inside

@@ -103,6 +103,20 @@ namespace Shatterday.Visual
             foreach (var b in new[] { _browL, _browR })
                 if (b?.t) foreach (var r in b.t.GetComponentsInChildren<Renderer>(true)) r.sharedMaterial = browMat;
             _mouth = MakePiece("GrumbleMouth", 0f, -19f, 0.3f, 12f);
+            // the mouth in the same dark ink as the brows, and bigger: a thin mauve curve on a pink face read as
+            // "a faint line" (eval14). Only the lips change; the teeth and the mouth's inside keep their colours.
+            if (_mouth?.t)
+            {
+                _mouth.t.localScale *= 1.4f;
+                foreach (var r in _mouth.t.GetComponentsInChildren<Renderer>(true))
+                {
+                    var ms = r.sharedMaterials;
+                    // Mats.Spawn has already swapped the imported materials for unnamed toon ones, so go by slot:
+                    // every mouth mesh lists the lips (Grumble_Rock) first, then the inside and the teeth.
+                    if (ms.Length > 0) ms[0] = browMat;
+                    r.sharedMaterials = ms;
+                }
+            }
             var all = new System.Collections.Generic.List<Piece> { _eyeL, _eyeR, _browL, _browR, _mouth };
             foreach (var c in Crown)
             {

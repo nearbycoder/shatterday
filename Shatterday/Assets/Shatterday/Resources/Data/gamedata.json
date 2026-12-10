@@ -41,10 +41,10 @@
     {"id": "bumblebee_swarm", "name": "Bumblebee Swarm", "price": 850000, "tier": 4, "damage": 1.0, "radius": 1.6, "rate": 4.2, "reach": 120.0, "kind": "swarm", "desc": "A hive of tiny rockets. Hold to spray, toggle focus for a laser-straight swarm."}
   ],
   "upgrades": [
-    {"id": "oomph", "group": "tools", "name": "Oomph", "desc": "+4% tool damage", "maxLevel": 15, "basePrice": 30, "growth": 1.9, "perLevel": 0.04},
-    {"id": "zip", "group": "tools", "name": "Zip", "desc": "+2% hits per second", "maxLevel": 20, "basePrice": 20, "growth": 1.9, "perLevel": 0.02},
-    {"id": "swoosh", "group": "tools", "name": "Swoosh", "desc": "+1.5% dig radius", "maxLevel": 12, "basePrice": 30, "growth": 1.9, "perLevel": 0.015},
-    {"id": "lucky", "group": "tools", "name": "Lucky Clover", "desc": "+1% chance of a triple hit", "maxLevel": 15, "basePrice": 150, "growth": 1.75, "perLevel": 0.01, "requires": "tool:twirly_drill"},
+    {"id": "oomph", "group": "tools", "name": "Oomph", "desc": "+12% tool damage", "maxLevel": 5, "basePrice": 150, "growth": 7.0, "perLevel": 0.12},
+    {"id": "zip", "group": "tools", "name": "Zip", "desc": "+8% hits per second", "maxLevel": 5, "basePrice": 220, "growth": 9.0, "perLevel": 0.08},
+    {"id": "swoosh", "group": "tools", "name": "Swoosh", "desc": "+4.5% dig radius (about +14% rock a hit)", "maxLevel": 4, "basePrice": 170, "growth": 6.9, "perLevel": 0.045},
+    {"id": "lucky", "group": "tools", "name": "Lucky Clover", "desc": "+3% chance of a triple hit", "maxLevel": 5, "basePrice": 700, "growth": 5.6, "perLevel": 0.03, "requires": "tool:twirly_drill"},
     {"id": "tanks", "group": "suit", "name": "Bubble Tanks", "desc": "+13 s of air", "maxLevel": 12, "basePrice": 40, "growth": 1.5, "perLevel": 13},
     {"id": "puffpack", "group": "suit", "name": "Puff Pack", "desc": "Jetpack: +1.2 s of fuel", "maxLevel": 12, "basePrice": 150, "growth": 1.55, "perLevel": 1.2, "requires": "tool:thumper_hammer"},
     {"id": "boots", "group": "suit", "name": "Bounce Boots", "desc": "+5% run speed and jump", "maxLevel": 10, "basePrice": 100, "growth": 1.5, "perLevel": 0.05, "requires": "tool:twirly_drill"},

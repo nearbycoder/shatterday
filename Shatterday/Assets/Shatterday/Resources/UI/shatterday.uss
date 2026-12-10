@@ -176,6 +176,10 @@
 .menu-panel { width: 440px; align-items: stretch; }
 
 .hub-side { position: absolute; top: 98px; bottom: 116px; width: 318px; }
+.today-pill { position: absolute; top: 98px; left: 14px; max-width: 318px; background-color: rgba(30, 23, 50, 0.86); border-radius: 14px; padding: 7px 14px 9px 12px; border-width: 2px; border-color: rgba(255,255,255,0.08); }
+.plan-cols { align-items: flex-start; }
+.plan-col { flex-grow: 1; flex-basis: 0; margin: 0 8px; }
+.plan-foot { justify-content: center; margin-top: 12px; }
 .hub-side.left { left: 14px; }
 .hub-side.right { right: 14px; }
 .side-title { font-size: 17px; color: var(--gold); letter-spacing: 1px; margin: 0 0 0 4px; text-shadow: 1px 1px 0 rgba(0,0,0,0.6); }
@@ -247,6 +251,8 @@
 .event-sub { font-size: 17px; color: var(--cream); -unity-text-align: middle-center; white-space: normal; }
 .event-rail { position: absolute; right: 16px; top: 34%; width: 270px; align-items: flex-start; background-color: rgba(24, 18, 40, 0.86); border-radius: 14px; padding: 8px 14px 10px 14px; border-left-width: 6px; border-color: var(--tangerine); }
 .event-rail.hot { border-color: rgb(255, 107, 122); background-color: rgba(60, 20, 40, 0.88); }
+.event-rail.fresh { width: 330px; border-left-width: 10px; border-top-width: 2px; border-right-width: 2px; border-bottom-width: 2px; }
+.event-rail.fresh .event-rail-title { font-size: 23px; }
 .event-rail-title { font-size: 20px; color: var(--tangerine); margin: 0; text-shadow: 1px 1px 0 rgba(0,0,0,0.5); }
 .event-rail-sub { font-size: 15px; color: var(--cream); white-space: normal; margin: 2px 0 0 0; }
 .shelter-chip { margin-top: 6px; border-radius: 10px; padding: 2px 14px; font-size: 15px; color: rgb(20, 16, 32); }

@@ -76,6 +76,7 @@ namespace Shatterday.Core
             for (int i = 0; i < OreCount; i++) S.market[i] = new MarketEntry();
             S.slots.Add("");             // slot 1 is free
             S.SetLevel("bungee", 1);     // everyone starts with a short bungee: never get stuck
+            S.SetFlag(TiersFlag);        // a new game is on the new upgrade tiers from the start (see EnsureArrays)
             S.SetCount(S.popperStock, "popper", 0);
             S.milestone = 0;
             OfferRequests();
@@ -161,7 +162,22 @@ namespace Shatterday.Core
                 for (int i = 0; i < m.Length; i++) if (m[i] == null) m[i] = new MarketEntry();
                 S.market = m;
             }
+            // pass 70: Oomph, Zip, Swoosh and Lucky went from 12-20 small levels to 4-5 big ones (same bonus at the
+            // top). An older save carries its levels across at the bonus it had, once.
+            if (!S.HasFlag(TiersFlag))
+            {
+                S.SetFlag(TiersFlag);
+                void Conv(string id, float oldPer)
+                {
+                    var u = Data.Upgrade(id); int l = S.Level(id);
+                    if (u == null || l <= 0 || u.perLevel <= 0f) return;
+                    S.SetLevel(id, Mathf.Clamp(Mathf.RoundToInt(l * oldPer / u.perLevel), 0, u.maxLevel));
+                }
+                Conv("oomph", 0.04f); Conv("zip", 0.02f); Conv("swoosh", 0.015f); Conv("lucky", 0.01f);
+            }
         }
+
+        const string TiersFlag = "tiers70";
 
         // ───────────────────────── derived stats ─────────────────────────
         public int Lv(string id) => S.Level(id);
@@ -327,8 +343,27 @@ namespace Shatterday.Core
             else if (SlotPrice > 0) Offer($"Cannon slot {S.slots.Count + 1}", SlotPrice, "garden", "slot", null, ref label, ref price, ref station, ref kind, ref id);
             foreach (var u in Data.upgrades)
                 if (u.group == "buddies" && u.maxLevel == 1 && Lv(u.id) == 0 && Requirement(u)) { Offer("New helper: " + u.name, Price(u), "buddies", "helper", u.id, ref label, ref price, ref station, ref kind, ref id); break; }
+            // between big buys the bar points at the next big tool upgrade (each one is a felt +8-12%): from the drill
+            // to the second cannon slot was a $5,000 wall against ~$300 a day, and the bar sat still for a week
+            // (eval14). Only while the big step is more than three of them away, so a tool is never pushed back.
+            UpgradeDef stepU = null; long stepP = long.MaxValue;
+            foreach (var sid in StepUpgrades)
+            {
+                var u = Data.Upgrade(sid);
+                if (u == null) continue;
+                var st = CanBuy(u);
+                if (st == BuyResult.Maxed || st == BuyResult.Locked) continue;
+                long p = Price(u);
+                if (p < stepP) { stepP = p; stepU = u; }
+            }
+            if (stepU != null && (label == null || stepP * 3 < price))
+            {
+                label = $"Upgrade: {stepU.name} {Lv(stepU.id) + 1}"; price = stepP; station = "workbench"; kind = "upgrade"; id = stepU.id;
+            }
             return label != null;
         }
+
+        static readonly string[] StepUpgrades = { "oomph", "zip", "swoosh", "lucky" };
 
         /// <summary>Buy what <see cref="NextGoal"/> points at.</summary>
         public BuyResult BuyGoal()
@@ -341,6 +376,7 @@ namespace Shatterday.Core
                 case "cannon": return BuyCannon(id);
                 case "slot": return OpenSlot();
                 case "helper": return Buy(id);
+                case "upgrade": return Buy(id);
             }
             return BuyResult.Locked;
         }

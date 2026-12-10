@@ -157,6 +157,17 @@ namespace Shatterday.Testing
             yield return Shot($"d{day}_hub");
             Audit();
 
+            // the plan LAUNCH opens on a fresh day (requests and the morning boost): audit it and shoot it once
+            if (day == 1)
+            {
+                game.Hub.OpenPlan();
+                yield return WaitReal(0.9f);
+                Audit();
+                yield return Shot("d1_plan");
+                game.Hub.CloseModal();
+                yield return WaitReal(0.25f);
+            }
+
             long sold = S.SellAll();
             hub["sold"] = sold;
             if (sold > 0) Reward("sale");

@@ -24,7 +24,7 @@ namespace Shatterday.Visual
             }
         }
 
-        ParticleSystem _debris, _sparks, _puffs, _glow, _gems, _boulders, _digChunks;
+        ParticleSystem _debris, _sparks, _puffs, _glow, _gems, _boulders, _digChunks, _streakSparks;
         readonly List<Streak> _streaks = new List<Streak>();
         Mesh[] _chips;
         ParticleSystemForceField _pull;
@@ -86,6 +86,16 @@ namespace Shatterday.Visual
             dext.AddInfluence(_pull);
             _sparks = MakeSystem("Sparks", Mats.FxGlow, false, 600);
             _glow = MakeSystem("Glow", Mats.FxGlow, false, 200);
+            // white-hot shards that streak off a strike: stretched along their motion, so a pick hit or a blast reads
+            // as a bright, fast burst even in a still (round glow sparks read as "a soft blurry glow", eval14)
+            _streakSparks = MakeSystem("SparkStreaks", Mats.FxGlow, false, 500);
+            var ssr = _streakSparks.GetComponent<ParticleSystemRenderer>();
+            ssr.renderMode = ParticleSystemRenderMode.Stretch;
+            ssr.velocityScale = 0.05f;
+            ssr.lengthScale = 1.5f;
+            var sslv = _streakSparks.limitVelocityOverLifetime;
+            sslv.enabled = true; sslv.limit = 200f; sslv.dampen = 0f; sslv.drag = 3f;
+            sslv.multiplyDragByParticleSize = false; sslv.multiplyDragByParticleVelocity = false;
             _puffs = MakeSystem("Puffs", Mats.ParticleSoft, false, 300);
             // ore gems: little glowing crystals that tumble from the vein into Pip's pouch
             // (they dissolve at the lens: a bank toss from Pip to the Teacup used to sail past the camera as
@@ -700,15 +710,36 @@ namespace Shatterday.Visual
                 ep.startColor = Color.Lerp(new Color(1f, 0.8f, 0.42f, 0.8f * a), new Color(1f, 0.36f, 0.12f, 0.65f * a), t);
                 ps.Emit(ep, 1);
             }
-            int sparks = Mathf.RoundToInt(Mathf.Clamp(radius * 7f, 12f, 32f) * Core.GraphicsTier.ParticleScale * Mathf.Lerp(1f, 0.4f, near));
+            // hot shards fanning out: stretched streaks, so the burst has direction and speed in a still
+            ps = I._streakSparks;
+            int sparks = Mathf.RoundToInt(Mathf.Clamp(radius * 9f, 16f, 40f) * Core.GraphicsTier.ParticleScale * Mathf.Lerp(1f, 0.4f, near));
             for (int k = 0; k < sparks; k++)
             {
-                var dir = (up * 1.15f + Random.insideUnitSphere).normalized;
+                var dir = (up * 0.9f + Random.insideUnitSphere).normalized;
                 ep.position = pos + up * radius * 0.3f;
-                ep.velocity = dir * Random.Range(5f, 11f) * Mathf.Sqrt(Mathf.Max(0.5f, radius / 2.5f));
-                ep.startSize = Random.Range(0.22f, 0.38f);
-                ep.startLifetime = Random.Range(0.55f, 1f);
-                ep.startColor = new Color(1f, Random.Range(0.62f, 0.88f), 0.36f, 1f);
+                ep.velocity = dir * Random.Range(9f, 20f) * Mathf.Sqrt(Mathf.Max(0.5f, radius / 2.5f));
+                ep.startSize = Random.Range(0.12f, 0.2f);
+                ep.startLifetime = Random.Range(0.4f, 0.75f);
+                ep.startColor = new Color(1f, Random.Range(0.7f, 0.92f), 0.45f, 1f);
+                ps.Emit(ep, 1);
+            }
+        }
+
+        /// <summary>A strike's spray of white-hot shards, thrown off the face along <paramref name="normal"/>.</summary>
+        public static void HotStreaks(Vector3 pos, Vector3 normal, int count, float speed, float size = 0.07f)
+        {
+            Telemetry.Count("fx");
+            var ps = I._streakSparks;
+            count = Mathf.Max(1, Mathf.RoundToInt(count * Core.GraphicsTier.ParticleScale));
+            var ep = new ParticleSystem.EmitParams();
+            for (int k = 0; k < count; k++)
+            {
+                var dir = (normal + Random.insideUnitSphere * 0.85f).normalized;
+                ep.position = pos + dir * 0.05f;
+                ep.velocity = dir * speed * Random.Range(0.55f, 1f);
+                ep.startSize = size * Random.Range(0.75f, 1.25f);
+                ep.startLifetime = Random.Range(0.16f, 0.3f);
+                ep.startColor = new Color(1f, Random.Range(0.78f, 0.95f), 0.58f, 1f);
                 ps.Emit(ep, 1);
             }
         }
@@ -947,6 +978,13 @@ namespace Shatterday.Visual
                 float k = Mathf.Clamp01(s.t / s.dur);
                 var head = Vector3.Lerp(s.a, s.b, k);
                 var tail = Vector3.Lerp(s.a, s.b, Mathf.Max(0, k - 0.35f));
+                // a falling rock trails a short fiery tail, not a beam from the top of the sky (a 20 m line read as
+                // "yellow laser columns" and the rock at its foot went unnoticed: "no pebbles in frame", eval14)
+                if (s.head)
+                {
+                    var back = tail - head; float bl = back.magnitude, cap = s.head.localScale.x * 5f + 2f;
+                    if (bl > cap) tail = head + back * (cap / bl);
+                }
                 s.lr.SetPosition(0, head);
                 s.lr.SetPosition(1, tail);
                 if (s.head)
@@ -954,7 +992,13 @@ namespace Shatterday.Visual
                     s.head.position = head;
                     s.head.Rotate(220f * dt, 140f * dt, 0f, Space.Self);
                     s.smoke -= dt;
-                    if (s.smoke <= 0f) { s.smoke = 0.06f; Puff(head, new Color(0.85f, 0.78f, 0.74f, 0.5f), 1, 0.1f, 0.3f, 0.55f, 0.7f); }
+                    if (s.smoke <= 0f)
+                    {
+                        s.smoke = 0.06f;
+                        Puff(head, new Color(0.85f, 0.78f, 0.74f, 0.5f), 1, 0.1f, 0.3f, 0.55f, 0.7f);
+                        // the rock burns as it falls: a hot halo round the head
+                        Flash(head, new Color(1f, 0.6f, 0.28f, 0.7f), s.head.localScale.x * 2.2f, 0.12f);
+                    }
                 }
                 if (k >= 1f)
                 {
