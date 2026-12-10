@@ -488,7 +488,7 @@ Six passes, run in parallel: one child thread and git worktree each, taking turn
 | Pass | Theme |
 |---|---|
 | 76 | Event two-shots: Pip and the threat share the frame; the camera never loses Pip |
-| 77 | A HUD you can read: no overlapping labels, nothing on Pip, outlined pickup text |
+| 77 | Labels that keep their distance: world labels placed one by one around a safe zone for Pip, floating text on dark chips, one callout per milestone, banners that clear on pickup |
 | 78 | Rock that reads as rock: strata, crevices and tunnel light instead of haze; no dither blocks |
 | 79 | The ending holds together, and Pip has a face |
 | 80 | Every find is an upgrade: ore prices in order, the drill-to-laser gap bridged, new events in the first five days |
