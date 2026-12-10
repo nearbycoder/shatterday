@@ -59,6 +59,12 @@ namespace Shatterday.UI
             g.Shift.Haul += OnHaul;
             g.Shift.Callout += OnCallout;
             g.Session.MilestoneReached += OnMilestone;
+            // a found curio ends every "a curio is nearby" line still up or queued (eval16: the banner lingered after pickup)
+            Shatterday.Gameplay.CurioDrops.Collected += (c, set) => { DropCallouts("A curio is nearby"); DropCallouts("buried here"); };
+            // one message, one place: in a shift the centre callout already announces a milestone (with its bonus)
+            // and a geode jackpot, so the same news doesn't also arrive as a corner toast (eval16: "route all
+            // messages through one queue"; 07_popper showed "★ FIRST DENT ★" and "MILESTONE! First Dent" at once)
+            Toasts.Swallow = (title, body) => Visible && (title == "MILESTONE!" || title == "JACKPOT!");
         }
 
         void Build()
@@ -125,9 +131,13 @@ namespace Shatterday.UI
             // bottom centre: air + jetpack + bungee
             var bc = El("hud-bottom-center col", root);
             _bottomCenter = bc;
+            // the AIR number sits on its own plate: bare white text vanished over bright ground (eval16 d1_s019 "AIR 54")
             _airText = Text("60", "air-text", bc, true);
             var (ab, af) = Bar("air-bar", null, bc); _airFill = af;
-            var (jb, jf) = Bar("jet-bar", "orange", bc); _jetFill = jf;
+            // the thinner bar under it is the jetpack: say so (eval17: "two unlabeled stacked air bars")
+            var jrow = El("row jet-row", bc);
+            Text("JET", "jet-tag", jrow, true);
+            var (jb, jf) = Bar("jet-bar", "orange", jrow); _jetFill = jf;
             var (bb, bf) = Bar("jet-bar", "green", bc); _bungeeBar = bb; _bungeeFill = bf;
             UIKit.Show(_bungeeBar, false);
 
@@ -164,9 +174,10 @@ namespace Shatterday.UI
             _homeMarker = El("col", root);
             _homeMarker.style.position = Position.Absolute;
             _homeMarker.style.alignItems = Align.Center;
-            var homeIcon = Text("▼", "h3 orange", _homeMarker, true);
+            var homeIcon = Text("▼", "h3 orange marker-arrow", _homeMarker, true);
             homeIcon.style.fontSize = 22;
-            var hl = Text("HOME", "tiny", _homeMarker, true);
+            // on a dark chip: bare 13 px text was lost on bright ground (eval17 15_curio_surface "HOME 21m")
+            var hl = Text("HOME", "marker-chip", _homeMarker, true);
             hl.name = "home-dist";
             _homeDist = hl;
 
@@ -237,9 +248,10 @@ namespace Shatterday.UI
             _eventMarker.style.position = Position.Absolute;
             _eventMarker.style.alignItems = Align.Center;
             _eventMarker.pickingMode = PickingMode.Ignore;
-            var em = Text("▼", "h3", _eventMarker, true);
+            var em = Text("▼", "h3 marker-arrow", _eventMarker, true);
             em.style.fontSize = 22; em.style.color = new Color(1f, 0.85f, 0.4f);
-            _eventMarkerText = Text("", "tiny", _eventMarker, true);
+            // (yellow on the satellite's yellow glow read as nothing, eval17 16_satellite_landed: dark chip)
+            _eventMarkerText = Text("", "marker-chip", _eventMarker, true);
             _eventMarkerText.style.color = new Color(1f, 0.85f, 0.4f);
             UIKit.Show(_eventMarker, false);
 
@@ -445,12 +457,11 @@ namespace Shatterday.UI
                 // distracted player, went on digging bare Fluffstone at 39/40 for half a minute, eval14 d4_s055-58)
                 // (it waits while the "POUCH FULL!" callout is up: both at once read as the same message twice, eval15)
                 else if (S.CargoUsed() >= S.CargoCapacity * 0.97f && _liveCallouts.Count == 0)
-                    prompt = sc.WorthBankTrip
-                        ? (InputReader.Instance.UsingGamepad ? "Pouch full! Walk back to the Teacup to bank it · hold LB to bungee home"
-                                                             : "Pouch full! Walk back to the Teacup to bank it · hold R to bungee home")
-                        // no air for another load: don't send them on a walk that ends in an empty-pouch wander
-                        : (InputReader.Instance.UsingGamepad ? "Pouch full! Hold LB to bungee home and sell it"
-                                                             : "Pouch full! Hold R to bungee home and sell it");
+                {
+                    // the counter beside it says 55 / 56: "full" only once it reads full (eval16 d4_s062-s065)
+                    bool full = S.CargoUsed() >= S.CargoCapacity - 0.5f;
+                    prompt = PouchPrompts[(sc.WorthBankTrip ? 0 : 4) + (InputReader.Instance.UsingGamepad ? 0 : 2) + (full ? 0 : 1)];
+                }
             }
             UIKit.Show(_prompt, prompt != null);
             if (prompt != null) SetText(_prompt, prompt);
@@ -460,13 +471,17 @@ namespace Shatterday.UI
             // the crosshair, its ore label and the Groove tag are claimed first, so the HOME marker and world
             // labels go round them (eval9: "HOME 7m" sat on "GROOVE ×1.5")
             ClaimPlaced(_crosshair); ClaimPlaced(_groove); ClaimPlaced(_target);
+            // and Pip: no world label or popup is drawn over the hero (eval16 07_popper: "GEODE 14m down" on Pip)
+            ClaimPip(sc);
             UpdatePopups();
             UpdateHaul();
+            UpdateIdleFade(sc, sh, air, used, cap);
             UpdateRadar(sc);
             UpdateHomeMarker(sc);
             UpdateBlips(sc);
             UpdateEvents(sc);
             UpdateCurioPings(sc);
+            AuditLabels();
             var tip = Coach.ShiftTip(S, sc, Time.deltaTime);
             // one voice at a time: a tip waits while an event, an alert or a callout has the floor
             bool eventOn = sc.Events != null && (sc.Events.Phase == ShiftEvents.Stage.Warning || sc.Events.Phase == ShiftEvents.Stage.Active);
@@ -505,6 +520,20 @@ namespace Shatterday.UI
             _blackout.style.opacity = sc.BlackoutFade;
         }
 
+        // [time for a bank trip? 0 : 4] + [gamepad 0 : keyboard 2] + [full 0 : nearly 1]. With no air for another
+        // load, don't send them on a walk that ends in an empty-pouch wander.
+        static readonly string[] PouchPrompts =
+        {
+            "Pouch full! Walk back to the Teacup to bank it · hold LB to bungee home",
+            "Pouch nearly full! Walk back to the Teacup to bank it · hold LB to bungee home",
+            "Pouch full! Walk back to the Teacup to bank it · hold R to bungee home",
+            "Pouch nearly full! Walk back to the Teacup to bank it · hold R to bungee home",
+            "Pouch full! Hold LB to bungee home and sell it",
+            "Pouch nearly full! Hold LB to bungee home and sell it",
+            "Pouch full! Hold R to bungee home and sell it",
+            "Pouch nearly full! Hold R to bungee home and sell it",
+        };
+
         readonly List<(int ore, float units)> _cargoTmp = new List<(int, float)>();
         System.Comparison<(int ore, float units)> _byValue;
         float _cargoListTimer;
@@ -535,6 +564,40 @@ namespace Shatterday.UI
                 Text($"{units:0}", "tiny", row);
             }
         }
+
+        // ─────────── the corners step back when there's nothing new in them ───────────
+        float _radarWoke = -99f, _pouchWoke = -99f, _radarA = 1f, _pouchA = 1f, _pouchSeen = -1f;
+        const float IdleAlpha = 0.55f, IdleAfter = 5f;
+
+        /// <summary>
+        /// The minimap and the pouch dim to about half after a few quiet seconds and come straight back when they
+        /// have news: a scan or ping, low air or the bungee for the radar; new ore or a nearly full pouch for the
+        /// pouch (eval16: "fade the minimap and pouch when idle").
+        /// </summary>
+        void UpdateIdleFade(ShiftController sc, ShiftState sh, float air, float used, float cap)
+        {
+            float now = Time.time;
+            bool radarNews = sc.BlipAge < 3f || (sc.Finds && sc.Finds.PingAge < 3f) || air < sh.airMax * 0.35f || sc.BungeeHold > 0.01f
+                             || sc.State != ShiftController.Phase.Playing;
+            if (radarNews) _radarWoke = now;
+            if (Mathf.Abs(used - _pouchSeen) > 0.05f || used >= cap * 0.9f || sc.State != ShiftController.Phase.Playing) { _pouchSeen = used; _pouchWoke = now; }
+            // wake at once, settle slowly
+            float rT = now - _radarWoke > IdleAfter ? IdleAlpha : 1f, pT = now - _pouchWoke > IdleAfter ? IdleAlpha : 1f;
+            // and see-through while Pip stands behind them, as the air gauge does (event beats drop Pip to the
+            // bottom edge: eval16 12b_pebble_shower "Pip cropped behind the AIR bar")
+            if (PipBehind(_radarBox)) rT = SeeThrough;
+            if (PipBehind(_cargoBox)) pT = SeeThrough;
+            _radarA = rT > _radarA ? rT : Mathf.MoveTowards(_radarA, rT, Time.deltaTime * (rT == SeeThrough ? 4f : 0.8f));
+            _pouchA = pT > _pouchA ? pT : Mathf.MoveTowards(_pouchA, pT, Time.deltaTime * (pT == SeeThrough ? 4f : 0.8f));
+            _radarBox.style.opacity = _radarA;
+            _cargoBox.style.opacity = _pouchA;
+            bool gaugeOverPip = false;
+            for (int i = 0; i < _bottomCenter.childCount && !gaugeOverPip; i++) gaugeOverPip = PipBehind(_bottomCenter[i]);
+            _gaugeA = Mathf.MoveTowards(_gaugeA, gaugeOverPip ? SeeThrough : 1f, Time.deltaTime * 4f);
+            _bottomCenter.style.opacity = _gaugeA;
+        }
+        float _gaugeA = 1f;
+        const float SeeThrough = 0.3f;
 
         void UpdateRadar(ShiftController sc)
         {
@@ -743,10 +806,13 @@ namespace Shatterday.UI
                 float ky = Mathf.Abs(d.y) < 0.01f ? float.MaxValue : (d.y > 0 ? size.y - mb - c.y : c.y - mt) / Mathf.Abs(d.y);
                 p = c + d * Mathf.Min(kx, ky);
             }
-            var tl = Unblock(new Vector2(p.x - 50, p.y - 20), new Vector2(100, 50), size.x);
-            if (!near) Place(ref tl, new Vector2(100, 50));   // keeps its spot even if crowded: home matters most
+            // 130 wide: the name's chip ("HOME 130m" at 15 px) overflowed a 100 px box
+            var tl = Unblock(new Vector2(p.x - 65, p.y - 20), new Vector2(130, 50), size.x);
+            // keeps its spot even if crowded (home matters most), but never on Pip: there it waits a frame
+            if (!near && !Place(ref tl, new Vector2(130, 50)) && _pipOn && new Rect(tl, new Vector2(130, 50)).Overlaps(_pipRect))
+                UIKit.Show(_homeMarker, false);
             _homeMarker.style.left = tl.x; _homeMarker.style.top = tl.y;
-            _homeMarker.style.width = 100;
+            _homeMarker.style.width = 130;
             var lbl = _homeDist;
             long khm = Mathf.RoundToInt(dist);
             if (lbl != null && khm != _kHomeMk) { _kHomeMk = khm; lbl.text = $"HOME {khm}m"; }
@@ -764,6 +830,141 @@ namespace Shatterday.UI
             for (int i = 0; i < _callouts.childCount; i++) AddRect(_callouts[i]);
             if (_hints.resolvedStyle.opacity > 0.05f) AddRect(_hints);
             AddRect(_target); AddRect(_crosshair);
+            // the corner toasts live outside the HUD but share its screen: world labels used to slide under them
+            var th = Toasts.Host;
+            if (th != null) for (int i = 0; i < th.childCount; i++) AddRect(th[i]);
+        }
+
+        /// <summary>Claims Pip's on-screen box (feet to ear tips, plus a margin) so world labels go round the hero.</summary>
+        void ClaimPip(ShiftController sc)
+        {
+            _pipOn = _pipSeen = false;
+            var pip = sc.Pip; var cam = game.Cam;
+            if (!pip || !cam || root.panel == null) return;
+            var scr = root.layout.size;
+            if (float.IsNaN(scr.x) || scr.x < 10f) return;
+            var up = pip.Up; var side = cam.transform.right; var camUp = cam.transform.up;
+            var feet = pip.transform.position;
+            var belly = feet + up * 0.9f;
+            float x0 = float.MaxValue, y0 = float.MaxValue, x1 = float.MinValue, y1 = float.MinValue;
+            int got = 0;
+            for (int i = 0; i < 8; i++)
+            {
+                // boots, belly and ear tips either side (the suit, pack and ears stand ~1.8 m), and the belly a step
+                // up and down the screen: seen from above, Pip's own up axis points at the lens and the first six
+                // fold into a dot (eval18 prep: a CURIO tag sat on a top-down Pip, bot d2_s034)
+                var w = i < 6 ? feet + up * (i < 2 ? -0.1f : i < 4 ? 0.9f : 1.85f) + side * ((i & 1) == 0 ? -0.62f : 0.62f)
+                              : belly + camUp * (i == 6 ? 0.8f : -0.8f);
+                var sp = cam.WorldToScreenPoint(w);
+                if (sp.z < 0.3f) continue;   // at or behind the lens plane: its projection flies off to infinity
+                var p = RuntimePanelUtils.ScreenToPanel(root.panel, new Vector2(sp.x, Screen.height - sp.y));
+                x0 = Mathf.Min(x0, p.x); y0 = Mathf.Min(y0, p.y); x1 = Mathf.Max(x1, p.x); y1 = Mathf.Max(y1, p.y);
+                got++;
+            }
+            if (got < 2) return;
+            // Pip's head in frame: only then is Pip "behind" a panel (event beats drop Pip below the bottom edge,
+            // where the clamped box still touched the air gauge and faded it over empty sky, 13_sneeze_warning)
+            var hs = cam.WorldToScreenPoint(feet + up * 1.3f);
+            if (hs.z > 0.3f)
+            {
+                var hp = RuntimePanelUtils.ScreenToPanel(root.panel, new Vector2(hs.x, Screen.height - hs.y));
+                _pipSeen = hp.x > 0f && hp.x < scr.x && hp.y > 0f && hp.y < scr.y;
+            }
+            // never smaller than Pip's body (a 0.8 m ball round the belly) at this distance
+            var bs = cam.WorldToScreenPoint(belly);
+            if (bs.z > 0.3f)
+            {
+                var bp = RuntimePanelUtils.ScreenToPanel(root.panel, new Vector2(bs.x, Screen.height - bs.y));
+                float r = 0.8f / (bs.z * Mathf.Tan(cam.fieldOfView * 0.5f * Mathf.Deg2Rad)) * scr.y * 0.5f;
+                x0 = Mathf.Min(x0, bp.x - r); y0 = Mathf.Min(y0, bp.y - r); x1 = Mathf.Max(x1, bp.x + r); y1 = Mathf.Max(y1, bp.y + r);
+            }
+            const float m = 10f;
+            _pipRect = Rect.MinMaxRect(Mathf.Max(-m, x0 - m), Mathf.Max(-m, y0 - m), Mathf.Min(scr.x + m, x1 + m), Mathf.Min(scr.y + m, y1 + m));
+            if (_pipRect.width < 1f || _pipRect.height < 1f) return;
+            _pipOn = true;
+            _placed.Add(_pipRect);
+        }
+        Rect _pipRect; bool _pipOn, _pipSeen;
+
+        // ─────────── self-check for the play bot (only while its telemetry is on) ───────────
+        readonly List<Rect> _auditRects = new List<Rect>();
+        readonly List<int> _auditGroup = new List<int>();
+
+        /// <summary>
+        /// Measures what's actually on screen (the laid-out boxes, not the planned ones) and counts frames where a
+        /// world label sits on Pip, on a HUD panel or on another world label: hudFrames, hudLabelOnPip,
+        /// hudLabelOnPanel, hudLabelOverlap.
+        /// </summary>
+        void AuditLabels()
+        {
+            if (!Telemetry.On) return;
+            _auditRects.Clear(); _auditGroup.Clear();
+            // a marker's arrow and its own chip touch by design: same group, not counted against each other
+            for (int i = 0; i < _homeMarker.childCount; i++) AuditAdd(_homeMarker[i], 1);
+            for (int i = 0; i < _eventMarker.childCount; i++) AuditAdd(_eventMarker[i], 2);
+            for (int i = 0; i < _blipLabels.Count; i++) AuditAdd(_blipLabels[i], 0);
+            for (int i = 0; i < _curioLabels.Count; i++) AuditAdd(_curioLabels[i], 0);
+            for (int i = 0; i < _livePopups.Count; i++) AuditAdd(_livePopups[i].el, 0);
+            Telemetry.Count("hudFrames");
+            var pip = _pipOn ? Rect.MinMaxRect(_pipRect.xMin + 10f, _pipRect.yMin + 10f, _pipRect.xMax - 10f, _pipRect.yMax - 10f) : default;
+            bool onPip = false, onPanel = false, overlap = false;
+            for (int i = 0; i < _auditRects.Count; i++)
+            {
+                var r = _auditRects[i];
+                if (_pipOn && r.Overlaps(pip)) onPip = true;
+                for (int k = 0; k < _panelRects.Count && !onPanel; k++)
+                {
+                    var pr = _panelRects[k];   // stored 6 px fat: test the panel itself
+                    if (r.Overlaps(Rect.MinMaxRect(pr.xMin + 6f, pr.yMin + 6f, pr.xMax - 6f, pr.yMax - 6f))) onPanel = true;
+                }
+                for (int j = i + 1; j < _auditRects.Count; j++)
+                    if ((_auditGroup[i] == 0 || _auditGroup[i] != _auditGroup[j]) && r.Overlaps(_auditRects[j])) overlap = true;
+            }
+            if (onPip) Telemetry.Count("hudLabelOnPip");
+            if (onPanel) Telemetry.Count("hudLabelOnPanel");
+            if (overlap) Telemetry.Count("hudLabelOverlap");
+        }
+
+        void AuditAdd(VisualElement e, int group)
+        {
+            for (var p = e; p != null && p != root; p = p.parent)
+            {
+                var rs = p.resolvedStyle;
+                if (rs.display == DisplayStyle.None || rs.visibility == Visibility.Hidden || rs.opacity < 0.2f) return;
+            }
+            if (e is Label l && string.IsNullOrEmpty(l.text)) return;
+            var wb = e.worldBound; var rp = root.worldBound;
+            if (float.IsNaN(wb.width) || wb.width < 2f || wb.height < 2f) return;
+            // 2 px in from each edge: chips that merely touch aren't on each other
+            _auditRects.Add(new Rect(wb.x - rp.x + 2f, wb.y - rp.y + 2f, wb.width - 4f, wb.height - 4f));
+            _auditGroup.Add(group);
+        }
+
+        /// <summary>True while Pip stands behind this panel on screen (event beats drop Pip to the bottom edge).</summary>
+        bool PipBehind(VisualElement e)
+        {
+            if (!_pipOn || !_pipSeen || e == null || e.resolvedStyle.display == DisplayStyle.None || e.panel == null) return false;
+            var wb = e.worldBound; var rp = root.worldBound;
+            if (float.IsNaN(wb.width) || wb.width < 1f) return false;
+            // the box itself, without the margin the labels keep
+            var pr = Rect.MinMaxRect(_pipRect.xMin + 10f, _pipRect.yMin + 10f, _pipRect.xMax - 10f, _pipRect.yMax - 10f);
+            return pr.Overlaps(new Rect(wb.x - rp.x, wb.y - rp.y, wb.width, wb.height)) && PipInSight();
+        }
+
+        // once a frame at most, and only when a panel overlaps Pip: is Pip's head in the lens's line of sight, or is
+        // the Teacup or a ridge in front (the gauge faded over the Teacup with Pip behind it, 15c_satellite_warning)
+        int _sightFrame = -1; bool _sight;
+        bool PipInSight()
+        {
+            if (_sightFrame == Time.frameCount) return _sight;
+            _sightFrame = Time.frameCount;
+            _sight = true;
+            var pip = game.Shift.Pip; var cam = game.Cam;
+            if (!pip || !cam) return _sight;
+            var head = pip.transform.position + pip.Up * 1.3f;
+            if (Physics.Linecast(cam.transform.position, head, out var hit, ~0, QueryTriggerInteraction.Ignore))
+                _sight = hit.transform == pip.transform || hit.transform.IsChildOf(pip.transform);
+            return _sight;
         }
 
         void ClaimPlaced(VisualElement e)
@@ -830,15 +1031,32 @@ namespace Shatterday.UI
                 topLeft.y = Mathf.Clamp(topLeft.y, m, Mathf.Max(m, scr.y - m - size.y));
             }
             var r = new Rect(topLeft, size);
-            if (!Blocked(r)) { _placed.Add(r); return true; }
+            if (!Blocked(Gap(r))) { _placed.Add(r); return true; }
+            // nudged a line at a time, up first (a label belongs above what it names), then down, then aside
             for (int i = 1; i <= 4; i++)
             {
-                var a = new Rect(topLeft + new Vector2(0, -size.y * i), size);
-                if (!Blocked(a)) { _placed.Add(a); topLeft = a.position; return true; }
-                var b = new Rect(topLeft + new Vector2(0, size.y * i), size);
-                if (!Blocked(b)) { _placed.Add(b); topLeft = b.position; return true; }
+                var a = new Rect(topLeft + new Vector2(0, -(size.y + LabelGap) * i), size);
+                if (OnScreen(a) && !Blocked(Gap(a))) { _placed.Add(a); topLeft = a.position; return true; }
+                var b = new Rect(topLeft + new Vector2(0, (size.y + LabelGap) * i), size);
+                if (OnScreen(b) && !Blocked(Gap(b))) { _placed.Add(b); topLeft = b.position; return true; }
+            }
+            for (int s = -1; s <= 1; s += 2)
+            {
+                var c = new Rect(topLeft + new Vector2(s * (size.x * 0.6f + LabelGap), 0), size);
+                if (OnScreen(c) && !Blocked(Gap(c))) { _placed.Add(c); topLeft = c.position; return true; }
             }
             return false;
+        }
+
+        /// <summary>Clear space kept between two world labels, so chips never touch (eval16 d5_s071).</summary>
+        const float LabelGap = 6f;
+        static Rect Gap(Rect r) => new Rect(r.x - LabelGap * 0.5f, r.y - LabelGap * 0.5f, r.width + LabelGap, r.height + LabelGap);
+
+        bool OnScreen(Rect r)
+        {
+            var scr = root.layout.size;
+            if (float.IsNaN(scr.x) || scr.x < 10f) return true;
+            return r.xMin >= 8f && r.yMin >= 8f && r.xMax <= scr.x - 8f && r.yMax <= scr.y - 8f;
         }
 
         /// <summary>Slide a marker rect sideways toward the screen centre until it clears the panels.</summary>
@@ -895,10 +1113,7 @@ namespace Shatterday.UI
                     var l = n < _blipLabels.Count ? _blipLabels[n] : NewBlipLabel();
                     var info = VoxelMaterials.Get(b.material);
                     SetText(l, info.displayName);
-                    var want = new Vector2(p.x - 60, p.y - 40);
-                    var btl = want;
-                    if (!Place(ref btl, new Vector2(120, 24))) continue;
-                    if (Mathf.Abs(btl.y - want.y) > 26f) { _placed.RemoveAt(_placed.Count - 1); continue; }   // pushed off its vein: skip it
+                    if (!PlaceStemmed(p, out var btl)) continue;   // no clear spot over its own vein: the radar dot does
                     l.style.left = btl.x; l.style.top = btl.y;
                     var col = (Color)VoxelMaterials.DisplayColor(b.material);
                     l.style.color = col;
@@ -917,6 +1132,36 @@ namespace Shatterday.UI
             }
             for (int i = n; i < _blipLabels.Count; i++) UIKit.Show(_blipLabels[i], false);
             for (int i = n; i < _blipPins.Count; i++) UIKit.Show(_blipPins[i], false);
+        }
+
+        // where an ore tag may sit over its vein: straight up, then slid half a chip aside (the stem still lands
+        // under the chip), then a line higher. In chip widths, and in lines above the 40 px default.
+        static readonly Vector2[] BlipSpots = { new Vector2(0f, 0f), new Vector2(-0.4f, 0f), new Vector2(0.4f, 0f), new Vector2(0f, 1f), new Vector2(-0.4f, 1f), new Vector2(0.4f, 1f) };
+        static readonly Vector2 BlipSize = new Vector2(120f, 24f);
+
+        /// <summary>
+        /// A scan tag and its stem down to the vein, both clear of panels, Pip and every label placed so far. Two
+        /// veins side by side used to stack their tags a line apart with the upper stem running through the lower
+        /// chip (eval16 d5_s071 Rustroot/Starjam, d5_s083 Glowmoss/Starjam).
+        /// </summary>
+        bool PlaceStemmed(Vector2 vein, out Vector2 topLeft)
+        {
+            topLeft = default;
+            var scr = root.layout.size;
+            if (float.IsNaN(scr.x) || scr.x < 10f || vein.x < 0f || vein.x > scr.x || vein.y < 0f || vein.y > scr.y) return false;
+            for (int i = 0; i < BlipSpots.Length; i++)
+            {
+                var tl = new Vector2(vein.x - BlipSize.x * (0.5f - BlipSpots[i].x), vein.y - 40f - BlipSpots[i].y * (BlipSize.y + LabelGap + 4f));
+                var chip = new Rect(tl, BlipSize);
+                if (!OnScreen(chip)) continue;
+                if (vein.x < chip.xMin + 10f || vein.x > chip.xMax - 10f) continue;   // the stem must hang from the chip
+                var stem = Rect.MinMaxRect(vein.x - 3f, chip.yMax, vein.x + 3f, vein.y + 2f);
+                if (Blocked(Gap(chip)) || Blocked(stem)) continue;
+                _placed.Add(chip); _placed.Add(stem);
+                topLeft = tl;
+                return true;
+            }
+            return false;
         }
 
         readonly List<VisualElement> _blipPins = new List<VisualElement>();
@@ -1097,8 +1342,10 @@ namespace Shatterday.UI
         void OnPopup(Vector3 world, string text, Color c)
         {
             var l = Text(text, "h3 popup", root, true);
-            // wide enough for a long curio name ("Sprout-1 Satellite!  +$250" ran past a fixed 280 px box)
-            l.style.position = Position.Absolute; l.style.width = Mathf.Max(280f, text.Length * 15f + 24f); l.style.unityTextAlign = TextAnchor.MiddleCenter;
+            // a plate sized to the words and centred on the spot (translate -50%): bare outlined text vanished on
+            // ground of its own colour (eval16: orange on orange). No fixed width, so a long curio name still fits.
+            l.style.position = Position.Absolute; l.style.unityTextAlign = TextAnchor.MiddleCenter;
+            l.style.translate = new Translate(Length.Percent(-50f), 0f);
             l.style.color = c;
             l.pickingMode = PickingMode.Ignore;
             _livePopups.Add((l, world, Time.time));
@@ -1149,18 +1396,35 @@ namespace Shatterday.UI
                 if (!ToPanel(w, out var p, out bool behind) || behind) { UIKit.Show(el, false); continue; }
                 UIKit.Show(el, true);
                 var size = root.layout.size;
-                float half = el.style.width.value.value * 0.5f;
+                // the plate's own width once laid out; a guess for its first frame
+                float tw = el.layout.width;
+                if (float.IsNaN(tw) || tw < 1f) tw = el.text.Length * 13f + 32f;
                 if (!float.IsNaN(size.x) && size.x > 400)
                 {
                     // stay right where the rock broke; only keep clear of the screen edges and the HUD panels
-                    float mx = Mathf.Max(Mathf.Clamp(size.x * 0.1f, 140f, 220f), half + 8f);
+                    float mx = Mathf.Max(Mathf.Clamp(size.x * 0.1f, 140f, 220f), tw * 0.5f + 8f);
                     p.x = Mathf.Clamp(p.x, mx, size.x - mx);
                     p.y = Mathf.Clamp(p.y, 120f, size.y - 160f);
                 }
-                float tw = Mathf.Min(half * 2f, el.text.Length * 13f + 16f);
                 var rr = new Rect(p.x - tw * 0.5f, p.y - 30 - age * 36f - slot * 34f, tw, 34f);
-                for (int k = 0; k < 10 && (OverPanel(rr) || Overlapping(rr)); k++) rr.y += 36f;
-                el.style.left = p.x - half; el.style.top = rr.y;
+                // off Pip, other labels and the panels: up a line at a time first (text rises), then down
+                if (OverPanel(rr) || Overlapping(rr))
+                {
+                    float y0 = rr.y, bottom = float.IsNaN(size.y) ? 9999f : size.y - 150f;
+                    bool found = false;
+                    for (int k = 1; k <= 8 && !found; k++)
+                    {
+                        rr.y = y0 - 36f * k;
+                        found = rr.y > 100f && !OverPanel(rr) && !Overlapping(rr);
+                        if (found) break;
+                        rr.y = y0 + 36f * k;
+                        found = rr.yMax < bottom && !OverPanel(rr) && !Overlapping(rr);
+                    }
+                    // nowhere clear: it sits this frame out rather than land on a panel or on Pip (a CLOSE CALL!
+                    // covered the request card, bot d2_s035)
+                    if (!found) { el.style.opacity = 0f; slot++; continue; }
+                }
+                el.style.left = p.x; el.style.top = rr.y;
                 slot++;
                 _placed.Add(rr);
                 el.style.opacity = Mathf.Clamp01((1.3f - age) / 0.4f);
@@ -1172,7 +1436,8 @@ namespace Shatterday.UI
         {
             if (!Visible) return;
             var m = GameSession.Milestones[index];
-            OnCallout($"★ {m.name.ToUpperInvariant()} ★", new Color(1f, 0.83f, 0.3f));
+            long bonus = (long)Mathf.Round(m.bonus * S.Diff.priceMul);   // as GameSession pays it (its toast is swallowed in a shift)
+            OnCallout(bonus > 0 ? $"★ {m.name.ToUpperInvariant()} ★  +${bonus:N0}" : $"★ {m.name.ToUpperInvariant()} ★", new Color(1f, 0.83f, 0.3f));
             Sfx.Play("achievement_fanfare", 0.7f);
             game.Shift.CamRig?.Shake(0.15f);
         }
@@ -1181,8 +1446,19 @@ namespace Shatterday.UI
         float _grooveAt = -10f;
         readonly List<(string text, Color c, float at)> _pendingCallouts = new List<(string, Color, float)>();
 
+        /// <summary>Drops every live or queued centre line containing <paramref name="part"/>: its news went stale.</summary>
+        void DropCallouts(string part)
+        {
+            for (int i = _pendingCallouts.Count - 1; i >= 0; i--)
+                if (_pendingCallouts[i].text.Contains(part)) _pendingCallouts.RemoveAt(i);
+            for (int i = _liveCallouts.Count - 1; i >= 0; i--)
+                if (_liveCallouts[i].el.text.Contains(part)) { _liveCallouts[i].el.RemoveFromHierarchy(); _liveCallouts.RemoveAt(i); }
+        }
+
         void OnCallout(string text, Color c)
         {
+            // the geode it pointed at is open now
+            if (text.Contains("JACKPOT")) DropCallouts("geode is nearby");
             for (int i = 0; i < _liveCallouts.Count; i++)
                 if (_liveCallouts[i].el.text == text) { _liveCallouts[i] = (_liveCallouts[i].el, Time.time); return; }
             // an event headline has the centre, or a fresh line is still being read: wait your turn (eval10 had
@@ -1216,13 +1492,8 @@ namespace Shatterday.UI
             for (int i = _pendingCallouts.Count - 1; i >= 0; i--) if (Time.time - _pendingCallouts[i].at > 8f) _pendingCallouts.RemoveAt(i);
             // a pouch-full line is only true while the pouch is full: banking empties it, and "POUCH FULL!" beside a
             // 0/40 pouch read as the HUD contradicting itself (eval16 d1_s020, d2_s030)
-            if (S.Shift != null && S.CargoUsed() < S.CargoCapacity * 0.9f)
-            {
-                for (int i = _pendingCallouts.Count - 1; i >= 0; i--)
-                    if (_pendingCallouts[i].text.StartsWith("POUCH FULL")) _pendingCallouts.RemoveAt(i);
-                for (int i = _liveCallouts.Count - 1; i >= 0; i--)
-                    if (_liveCallouts[i].el.text.StartsWith("POUCH FULL")) { _liveCallouts[i].el.RemoveFromHierarchy(); _liveCallouts.RemoveAt(i); }
-            }
+            // ("POUCH FULL!" and "POUCH NEARLY FULL!" alike)
+            if (S.Shift != null && S.CargoUsed() < S.CargoCapacity * 0.9f) DropCallouts("POUCH ");
             if (_pendingCallouts.Count > 0 && _eventBanner.resolvedStyle.display != DisplayStyle.Flex
                 && (_liveCallouts.Count == 0 || Time.time - _liveCallouts[_liveCallouts.Count - 1].born > 1.4f))
             {

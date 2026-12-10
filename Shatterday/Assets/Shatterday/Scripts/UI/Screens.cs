@@ -263,7 +263,7 @@ namespace Shatterday.UI
             Line(scroll, "Ore brought home", Units(sum.cargoUnits + sum.holdUnits));
             // (part of the ore brought home, so say so: "110 brought home" beside "55 banked" read as a mismatch)
             if (sum.bankTrips > 0) Line(scroll, sum.bankTrips == 1 ? "…of it banked mid-shift (1 trip)" : $"…of it banked mid-shift ({sum.bankTrips} trips)", Units(sum.bankedUnits), "teal");
-            if (sum.closeCalls > 0 && sum.closeCallUnits >= 0.5f) Line(scroll, sum.closeCalls == 1 ? "Close call! Danger money" : $"Close calls! Danger money ×{sum.closeCalls}", $"+{sum.closeCallUnits:N0} ore", "orange");
+            if (sum.closeCalls > 0 && sum.closeCallUnits >= 0.5f) Line(scroll, sum.closeCalls == 1 ? "Close call bonus" : $"Close call bonus ×{sum.closeCalls}", $"+{sum.closeCallUnits:N0} ore", "orange");
             if (sum.lostUnits > 0.5f) Line(scroll, "Ore that didn't fit", Units(sum.lostUnits), "bad");
             if (sum.rubbleEarned > 0) Line(scroll, "Mossby bought the rubble", Money(sum.rubbleEarned), "gold");
             if (sum.requestDone) Line(scroll, "Clover's request", "+" + Money(sum.requestReward), "gold");
@@ -471,12 +471,18 @@ namespace Shatterday.UI
         static readonly List<(VisualElement el, float until)> _live = new List<(VisualElement, float)>();
         static GameRoot _game;
 
+        /// <summary>The toast stack (the HUD keeps world labels out from under it).</summary>
+        public static VisualElement Host => _host;
+
+        /// <summary>True = this (title, body) is already being said elsewhere on screen: don't toast it too.</summary>
+        public static System.Func<string, string, bool> Swallow;
+
         public static void Init(GameRoot game, VisualElement parent)
         {
             _game = game;
             _host = El("hud-toasts", parent);
             _host.pickingMode = PickingMode.Ignore;
-            game.Session.Toast += (t, b) => Push(t, b, t.Contains("!") && t != "NEW ORE!" ? null : null);
+            game.Session.Toast += (t, b) => { if (Swallow == null || !Swallow(t, b)) Push(t, b); };
             game.Session.AchievementUnlocked += id =>
             {
                 var a = Achievements.Get(id);
@@ -493,7 +499,9 @@ namespace Shatterday.UI
 
         public enum Anchor { TopRight, HubCenter, HubLeft }
 
-        /// <summary>Move the toast stack into whatever space the current screen leaves free.</summary>
+        /// <summary>Move the toast stack into whatever space the current screen leaves free. (HubCenter, the open
+        /// room, now docks under the top bar's right end: centred, it sat on the Grumble's brow and on the Turnip,
+        /// eval16 12_turnip_deck. The top-left belongs to the TODAY pill.)</summary>
         public static void Dock(Anchor a)
         {
             if (_host == null) return;
