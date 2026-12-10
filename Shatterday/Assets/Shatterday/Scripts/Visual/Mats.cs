@@ -42,7 +42,8 @@ namespace Shatterday.Visual
                 m.SetFloat("_Cutaway", 1f);
                 m.SetFloat("_RockDetail", 1f);
                 m.SetFloat("_BakedAO", 1f);
-                m.SetColor("_ShadowTint", new Color(0.45f, 0.42f, 0.6f));
+                // (a shade deeper than 0.45/0.42/0.6: the shadow side sat at half the lit side and slopes read flat)
+                m.SetColor("_ShadowTint", new Color(0.4f, 0.37f, 0.58f));
                 m.name = "Terrain (Toon)";
                 _cache["__terrain"] = m;
                 return m;
