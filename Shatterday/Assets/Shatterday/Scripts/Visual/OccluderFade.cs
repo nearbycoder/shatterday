@@ -1,0 +1,145 @@
+using System.Collections.Generic;
+using UnityEngine;
+
+namespace Shatterday.Visual
+{
+    /// <summary>
+    /// Ghosts registered props (alpha-blended clone of their toon material, <c>_Fade</c>) while they sit between the camera and
+    /// what it is looking at, instead of letting them block the shot or shove the camera into the subject.
+    /// Call <see cref="Tick"/> once per frame after the camera has moved.
+    /// </summary>
+    public class OccluderFade
+    {
+        class Item
+        {
+            public Transform root;
+            public Renderer[] rs;
+            public Material[][] shared;      // original materials while swapped for faded clones
+            public float fade = 1f;
+            public float applied = 1f;
+        }
+
+        static readonly int FadeId = Shader.PropertyToID("_Fade");
+        static readonly Dictionary<Material, Material> _ghost = new Dictionary<Material, Material>();
+
+        /// <summary>Transparent twin of a toon material (cached); depth-writing so the prop's own faces don't show through.</summary>
+        static Material Ghost(Material m)
+        {
+            if (!m) return m;
+            if (_ghost.TryGetValue(m, out var g) && g) return g;
+            if (!m.HasProperty(FadeId)) { _ghost[m] = m; return m; }
+            g = new Material(m) { name = m.name + " (ghost)" };
+            g.SetFloat("_SrcBlend", (float)UnityEngine.Rendering.BlendMode.SrcAlpha);
+            g.SetFloat("_DstBlend", (float)UnityEngine.Rendering.BlendMode.OneMinusSrcAlpha);
+            g.SetFloat("_ZWrite", 1);
+            g.SetFloat("_OutlineWidth", 0f);
+            g.renderQueue = (int)UnityEngine.Rendering.RenderQueue.Transparent - 10;
+            g.SetOverrideTag("RenderType", "Transparent");
+            _ghost[m] = g;
+            return g;
+        }
+        readonly List<Item> _items = new List<Item>();
+        readonly MaterialPropertyBlock _mpb = new MaterialPropertyBlock();
+
+        public float minFade = 0.22f;
+
+        public void Register(Transform root)
+        {
+            if (!root) return;
+            foreach (var it in _items) if (it.root == root) return;
+            _items.Add(new Item { root = root, rs = root.GetComponentsInChildren<Renderer>(true) });
+        }
+
+        /// <summary>Re-collect renderers (after spawning things under a registered root).</summary>
+        public void Rescan()
+        {
+            foreach (var it in _items)
+            {
+                if (!it.root) continue;
+                Apply(it, 1f);
+                it.rs = it.root.GetComponentsInChildren<Renderer>(true);
+                it.fade = 1f;
+            }
+        }
+
+        public void Unregister(Transform root)
+        {
+            for (int i = _items.Count - 1; i >= 0; i--)
+                if (_items[i].root == root) { Apply(_items[i], 1f); _items.RemoveAt(i); }
+        }
+
+        public void Clear()
+        {
+            foreach (var it in _items) Apply(it, 1f);
+            _items.Clear();
+        }
+
+        /// <summary>Fade whatever crosses the camera→focus segment (fattened by <paramref name="radius"/>); restore the rest.</summary>
+        public void Tick(Vector3 cam, Vector3 focus, float radius, float dt, Transform keep = null)
+        {
+            var seg = focus - cam;
+            float len = seg.magnitude;
+            var ray = new Ray(cam, len > 1e-4f ? seg / len : Vector3.forward);
+            for (int i = _items.Count - 1; i >= 0; i--)
+            {
+                var it = _items[i];
+                if (!it.root) { _items.RemoveAt(i); continue; }
+                bool block = false, near = false;
+                if (it.root != keep && it.root.gameObject.activeInHierarchy)
+                {
+                    foreach (var r in it.rs)
+                    {
+                        if (!r || !r.enabled || !r.gameObject.activeInHierarchy || r is ParticleSystemRenderer) continue;
+                        var b = r.bounds;
+                        b.Expand(radius * 2f);
+                        bool inside = b.Contains(cam);
+                        float d = 0f;
+                        if (inside || (b.IntersectRay(ray, out d) && d < len - 0.4f))
+                        {
+                            block = true;
+                            // right in front of the lens, even a faint ghost washes the whole frame out: all but vanish
+                            if (inside || d < 6f) { near = true; break; }
+                        }
+                    }
+                }
+                it.fade = Mathf.MoveTowards(it.fade, block ? (near ? 0.03f : minFade) : 1f, dt * (block ? 5f : 2.5f));
+                if (Mathf.Abs(it.fade - it.applied) > 0.01f || (it.fade >= 1f && it.applied < 1f)) Apply(it, it.fade);
+            }
+        }
+
+        void Apply(Item it, float f)
+        {
+            it.applied = f;
+            bool on = f < 0.999f;
+            if (on && it.shared == null)
+            {
+                it.shared = new Material[it.rs.Length][];
+                for (int i = 0; i < it.rs.Length; i++)
+                {
+                    var r = it.rs[i];
+                    if (!r || r is ParticleSystemRenderer) continue;
+                    var src = r.sharedMaterials;
+                    it.shared[i] = src;
+                    var g = new Material[src.Length];
+                    for (int k = 0; k < src.Length; k++) g[k] = Ghost(src[k]);
+                    r.sharedMaterials = g;
+                }
+            }
+            for (int i = 0; i < it.rs.Length; i++)
+            {
+                var r = it.rs[i];
+                if (!r || r is ParticleSystemRenderer) continue;
+                if (!on)
+                {
+                    r.SetPropertyBlock(null);
+                    if (it.shared != null && it.shared[i] != null) r.sharedMaterials = it.shared[i];
+                    continue;
+                }
+                r.GetPropertyBlock(_mpb);
+                _mpb.SetFloat(FadeId, f);
+                r.SetPropertyBlock(_mpb);
+            }
+            if (!on) it.shared = null;
+        }
+    }
+}

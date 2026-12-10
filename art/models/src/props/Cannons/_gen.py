@@ -10,6 +10,7 @@ BaseRing = m_tangerine(torus(0.76 * S, 0.05 * S, segs=10, rings=4, at=(0, 0, 0.3
 BaseLights = m_glowteal([sphere(0.05 * S, segs=6, rings=3, at=(0.78 * S * cos(pi / 4 + pi / 2 * i), 0.78 * S * sin(pi / 4 + pi / 2 * i), 0.15 * S)) for i in range(4)])
 Turret = m_plum(cyl(0.6 * S, 0.22 * S, segs=10, z0=0.34 * S) | bevel(top_rim, 0.04 * S) | add([box(0.14 * S, 0.36 * S, TH - 0.4 * S, at=((0.42 + 0.0 * i) * S * (2 * i - 1), 0, 0.5 * S + (TH - 0.4 * S) / 2)) | bevel(all, 0.03 * S) for i in range(2)]))
 Trunnions = m_tangerine([cyl(0.13 * S, 0.1 * S, segs=8, axis=x, at=(0.5 * S * (2 * i - 1), 0, TH)) for i in range(2)])
+Axle = m_steel(cyl(0.05 * S, 0.98 * S, segs=8, axis=x, at=(0, 0, TH)))
 '''
 
 CANNONS = {
@@ -78,12 +79,12 @@ for name, c in CANNONS.items():
     pt = [0, 0, round(0.34 * S, 4)]
     pb = [0, 0, TH]
     attach = {"Trunnions": "Turret"}
-    attach.update({p: "Barrel" for p in c["battach"]})
+    attach.update({p: "Barrel" for p in c["battach"] + ["Axle"]})
     locs = {"Muzzle": {"at": c["muzzle"], "parent": "Barrel"}}
     for k, v in c.get("locs", {}).items():
         locs[k] = {"at": [round(x, 4) for x in v], "parent": "Barrel"}
     meta = {"budget": 2500, "kind": "ground", "allow_offcentre": True, "require": ["Base", "Turret", "Barrel", "Muzzle"],
-            "pivots": dict({"Turret": pt, "Barrel": pb, "Trunnions": pb}, **{p: pb for p in c["battach"]}),
+            "pivots": dict({"Turret": pt, "Barrel": pb, "Trunnions": pb, "Axle": pb}, **{p: pb for p in c["battach"]}),
             "parents": {"Barrel": "Turret"},
             "locators": locs,
             "rig": {"root": "Base", "attach": attach,

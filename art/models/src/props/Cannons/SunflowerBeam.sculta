@@ -24,6 +24,11 @@
 #@    0,
 #@    1.75
 #@   ],
+#@   "Axle": [
+#@    0,
+#@    0,
+#@    1.75
+#@   ],
 #@   "Petals": [
 #@    0,
 #@    0,
@@ -59,7 +64,8 @@
 #@    "Trunnions": "Turret",
 #@    "Petals": "Barrel",
 #@    "SeedFace": "Barrel",
-#@    "SunCore": "Barrel"
+#@    "SunCore": "Barrel",
+#@    "Axle": "Barrel"
 #@   },
 #@   "joints": [
 #@    {
@@ -121,6 +127,7 @@ BaseRing = m_tangerine(torus(0.76 * S, 0.05 * S, segs=10, rings=4, at=(0, 0, 0.3
 BaseLights = m_glowteal([sphere(0.05 * S, segs=6, rings=3, at=(0.78 * S * cos(pi / 4 + pi / 2 * i), 0.78 * S * sin(pi / 4 + pi / 2 * i), 0.15 * S)) for i in range(4)])
 Turret = m_plum(cyl(0.6 * S, 0.22 * S, segs=10, z0=0.34 * S) | bevel(top_rim, 0.04 * S) | add([box(0.14 * S, 0.36 * S, TH - 0.4 * S, at=((0.42 + 0.0 * i) * S * (2 * i - 1), 0, 0.5 * S + (TH - 0.4 * S) / 2)) | bevel(all, 0.03 * S) for i in range(2)]))
 Trunnions = m_tangerine([cyl(0.13 * S, 0.1 * S, segs=8, axis=x, at=(0.5 * S * (2 * i - 1), 0, TH)) for i in range(2)])
+Axle = m_steel(cyl(0.05 * S, 0.98 * S, segs=8, axis=x, at=(0, 0, TH)))
 Barrel = m_brown(cyl(0.6, 0.18, segs=12, axis=y, at=(0, 0.5, TH)) | bevel(sharp, 0.05) | add(cyl(0.16, 0.5, segs=8, axis=y, at=(0, 0.2, TH))))
 Petals = m_hazard([sphere(1, segs=6, rings=3) | scale(0.17, 0.03, 0.4) | move(0, 0.47, 0.85) | rot(0, 30 * i, 0) | move(0, 0, TH) for i in range(12)])
 SeedFace = m_wood([sphere(0.06, segs=5, rings=3, at=(0.38 * cos(pi / 4 * i), 0.6, TH + 0.38 * sin(pi / 4 * i))) for i in range(8)])

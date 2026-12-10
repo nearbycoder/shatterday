@@ -42,6 +42,7 @@ namespace Shatterday.Player
 
         void Update()
         {
+            using var __probe = Shatterday.Core.Telemetry.Watch("MiningTool.Update");
             if (session?.Shift == null || pip == null) return;
             UpdateTarget();
             bool wantMine = controlsEnabled && input != null && input.mine;
@@ -74,17 +75,22 @@ namespace Shatterday.Player
         public const float MoonmilkPopCooldown = 1.5f;
         public const float MoonmilkPopRadius = 2.4f;
 
+        /// <summary>True while the reticle rests on the landing pad (nothing to dig there).</summary>
+        public bool OnPad { get; private set; }
+
         void UpdateTarget()
         {
-            HasTarget = false;
+            HasTarget = false; OnPad = false;
             TargetTooHard = false;
             if (cam == null) return;
             var ct = cam.transform;
             float reach = session.ToolReach + 0.8f;
             // start the ray level with Pip so terrain behind Pip never counts
             var pipPos = pip.transform.position + pip.Up * 0.8f;
-            var ro = ct.position;
-            var rd = ct.forward;
+            // the camera rig's aim ray: from the lens for level aims, from over Pip's shoulder when aiming down
+            var ro = cam.AimOrigin;
+            var rd = cam.AimDir;
+            if (rd.sqrMagnitude < 0.5f) { ro = ct.position; rd = ct.forward; }
             float along = Vector3.Dot(pipPos - ro, rd);
             var start = ro + rd * Mathf.Max(0, along - 0.5f);
             float maxDist = reach + 1.0f;
@@ -110,6 +116,8 @@ namespace Shatterday.Player
             if (HasTarget)
             {
                 TargetMaterial = world.DominantMaterialNear(TargetPoint, 1.2f);
+                // the landing pad isn't a target at all: no swing, no "it doesn't budge" scolding
+                if (TargetMaterial == VoxelMaterials.Padstone) { HasTarget = false; OnPad = true; return; }
                 TargetTooHard = VoxelMaterials.Get(TargetMaterial).hardness > session.ToolTier;
             }
         }
@@ -140,6 +148,8 @@ namespace Shatterday.Player
             LastHitTime = Time.time;
             if (_result.totalRemoved <= 0 && _result.blockedByHardness > 0)
             {
+                // grazing the landing pad's edge isn't a mistake worth a red message: just nothing happens
+                if (_result.hardestBlockedMaterial == VoxelMaterials.Padstone) return;
                 if (_blockedMsgTimer <= 0)
                 {
                     BlockedByHardness?.Invoke(_result.hardestBlockedMaterial);
@@ -148,7 +158,7 @@ namespace Shatterday.Player
                 return;
             }
 
-            float yield = session.Shift.groove; // crits already dig 3x the rock
+            float yield = session.Shift.groove * session.DeepMul; // crits already dig 3x the rock; deep veins are richer
             if (crit) session.Shift.crits++;
             // From the Deep curios drop while mining their ore
             CurioDrops.Roll(session, _result);

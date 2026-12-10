@@ -154,6 +154,7 @@ namespace Shatterday.Visual
 
         void LateUpdate()
         {
+            using var __probe = Shatterday.Core.Telemetry.Watch("TurnipDeck.LateUpdate");
             float dt = Time.deltaTime;
             foreach (var g in _guns)
             {

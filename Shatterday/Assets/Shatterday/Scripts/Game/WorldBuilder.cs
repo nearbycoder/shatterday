@@ -22,6 +22,7 @@ namespace Shatterday.Game
             var w = go.AddComponent<VoxelWorld>();
             w.terrainMaterial = Mats.Terrain;
             w.Allocate(Chunks, VoxelSize);
+            go.AddComponent<OreCrystals>().world = w;
             return w;
         }
 
@@ -30,6 +31,7 @@ namespace Shatterday.Game
         {
             var s = session.S;
             AsteroidGenerator.Generate(w, new AsteroidGenerator.Settings { seed = s.seed, radius = Radius });
+            w.ClearWear();
             s.pads.Clear(); s.padUps.Clear();
             foreach (var site in session.Data.sites)
             {
@@ -41,6 +43,7 @@ namespace Shatterday.Game
                 s.pads.Add(p + up * 0.5f);
                 s.padUps.Add(up);
             }
+            Geodes.Stamp(w, s);
             w.BuildAll();
             s.initialVolume = w.InitialVolume;
             s.remainingVolume = w.RemainingVolume;

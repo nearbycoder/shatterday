@@ -6,6 +6,8 @@ namespace Shatterday.Core
 {
     [Serializable] public class LevelEntry { public string id; public int level; }
     [Serializable] public class CountEntry { public string id; public int count; }
+    /// <summary>A jackpot geode (see Game/Geodes.cs): hollow, crystal-lined, with a cache of rarer ore inside.</summary>
+    [Serializable] public class GeodeState { public Vector3 pos; public float radius; public byte material, cache; public bool cracked; }
 
     [Serializable]
     public class RequestState
@@ -69,6 +71,8 @@ namespace Shatterday.Core
         public int site;
         public int requestsCompleted;
         public int blackouts;
+        public int milestone = -1;
+        public string lastEvent = "";  // next rung of the dig ladder (-1 = old save: catch up silently)
         public double initialVolume;
         public double remainingVolume;
         public float dugByHandTotal, dugByAutoTotal;
@@ -76,10 +80,13 @@ namespace Shatterday.Core
         public float emaDug = 40, emaOreUnits = 30, emaDistance = 120;
         public List<DayStat> history = new List<DayStat>();
         public bool won, lost;
+        public int cracksSeen;      // how many of the Grumble's progress cracks the player has been shown
         public int ngPlus;          // New Game+ round (0 = first run); curios + achievements carry over
         public List<Vector3> pads = new List<Vector3>();     // landing pad surface points (world space, asteroid at origin)
         public List<Vector3> padUps = new List<Vector3>();
         public List<Vector3> flags3d = new List<Vector3>();  // breadcrumb flags planted on the rock
+        public List<GeodeState> geodes = new List<GeodeState>();
+        public int geodesCracked;
         public long savedAtUnix;
 
         public int Level(string id)

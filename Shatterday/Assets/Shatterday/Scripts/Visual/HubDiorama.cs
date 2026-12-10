@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using Shatterday.Core;
+using Shatterday.Voxel;
 using UnityEngine;
 using UnityEngine.Rendering;
 
@@ -16,7 +17,8 @@ namespace Shatterday.Visual
         /// <summary>Where the room hangs: framed so the Grumble's eyes peer over the far wall and its mouth fills the window.</summary>
         public const float Distance = 142.4f, Lift = 13.5f;
         static readonly Vector3 OverviewCam = new Vector3(0f, 3.9f, -3.0f);
-        static readonly Vector3 OverviewLook = new Vector3(0f, 2.4f, 6.5f);
+        // (tilted up a touch: the top bar was cropping the brow and crystals off the Grumble peering in)
+        static readonly Vector3 OverviewLook = new Vector3(0f, 2.85f, 6.5f);
         static readonly Vector3 PipHome = new Vector3(1.0f, 0f, 3.6f);
 
         static readonly (string station, string spot, string model)[] Props =
@@ -58,6 +60,12 @@ namespace Shatterday.Visual
         string _buddyKey = "";
 
         public bool Built => _room != null;
+
+        // props that wander into a station close-up dissolve instead of walling off the shot
+        readonly OccluderFade _fader = new OccluderFade();
+        Transform _focusProp;
+        Vector3 _focusLook;
+        bool _focusOn;
 
         public static HubDiorama Create(Transform parent, Vector3 asteroidCenter, GameSession session)
         {
@@ -168,9 +176,268 @@ namespace Shatterday.Visual
             // a low hearth glow by the kettle and bunk so the floor isn't one flat purple
             AddLamp(new Vector3(-3.2f, 0.9f, 1.4f), 5.5f, 1.6f, new Color(1f, 0.62f, 0.32f));
             AddLamp(new Vector3(3.4f, 0.9f, 1.0f), 5.5f, 1.4f, new Color(1f, 0.66f, 0.38f));
+            Dress();
 
             foreach (var c in GetComponentsInChildren<Collider>(true)) Destroy(c);
+            foreach (var kv in _props) _fader.Register(kv.Value);
+            _fader.Register(_buddyRoot);
             ResetDay();
+        }
+
+        // ─────────────────────────── cosy clutter ───────────────────────────
+        // The room model is a clean shell; this dresses it like somewhere a grandma and a tiny miner live:
+        // string lights round the wall top, warm sconces, shelves of glowing ore jars, potted plants, crates and
+        // framed doodles. All cheap primitives in the toon material, placed by angle around the round wall
+        // (0° = the window, +90° = the trade-counter side), in the gaps between the stations.
+        const float WallR = 6.95f;
+
+        static Vector3 OnWall(float deg, float y, float inset = 0f)
+        {
+            float a = deg * Mathf.Deg2Rad;
+            float r = WallR - inset;
+            return new Vector3(Mathf.Sin(a) * r, y, Mathf.Cos(a) * r);
+        }
+
+        static Quaternion FacingIn(float deg) => Quaternion.LookRotation(-new Vector3(Mathf.Sin(deg * Mathf.Deg2Rad), 0f, Mathf.Cos(deg * Mathf.Deg2Rad)), Vector3.up);
+
+        Transform Prim(PrimitiveType type, Transform parent, Vector3 pos, Vector3 scale, Material m, Quaternion? rot = null)
+        {
+            var t = Placeholders.Prim(type, parent, pos, scale, m).transform;
+            if (rot.HasValue) t.localRotation = rot.Value;
+            return t;
+        }
+
+        /// <summary>
+        /// Wood wainscot round the lower wall (planks in three tones over a dark backing, with a rail on top), so the
+        /// shell reads as a lived-in cabin instead of a flat painted drum. One vertex-coloured mesh, one draw.
+        /// </summary>
+        void Wainscot(Transform root)
+        {
+            var v = new List<Vector3>(); var n = new List<Vector3>(); var c = new List<Color32>(); var uv = new List<Vector2>(); var t = new List<int>();
+            void Quad(Vector3 a, Vector3 b, Vector3 cc, Vector3 d, Vector3 nrm, Color32 col)
+            {
+                int i = v.Count;
+                v.Add(a); v.Add(b); v.Add(cc); v.Add(d);
+                for (int k = 0; k < 4; k++) { n.Add(nrm); c.Add(col); uv.Add(new Vector2(1f, 0f)); }
+                t.Add(i); t.Add(i + 1); t.Add(i + 2); t.Add(i); t.Add(i + 2); t.Add(i + 3);
+            }
+            Vector3 P(float deg, float y, float inset) => OnWall(deg, y, inset);
+            Vector3 In(float deg) => -new Vector3(Mathf.Sin(deg * Mathf.Deg2Rad), 0f, Mathf.Cos(deg * Mathf.Deg2Rad));
+            Color32[] tones = { new Color32(150, 98, 64, 0), new Color32(138, 88, 58, 0), new Color32(160, 108, 70, 0) };
+            var backing = new Color32(74, 46, 36, 0);
+            var rail = new Color32(96, 60, 42, 0);
+            const float a0 = 31f, a1 = 329f, top = 1.12f;
+            float plankDeg = 0.4f / WallR * Mathf.Rad2Deg, gapDeg = 0.03f / WallR * Mathf.Rad2Deg;
+            int idx = 0;
+            for (float d = a0; d < a1 - 0.01f; d += plankDeg)
+            {
+                float e = Mathf.Min(a1, d + plankDeg);
+                float m = (d + e) * 0.5f;
+                // backing strip (shows in the gaps)
+                Quad(P(d, 0f, 0.02f), P(d, top + 0.14f, 0.02f), P(e, top + 0.14f, 0.02f), P(e, 0f, 0.02f), In(m), backing);
+                // the plank, a hair proud of the backing
+                Quad(P(d + gapDeg, 0.03f, 0.05f), P(d + gapDeg, top, 0.05f), P(e - gapDeg, top, 0.05f), P(e - gapDeg, 0.03f, 0.05f), In(m), tones[(idx * 7 + idx / 3) % 3]);
+                // rail: a front face and a top face
+                Quad(P(d, top, 0.11f), P(d, top + 0.14f, 0.11f), P(e, top + 0.14f, 0.11f), P(e, top, 0.11f), In(m), rail);
+                Quad(P(d, top + 0.14f, 0.11f), P(d, top + 0.14f, 0.02f), P(e, top + 0.14f, 0.02f), P(e, top + 0.14f, 0.11f), Vector3.up, new Color32(118, 76, 52, 0));
+                idx++;
+            }
+            var mesh = new Mesh { name = "Wainscot" };
+            mesh.SetVertices(v); mesh.SetNormals(n); mesh.SetColors(c); mesh.SetUVs(0, uv); mesh.SetTriangles(t, 0);
+            mesh.RecalculateBounds();
+            var go = new GameObject("Wainscot");
+            go.transform.SetParent(root, false);
+            go.AddComponent<MeshFilter>().sharedMesh = mesh;
+            var mr = go.AddComponent<MeshRenderer>();
+            var mat = new Material(Mats.Terrain) { name = "Wainscot" };
+            foreach (var k in new[] { "_OreFlecks", "_Cutaway", "_RockDetail", "_BakedAO" }) mat.SetFloat(k, 0f);
+            mat.SetFloat("_RimStrength", 0.12f);
+            mat.SetFloat("_Cull", 0f);
+            mr.sharedMaterial = mat;
+            mr.shadowCastingMode = ShadowCastingMode.Off;
+        }
+
+        /// <summary>
+        /// An observation dome over the room: brass ribs arching from the wall top to a crown ring, with the
+        /// faintest glass between them, so the open top reads as a window on the sky (and on the Grumble).
+        /// </summary>
+        void Dome(Transform root)
+        {
+            var v = new List<Vector3>(); var t = new List<int>();
+            const float baseY = 4.55f, rise = 3.3f, crown = 0.85f;
+            void Tube(List<Vector3> path, float r)
+            {
+                const int sides = 6;
+                int start = v.Count;
+                for (int i = 0; i < path.Count; i++)
+                {
+                    var fwd = (path[Mathf.Min(i + 1, path.Count - 1)] - path[Mathf.Max(i - 1, 0)]).normalized;
+                    var a = Vector3.Cross(fwd, Mathf.Abs(fwd.y) < 0.9f ? Vector3.up : Vector3.right).normalized;
+                    var b = Vector3.Cross(fwd, a);
+                    for (int k = 0; k < sides; k++)
+                    {
+                        float ang = k * Mathf.PI * 2f / sides;
+                        v.Add(path[i] + (a * Mathf.Cos(ang) + b * Mathf.Sin(ang)) * r);
+                    }
+                }
+                for (int i = 0; i < path.Count - 1; i++)
+                    for (int k = 0; k < sides; k++)
+                    {
+                        int a0 = start + i * sides + k, a1 = start + i * sides + (k + 1) % sides;
+                        int b0 = a0 + sides, b1 = a1 + sides;
+                        t.Add(a0); t.Add(b0); t.Add(a1); t.Add(a1); t.Add(b0); t.Add(b1);
+                    }
+            }
+            Vector3 Arc(float deg, float k)
+            {
+                // from the wall top (k=0) up to the crown ring (k=1)
+                float r = Mathf.Lerp(WallR - 0.05f, crown, Mathf.Sin(k * Mathf.PI * 0.5f));
+                float y = baseY + rise * Mathf.Sin(Mathf.Pow(k, 0.85f) * Mathf.PI * 0.5f);
+                float a = deg * Mathf.Deg2Rad;
+                return new Vector3(Mathf.Sin(a) * r, y, Mathf.Cos(a) * r);
+            }
+            var path = new List<Vector3>();
+            for (int rib = 0; rib < 10; rib++)
+            {
+                path.Clear();
+                float deg = rib * 36f + 18f;
+                for (int i = 0; i <= 16; i++) path.Add(Arc(deg, i / 16f));
+                Tube(path, 0.075f);
+            }
+            foreach (var (k, r) in new[] { (0f, 0.11f), (0.55f, 0.06f), (1f, 0.1f) })
+            {
+                path.Clear();
+                for (int i = 0; i <= 60; i++) path.Add(Arc(i * 6f, k));
+                Tube(path, r);
+            }
+            var mesh = new Mesh { name = "DomeRibs" };
+            mesh.SetVertices(v); mesh.SetTriangles(t, 0);
+            mesh.RecalculateNormals(); mesh.RecalculateBounds();
+            var go = new GameObject("DomeRibs");
+            go.transform.SetParent(root, false);
+            go.AddComponent<MeshFilter>().sharedMesh = mesh;
+            var mr = go.AddComponent<MeshRenderer>();
+            var brass = new Material(Mats.Toon(new Color(0.78f, 0.6f, 0.36f))) { name = "DomeBrass" };
+            brass.SetFloat("_Cull", 0f);
+            mr.sharedMaterial = brass;
+            mr.shadowCastingMode = ShadowCastingMode.Off;
+
+            // the glass: a faint, cool skin on the same curve
+            var gv = new List<Vector3>(); var gt = new List<int>();
+            const int seg = 48, rings = 10;
+            for (int j = 0; j <= rings; j++)
+                for (int i = 0; i <= seg; i++) gv.Add(Arc(i * 360f / seg, j / (float)rings));
+            for (int j = 0; j < rings; j++)
+                for (int i = 0; i < seg; i++)
+                {
+                    int a = j * (seg + 1) + i, b = a + seg + 1;
+                    gt.Add(a); gt.Add(a + 1); gt.Add(b); gt.Add(a + 1); gt.Add(b + 1); gt.Add(b);
+                }
+            var gm = new Mesh { name = "DomeGlass" };
+            gm.SetVertices(gv); gm.SetTriangles(gt, 0);
+            gm.RecalculateNormals(); gm.RecalculateBounds();
+            var gg = new GameObject("DomeGlass");
+            gg.transform.SetParent(root, false);
+            gg.AddComponent<MeshFilter>().sharedMesh = gm;
+            var gr = gg.AddComponent<MeshRenderer>();
+            var glassMat = new Material(Mats.Toon(new Color(0.7f, 0.85f, 1f), null, 0.07f)) { name = "DomeGlass" };
+            glassMat.SetFloat("_Cull", 0f);
+            gr.sharedMaterial = glassMat;
+            gr.shadowCastingMode = ShadowCastingMode.Off;
+        }
+
+        void Dress()
+        {
+            var root = new GameObject("Clutter").transform;
+            root.SetParent(transform, false);
+            Wainscot(root);
+            Dome(root);
+            var wood = Mats.Toon(new Color(0.58f, 0.38f, 0.24f));
+            var woodDark = Mats.Toon(new Color(0.36f, 0.22f, 0.15f));
+            var cream = Mats.Toon(new Color(0.95f, 0.89f, 0.76f));
+            var terracotta = Mats.Toon(new Color(0.8f, 0.45f, 0.3f));
+            var leaf = Mats.Toon(new Color(0.42f, 0.7f, 0.38f));
+            var leafDark = Mats.Toon(new Color(0.28f, 0.55f, 0.32f));
+            var glass = Mats.Toon(new Color(0.78f, 0.92f, 1f), null, 0.35f);
+
+            // string lights: a sagging garland of bulbs round the wall top, skipping the window
+            Color[] bulbs = { new Color(1f, 0.8f, 0.45f), new Color(1f, 0.55f, 0.7f), new Color(0.45f, 0.95f, 0.85f), new Color(1f, 0.9f, 0.55f) };
+            var bulbMats = new Material[bulbs.Length];
+            for (int i = 0; i < bulbs.Length; i++) bulbMats[i] = Mats.Toon(bulbs[i], bulbs[i] * 1.6f);
+            var cord = Mats.Toon(new Color(0.12f, 0.1f, 0.14f));
+            int bi = 0;
+            for (float deg = 28f; deg <= 332f; deg += 7.5f)
+            {
+                float seg = (deg - 28f) % 37.5f / 37.5f;                    // a swag every five bulbs
+                float y = 4.25f - Mathf.Sin(seg * Mathf.PI) * 0.38f;
+                Prim(PrimitiveType.Sphere, root, OnWall(deg, y, 0.12f), Vector3.one * 0.11f, bulbMats[bi++ % bulbMats.Length]);
+                Prim(PrimitiveType.Cylinder, root, OnWall(deg, y + 0.08f, 0.12f), new Vector3(0.02f, 0.05f, 0.02f), cord);
+            }
+
+            // wall sconces between the stations, each with a warm cup of light
+            var sconceGlow = Mats.Toon(new Color(1f, 0.82f, 0.5f), new Color(1f, 0.7f, 0.35f) * 1.4f);
+            foreach (float deg in new[] { 45f, -55f, 88f, -93f, 128f, -128f })
+            {
+                var p = OnWall(deg, 2.75f, 0.1f);
+                Prim(PrimitiveType.Cube, root, OnWall(deg, 2.6f, 0.04f), new Vector3(0.26f, 0.08f, 0.14f), woodDark, FacingIn(deg));
+                Prim(PrimitiveType.Sphere, root, p, new Vector3(0.24f, 0.2f, 0.24f), sconceGlow);
+            }
+
+            // shelves of ore jars (each jar a glass cylinder with a glowing gem inside)
+            byte[] jarOres = { VoxelMaterials.Frostcandy, VoxelMaterials.Rustroot, VoxelMaterials.Starjam, VoxelMaterials.Sugarglass, VoxelMaterials.Glowmoss, VoxelMaterials.Voidberry, VoxelMaterials.Pebblite };
+            int jo = 0;
+            foreach (float deg in new[] { 92f, -92f, 162f, -162f })
+            {
+                for (int level = 0; level < 2; level++)
+                {
+                    float y = 1.75f + level * 0.62f;
+                    Prim(PrimitiveType.Cube, root, OnWall(deg, y, 0.2f), new Vector3(1.3f, 0.06f, 0.34f), wood, FacingIn(deg));
+                    var right = Quaternion.Euler(0f, deg + 90f, 0f) * Vector3.forward;
+                    for (int k = -1; k <= 1; k++)
+                    {
+                        if ((level + k + (int)deg) % 4 == 0) continue;   // a gap here and there
+                        var basePos = OnWall(deg, y + 0.03f, 0.22f) + right * (k * 0.4f);
+                        Color oc = VoxelMaterials.Get(jarOres[jo++ % jarOres.Length]).color; oc.a = 1f;
+                        float h = 0.26f + ((jo * 37) % 5) * 0.02f;
+                        Prim(PrimitiveType.Sphere, root, basePos + Vector3.up * h * 0.38f, Vector3.one * 0.13f, Mats.Toon(oc, oc * 0.9f));
+                        Prim(PrimitiveType.Cylinder, root, basePos + Vector3.up * h * 0.5f, new Vector3(0.2f, h * 0.5f, 0.2f), glass);
+                        Prim(PrimitiveType.Cylinder, root, basePos + Vector3.up * (h + 0.02f), new Vector3(0.21f, 0.025f, 0.21f), woodDark);
+                    }
+                }
+            }
+
+            // potted plants: a terracotta pot and a few round leafy clumps
+            foreach (var (deg, s) in new[] { (-50f, 1f), (52f, 0.8f), (-100f, 0.9f), (100f, 1.1f), (170f, 0.75f) })
+            {
+                var p = OnWall(deg, 0f, 0.55f);
+                Prim(PrimitiveType.Cylinder, root, p + Vector3.up * 0.22f * s, new Vector3(0.44f, 0.22f, 0.44f) * s, terracotta);
+                Prim(PrimitiveType.Sphere, root, p + Vector3.up * 0.62f * s, new Vector3(0.62f, 0.5f, 0.62f) * s, leaf);
+                Prim(PrimitiveType.Sphere, root, p + new Vector3(0.16f, 0.88f, 0.05f) * s, new Vector3(0.42f, 0.4f, 0.42f) * s, leafDark);
+                Prim(PrimitiveType.Sphere, root, p + new Vector3(-0.14f, 0.82f, -0.08f) * s, new Vector3(0.36f, 0.34f, 0.36f) * s, leaf);
+            }
+
+            // crates by the trade counter and the teacup pad
+            foreach (var (deg, inset, size, yaw, stack) in new[] { (75f, 1.0f, 0.62f, 12f, true), (-170f, 1.2f, 0.55f, -20f, false), (195f, 1.6f, 0.5f, 35f, false) })
+            {
+                var p = OnWall(deg, 0f, inset);
+                Prim(PrimitiveType.Cube, root, p + Vector3.up * size * 0.5f, Vector3.one * size, wood, Quaternion.Euler(0f, yaw, 0f));
+                Prim(PrimitiveType.Cube, root, p + Vector3.up * size * 0.5f, new Vector3(size * 1.02f, size * 0.12f, size * 1.02f), woodDark, Quaternion.Euler(0f, yaw, 0f));
+                if (stack) Prim(PrimitiveType.Cube, root, p + Vector3.up * size * 1.35f, Vector3.one * size * 0.72f, wood, Quaternion.Euler(0f, yaw + 25f, 0f));
+            }
+
+            // framed doodles on the upper wall (Pip's drawings of the Grumble, a turnip, a star)
+            Color[] art = { new Color(0.75f, 0.6f, 0.8f), new Color(0.98f, 0.78f, 0.4f), new Color(0.5f, 0.82f, 0.86f) };
+            float[] frames = { 38f, -40f, 66f };
+            for (int i = 0; i < frames.Length; i++)
+            {
+                float deg = frames[i];
+                Prim(PrimitiveType.Cube, root, OnWall(deg, 3.15f, 0.03f), new Vector3(0.78f, 0.62f, 0.05f), woodDark, FacingIn(deg));
+                Prim(PrimitiveType.Cube, root, OnWall(deg, 3.15f, 0.06f), new Vector3(0.62f, 0.46f, 0.03f), cream, FacingIn(deg));
+                Prim(PrimitiveType.Sphere, root, OnWall(deg, 3.12f, 0.08f), new Vector3(0.3f, 0.26f, 0.04f), Mats.Toon(art[i]), FacingIn(deg));
+            }
+
+            foreach (var c in root.GetComponentsInChildren<Collider>(true)) Destroy(c);
+            foreach (var r in root.GetComponentsInChildren<Renderer>(true)) r.shadowCastingMode = ShadowCastingMode.Off;
         }
 
         void AddLamp(Vector3 local, float range, float intensity, Color? color = null)
@@ -253,6 +520,19 @@ namespace Shatterday.Visual
 
         // ─────────────────────────── curio cabinet ───────────────────────────
         readonly Dictionary<string, GameObject> _shelfItems = new Dictionary<string, GameObject>();
+        readonly Dictionary<string, GameObject> _shelfGhosts = new Dictionary<string, GameObject>();
+        static Material _silhouette;
+        static Material Silhouette
+        {
+            get
+            {
+                if (_silhouette) return _silhouette;
+                _silhouette = Mats.Toon(new Color(0.2f, 0.16f, 0.3f), new Color(0.06f, 0.05f, 0.1f));
+                _silhouette.SetFloat("_OutlineWidth", 0f);
+                _silhouette.name = "Curio Silhouette";
+                return _silhouette;
+            }
+        }
 
         /// <summary>Every curio you've found stands on its set's shelf (Shelf_0..6); the Grumble's tooth crowns the cabinet.</summary>
         public void RefreshCurios()
@@ -270,15 +550,38 @@ namespace Shatterday.Visual
                     var c = set.items[k];
                     bool have = session.S.finds.Contains(c.id);
                     _shelfItems.TryGetValue(c.id, out var go);
-                    if (!have) { if (go) go.SetActive(false); continue; }
+                    _shelfGhosts.TryGetValue(c.id, out var ghost);
+                    float sz = Mathf.Min(0.34f, step * (n > 4 ? 1.35f : 1.05f));
+                    var lp = new Vector3((k - (n - 1) * 0.5f) * step, 0f, n > 4 ? (k % 2 == 0 ? 0.06f : -0.06f) : 0f);
+                    var lr = Quaternion.Euler(0f, 180f + (k * 37 % 50 - 25), 0f);
+                    if (!have)
+                    {
+                        if (go) go.SetActive(false);
+                        // the ones still out there stand as dusky silhouettes: a collection you can see filling up
+                        if (!ghost)
+                        {
+                            ghost = SpawnCurio(c.id, shelf, sz);
+                            if (!ghost) continue;
+                            foreach (var r in ghost.GetComponentsInChildren<Renderer>(true))
+                            {
+                                var mats = r.sharedMaterials;
+                                for (int q = 0; q < mats.Length; q++) mats[q] = Silhouette;
+                                r.sharedMaterials = mats;
+                                r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                            }
+                            ghost.transform.localPosition = lp; ghost.transform.localRotation = lr;
+                            _shelfGhosts[c.id] = ghost;
+                        }
+                        ghost.SetActive(true);
+                        continue;
+                    }
+                    if (ghost) ghost.SetActive(false);
                     if (!go)
                     {
-                        // as big as the shelf gap allows; long sets stand in two staggered rows so they can overlap sideways
-                        go = SpawnCurio(c.id, shelf, Mathf.Min(0.24f, step * (n > 4 ? 1.2f : 0.92f)));
+                        go = SpawnCurio(c.id, shelf, sz);
                         if (!go) continue;
-                        float row = n > 4 ? (k % 2 == 0 ? 0.05f : -0.05f) : 0f;
-                        go.transform.localPosition = new Vector3((k - (n - 1) * 0.5f) * step, 0f, row);
-                        go.transform.localRotation = Quaternion.Euler(0f, 180f + Random.Range(-25f, 25f), 0f);
+                        go.transform.localPosition = lp;
+                        go.transform.localRotation = lr;
                         _shelfItems[c.id] = go;
                     }
                     go.SetActive(true);
@@ -329,6 +632,9 @@ namespace Shatterday.Visual
             if (station == "trade") { MossbyDo("Wave"); }
             RefreshBuddies();
             RefreshTool();
+            _focusOn = station != null && _props.TryGetValue(station, out _focusProp);
+            if (!_focusOn) _focusProp = null;
+            _fader.Rescan();
             if (station == null || !_props.TryGetValue(station, out var prop) || !_pip) return;
             Vector3 goal; Vector3 face;
             var cust = PipVisual.FindDeep(prop, "CustomerSpot") ?? PipVisual.FindDeep(prop, "UserSpot") ?? PipVisual.FindDeep(prop, "ViewerSpot");
@@ -353,11 +659,17 @@ namespace Shatterday.Visual
             if (station != null && _props.TryGetValue(station, out var prop))
             {
                 var up = transform.up;
-                var fwd = Vector3.ProjectOnPlane(prop.forward, up).normalized;
+                // shoot from the room's middle (the telescope faces out of the window, so its own forward would
+                // put the camera outside the wall); lean toward the prop's front when it faces the room anyway
+                var toCenter = Vector3.ProjectOnPlane(transform.position - prop.position, up).normalized;
+                var front = Vector3.ProjectOnPlane(prop.forward, up).normalized;
+                var fwd = Vector3.Dot(front, toCenter) > 0.2f ? Vector3.Slerp(toCenter, front, 0.4f).normalized : toCenter;
                 bool cabinet = station == "curios";   // shelves are full of tiny things: come closer
-                look = prop.position + up * (cabinet ? 1.3f : 1.15f);
-                pos = look + fwd * (cabinet ? 2.4f : 4.2f) + up * (cabinet ? 0.35f : 1.6f);
-                offset = new Vector3(cabinet ? 1.5f : 2.9f, -0.1f, 0);   // prop sits left of the side-docked station panel
+                bool cup = station == "teacup";       // the lander is the biggest thing in the room: stand well back
+                look = prop.position + up * (cabinet ? 1.3f : cup ? 1.5f : 1.15f);
+                pos = look + fwd * (cabinet ? 2.4f : cup ? 6.4f : 3.9f) + up * (cabinet ? 0.35f : cup ? 2.2f : 1.45f);
+                offset = new Vector3(cabinet ? 1.5f : cup ? 3.4f : 2.6f, -0.1f, 0);   // prop sits left of the side-docked station panel
+                _focusLook = look;
                 return;
             }
             pos = transform.TransformPoint(OverviewCam);
@@ -427,8 +739,18 @@ namespace Shatterday.Visual
             }
         }
 
+        void LateUpdate()
+        {
+            using var __probe = Shatterday.Core.Telemetry.Watch("HubDiorama.LateUpdate");
+            if (!_room) return;
+            var cam = Camera.main;
+            if (_focusOn && cam) _fader.Tick(cam.transform.position, _focusLook, 0.3f, Time.unscaledDeltaTime, _focusProp);
+            else _fader.Tick(Vector3.zero, Vector3.zero, 0f, Time.unscaledDeltaTime, null);
+        }
+
         void Update()
         {
+            using var __probe = Shatterday.Core.Telemetry.Watch("HubDiorama.Update");
             if (!_room) return;
             float t = Time.time;
             // buddies bob around the leaf pot

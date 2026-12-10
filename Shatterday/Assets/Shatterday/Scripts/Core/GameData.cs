@@ -21,7 +21,7 @@ namespace Shatterday.Core
     [Serializable] public class BuddyStats { public float damage, radius, rate, range, interval, seconds; public int tier; }
     [Serializable] public class BuddyDefs { public BuddyStats digger, prospector, boomer, puff; }
     [Serializable] public class SquishRow { public float[] mult; }
-    [Serializable] public class RitualDef { public string id, name, desc; public float air, airPct; }
+    [Serializable] public class RitualDef { public string id, name, desc, sfx; public float air, airPct, amount; }
     [Serializable] public class SiteDef { public string id, name; public float[] dir; public Vector3 Dir => new Vector3(dir[0], dir[1], dir[2]).normalized; }
 
     [Serializable]

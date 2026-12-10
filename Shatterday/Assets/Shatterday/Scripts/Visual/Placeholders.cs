@@ -123,6 +123,7 @@ namespace Shatterday.Visual
         void Start() { _rest = transform.localRotation; _lastPos = transform.position; }
         void LateUpdate()
         {
+            using var __probe = Shatterday.Core.Telemetry.Watch("Placeholders.LateUpdate");
             var p = transform.position;
             var move = (p - _lastPos) / Mathf.Max(Time.deltaTime, 0.0001f);
             _lastPos = p;

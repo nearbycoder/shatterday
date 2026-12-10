@@ -62,6 +62,7 @@ namespace Shatterday.Player
 
         void Update()
         {
+            using var __probe = Shatterday.Core.Telemetry.Watch("PlayerInput.Update");
             if (source != InputSource.Human) return;
             var s = State;
             s.ClearFrame();

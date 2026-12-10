@@ -13,6 +13,23 @@ namespace Shatterday.Core
         static string StatePath(int slot) => Path.Combine(Dir, $"slot{slot}.json");
         static string VoxelPath(int slot) => Path.Combine(Dir, $"slot{slot}.vox.gz");
 
+        // one long-lived buffer for the voxel snapshot: ToArray()/ReadBytes() made 12 MB of garbage per save, which
+        // tripped a collection at nearly every day's end
+        static byte[] _scratch;
+        static byte[] Scratch(int n) => _scratch != null && _scratch.Length == n ? _scratch : (_scratch = new byte[n]);
+
+        static int ReadFully(BinaryReader br, byte[] buf, int n)
+        {
+            int got = 0;
+            while (got < n)
+            {
+                int r = br.Read(buf, got, n - got);
+                if (r <= 0) break;
+                got += r;
+            }
+            return got;
+        }
+
         public static bool Exists(int slot = 0) => File.Exists(StatePath(slot)) && File.Exists(VoxelPath(slot));
 
         public static void Save(SaveState s, VoxelWorld world, int slot = 0)
@@ -34,8 +51,11 @@ namespace Shatterday.Core
                     {
                         bw.Write(0x5348_4154); // 'SHAT'
                         bw.Write(world.Size);
-                        bw.Write(world.Density.ToArray());
-                        bw.Write(world.Material.ToArray());
+                        int n = world.Density.Length;
+                        var buf = Scratch(n);
+                        world.Density.CopyTo(buf); bw.Write(buf, 0, n);
+                        world.Material.CopyTo(buf); bw.Write(buf, 0, n);
+                        if (world.Wear.IsCreated && world.Wear.Length == n) { world.Wear.CopyTo(buf); bw.Write(buf, 0, n); }
                     }
                     if (File.Exists(VoxelPath(slot))) File.Delete(VoxelPath(slot));
                     File.Move(vtmp, VoxelPath(slot));
@@ -66,8 +86,17 @@ namespace Shatterday.Core
                     int size = br.ReadInt32();
                     if (size != world.Size) return false;
                     int n = size * size * size;
-                    world.Density.CopyFrom(br.ReadBytes(n));
-                    world.Material.CopyFrom(br.ReadBytes(n));
+                    var buf = Scratch(n);
+                    if (ReadFully(br, buf, n) != n) return false;
+                    world.Density.CopyFrom(buf);
+                    if (ReadFully(br, buf, n) != n) return false;
+                    world.Material.CopyFrom(buf);
+                    // older saves stop here: their craters come back weathered
+                    if (world.Wear.IsCreated)
+                    {
+                        if (ReadFully(br, buf, n) == n) world.Wear.CopyFrom(buf);
+                        else world.ClearWear();
+                    }
                 }
                 return true;
             }

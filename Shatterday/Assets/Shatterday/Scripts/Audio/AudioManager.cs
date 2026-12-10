@@ -24,6 +24,13 @@ namespace Shatterday.Audio
         readonly Dictionary<string, float> _lastPlayed = new Dictionary<string, float>();
         readonly Dictionary<string, int> _voCursor = new Dictionary<string, int>();
         AudioSource[] _musicSrc;
+        AudioLowPassFilter _musicLp;
+        Coroutine _xfade;
+        float _duck = 1f, _muffle;
+        static float _muffleWant, _muffleStamp = -10f;
+        /// <summary>0..1: how far underground the listener is. Call every frame while it applies; it lapses by itself.</summary>
+        public static void SetMuffle(float m) { _muffleWant = Mathf.Clamp01(m); _muffleStamp = Time.unscaledTime; }
+        float MusicTarget => MusicVol * 0.8f * _duck;
         int _musicActive;
         string _currentMusic;
         AudioSource _voice;
@@ -52,18 +59,67 @@ namespace Shatterday.Audio
                     }
             }
             _musicSrc = new AudioSource[2];
+            // music lives on its own child so it can be muffled underground without dulling the effects
+            var musicGo = new GameObject("Music");
+            musicGo.transform.SetParent(transform, false);
             for (int i = 0; i < 2; i++)
             {
-                _musicSrc[i] = gameObject.AddComponent<AudioSource>();
+                _musicSrc[i] = musicGo.AddComponent<AudioSource>();
                 _musicSrc[i].loop = true;
                 _musicSrc[i].playOnAwake = false;
                 _musicSrc[i].volume = 0;
                 _musicSrc[i].priority = 0;
             }
+            // a filter needs an AudioSource on its object first, so it comes after the two music sources
+            _musicLp = musicGo.AddComponent<AudioLowPassFilter>();
+            if (_musicLp) _musicLp.cutoffFrequency = 22000f;
             _voice = gameObject.AddComponent<AudioSource>();
             _voice.playOnAwake = false;
             _voice.priority = 1;
             for (int i = 0; i < 16; i++) _pool.Add(NewSource());
+            StartCoroutine(WarmSfx());
+        }
+
+        /// <summary>Load every sound effect (and its variants) a few per frame after boot, so the first
+        /// thump of a new tool never stalls a frame on a disk read and decode.</summary>
+        static readonly string[] Priority = { "toast_pop", "achievement_fanfare", "ui_click", "ui_hover", "ui_back", "upgrade_buy", "sell_coins_cascade" };
+
+        System.Collections.IEnumerator WarmSfx()
+        {
+            if (_manifest?.sfx == null) yield break;
+            // what the first hub visit plays (toasts, fanfares, Mossby's hello): load these before the first
+            // frame, under the boot screen, so even a player who clicks straight through never waits on a disk read
+            foreach (var e in _manifest.sfx)
+                if (System.Array.IndexOf(Priority, e.id) >= 0)
+                {
+                    Clip(e.file);
+                    if (e.variants != null) foreach (var v in e.variants) Clip(v);
+                }
+            if (_manifest.vo != null)
+                foreach (var v in _manifest.vo)
+                    if (v.id != null && v.id.Contains("greet")) Clip(v.file);
+            yield return null;
+            int n = 0;
+            foreach (var e in _manifest.sfx)
+            {
+                Clip(e.file);
+                if (e.variants != null) foreach (var v in e.variants) Clip(v);
+                if (++n % 4 == 0) yield return null;
+            }
+            // speaker portraits (subtitles, hub bubble): decoding a portrait on first use cost ~40 ms in the hub
+            if (_manifest.vo != null)
+            {
+                var seen = new HashSet<string>();
+                foreach (var v in _manifest.vo)
+                    if (!string.IsNullOrEmpty(v.speaker) && seen.Add(v.speaker))
+                    {
+                        Resources.Load<Texture2D>("UI/portrait_" + v.speaker);
+                        yield return null;
+                    }
+            }
+            // voice lines are compressed in memory: load them too, one a frame, so the first greeting never stalls
+            if (_manifest.vo != null)
+                foreach (var v in _manifest.vo) { Clip(v.file); yield return null; }
         }
 
         AudioSource NewSource()
@@ -77,11 +133,13 @@ namespace Shatterday.Audio
         {
             if (string.IsNullOrEmpty(file)) return null;
             if (_clips.TryGetValue(file, out var c)) return c;
+            Shatterday.Core.Telemetry.Mark("load", file);
             c = Resources.Load<AudioClip>(file);
             _clips[file] = c;
             return c;
         }
 
+        readonly Dictionary<string, SfxEntry> _sfxAlias = new Dictionary<string, SfxEntry>();
         static float SfxVol => Settings.Current.sfxVolume;
         static float MusicVol => Settings.Current.musicVolume;
         static float VoiceVol => Settings.Current.voiceVolume;
@@ -91,8 +149,13 @@ namespace Shatterday.Audio
         {
             if (!_sfx.TryGetValue(id, out var e))
             {
-                // allow ids with implicit numbered variants e.g. "rock_crumble" → rock_crumble_1..3
-                if (!_sfx.TryGetValue(id + "_1", out e)) return;
+                // allow ids with implicit numbered variants e.g. "rock_crumble" → rock_crumble_1..3 (remembered)
+                if (!_sfxAlias.TryGetValue(id, out e))
+                {
+                    _sfx.TryGetValue(id + "_1", out e);
+                    _sfxAlias[id] = e;
+                }
+                if (e == null) return;
             }
             if (_lastPlayed.TryGetValue(id, out var t) && Time.unscaledTime - t < minInterval) return;
             _lastPlayed[id] = Time.unscaledTime;
@@ -112,6 +175,7 @@ namespace Shatterday.Audio
             src.pitch = pitch * UnityEngine.Random.Range(0.95f, 1.05f);
             src.loop = false;
             src.Play();
+            Telemetry.Count("sfx");
         }
 
         public void SetLoop(string id, bool on, float volume = 1f, float pitch = 1f)
@@ -135,6 +199,7 @@ namespace Shatterday.Audio
             src.volume = Mathf.Clamp01(volume * SfxVol * (_sfx.TryGetValue(id, out var ee) ? ee.volume : 1f));
             src.pitch = pitch;
             if (!src.isPlaying) src.Play();
+            Telemetry.Count("sfx_loop");
         }
 
         public void StopAllLoops() { foreach (var kv in _loops) if (kv.Value) kv.Value.Stop(); }
@@ -142,6 +207,7 @@ namespace Shatterday.Audio
         // ─── music ───
         public void PlayMusic(string id, float fade = 1.5f)
         {
+            Shatterday.Core.Telemetry.Mark("music", id);
             if (_currentMusic == id) return;
             if (!_music.TryGetValue(id, out var m)) return;
             var clip = Clip(m.file);
@@ -153,8 +219,9 @@ namespace Shatterday.Audio
             src.loop = m.loop;
             src.volume = 0;
             src.Play();
-            StopAllCoroutines();
-            StartCoroutine(Crossfade(_musicSrc[_musicActive], src, fade));
+            // only the previous crossfade: StopAllCoroutines here used to kill the SFX warm-up mid-way at boot
+            if (_xfade != null) StopCoroutine(_xfade);
+            _xfade = StartCoroutine(Crossfade(_musicSrc[_musicActive], src, fade));
             _musicActive = next;
         }
 
@@ -166,20 +233,30 @@ namespace Shatterday.Audio
                 t += Time.unscaledDeltaTime;
                 float k = Mathf.Clamp01(t / dur);
                 from.volume = Mathf.Lerp(startFrom, 0, k);
-                to.volume = Mathf.Lerp(0, MusicVol * 0.8f, k);
+                to.volume = Mathf.Lerp(0, MusicTarget, k);
                 yield return null;
             }
             from.Stop();
+            _xfade = null;
         }
 
         void Update()
         {
-            if (_musicSrc != null && _musicSrc[_musicActive].isPlaying) _musicSrc[_musicActive].volume = Mathf.MoveTowards(_musicSrc[_musicActive].volume, MusicVol * 0.8f, Time.unscaledDeltaTime);
+            using var __probe = Shatterday.Core.Telemetry.Watch("AudioManager.Update");
+            float dt = Time.unscaledDeltaTime;
+            // duck the music under voice lines so every word lands
+            _duck = Mathf.MoveTowards(_duck, _voice != null && _voice.isPlaying ? 0.45f : 1f, dt * (_voice != null && _voice.isPlaying ? 3f : 0.8f));
+            if (_musicSrc != null && _xfade == null && _musicSrc[_musicActive].isPlaying) _musicSrc[_musicActive].volume = Mathf.MoveTowards(_musicSrc[_musicActive].volume, MusicTarget, dt);
+            // underground the score goes soft and far away, as if heard through the rock
+            float want = Time.unscaledTime - _muffleStamp < 0.3f ? _muffleWant : 0f;
+            _muffle = Mathf.MoveTowards(_muffle, want, dt * 1.5f);
+            if (_musicLp) _musicLp.cutoffFrequency = Mathf.Lerp(22000f, 1400f, Mathf.Pow(_muffle, 0.6f));
         }
 
         // ─── voice ───
         public bool Say(string trigger, bool interrupt = false)
         {
+            Shatterday.Core.Telemetry.Mark("vo", trigger);
             if (!_voByTrigger.TryGetValue(trigger, out var list) || list.Count == 0) return false;
             if (!interrupt && Time.unscaledTime < _voiceBusyUntil) return false;
             _voCursor.TryGetValue(trigger, out int cur);

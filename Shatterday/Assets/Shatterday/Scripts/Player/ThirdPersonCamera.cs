@@ -5,16 +5,23 @@ namespace Shatterday.Player
     /// <summary>
     /// Over-the-shoulder orbit camera that keeps its yaw frame glued to the player's
     /// local "up" (radial gravity) and pulls in when terrain is in the way.
+    /// Rock and the Teacup (<see cref="Blockers"/>) block it; smaller props (flags, satellites) dissolve via <see cref="fader"/>.
+    /// Also hosts scripted shots (<see cref="SetCinematic"/>) that blend back into gameplay.
     /// </summary>
     public class ThirdPersonCamera : MonoBehaviour
     {
         public PipController target;
         public PlayerInput input;
-        public float distance = 4.2f;
+        public float distance = 4.0f;
         public float minDistance = 0.6f;
-        public float shoulder = 0.55f;
-        public float pivotHeight = 1.25f;
-        public float minPitch = -70f, maxPitch = 72f;
+        public float shoulder = 1.0f;
+        public float pivotHeight = 1.15f;
+        /// <summary>
+        /// The view stops tilting down here and follows the aim only partly beyond it, so the horizon stays in
+        /// frame while you dig at your feet. The aim itself (and the crosshair) keeps going down.
+        /// </summary>
+        public float viewMaxDown = 22f, viewSoft = 0.5f;
+        public float minPitch = -60f, maxPitch = 62f;
         public float collisionRadius = 0.25f;
         public LayerMask collisionMask = ~0;
         public bool controlsEnabled = true;
@@ -22,16 +29,47 @@ namespace Shatterday.Player
         public float cutawayDistance = 2.7f;
         public bool allowCutaway = true;
         public bool CutawayActive => _cutBlend > 0.05f;
+        bool _capsOn;
+        static readonly int CullId = Shader.PropertyToID("_Cull");
+        /// <summary>Lens-in-rock catches by cause (scripted shot, the rig's own spot, shake/kick) and how many were cleared.</summary>
+        public int GuardCine, GuardLens, GuardOffset, GuardFixed;
+        /// <summary>How far (degrees) the boom may swing up to see over a hill behind Pip.</summary>
+        const float MaxBoomLift = 40f;
+        const float PropPullMin = 1.6f;
+        float _boomLift;
+        /// <summary>The voxel world, for a last-word density check: colliders can lag a fresh dig by a frame or two.</summary>
+        public Shatterday.Voxel.VoxelWorld world;
+        // (a 22% ghost of the Teacup over Pip still read as a giant striped wall: in play it all but goes)
+        public Shatterday.Visual.OccluderFade fader = new Shatterday.Visual.OccluderFade { minFade = 0.1f };
+        [Tooltip("Never dissolve this one (the subject of a scripted shot).")]
+        public Transform fadeKeep;
         float _cutBlend;
         static readonly int CutCamId = Shader.PropertyToID("_CutCam"), CutPipId = Shader.PropertyToID("_CutPip");
 
-        public const float DefaultPitch = 15f;
+        public const float DefaultPitch = 10f;
         public float Pitch { get; private set; } = DefaultPitch;
+        /// <summary>The tilt the lens actually shows (Pitch, softened past viewMaxDown).</summary>
+        public float ViewPitch { get; private set; } = DefaultPitch;
+        /// <summary>Where digging aims from and toward: the lens for level aims, sliding to Pip's shoulder as you aim down.</summary>
+        public Vector3 AimOrigin { get; private set; }
+        public Vector3 AimDir { get; private set; } = Vector3.forward;
         Vector3 _forward = Vector3.forward;  // tangent-plane forward, parallel-transported with Up
         Vector3 _prevUp = Vector3.up;
         float _currentDist;
         Vector3 _shakeOffset;
         float _shake;
+        Vector3 _pivot, _pivotVel;
+        Vector3 _kick, _kickVel;
+        bool _pivotInit;
+        Camera _cam;
+        float _baseFov = -1f, _fovKick;
+
+        // scripted shot: weight 1 = fully cinematic; released shots ease back into the follow camera
+        Vector3 _cinePos, _cineLook, _cineUp = Vector3.up;
+        float _cineWeight, _cineRelease;
+        bool _cineHeld;
+
+        static readonly RaycastHit[] Hits = new RaycastHit[16];
 
         public void SnapBehind()
         {
@@ -42,20 +80,69 @@ namespace Shatterday.Player
             _prevUp = up;
             Pitch = DefaultPitch;
             _currentDist = distance;
+            _pivotInit = false;
             LateUpdate();
+        }
+
+        /// <summary>Hold a scripted shot this frame (call every frame while it should own the screen).</summary>
+        public void SetCinematic(Vector3 pos, Vector3 lookAt, Vector3 up)
+        {
+            _cinePos = pos; _cineLook = lookAt; _cineUp = up;
+            _cineHeld = true;
+            _cineWeight = 1f;
+        }
+
+        /// <summary>Let go of the scripted shot and glide back behind Pip over <paramref name="seconds"/>.</summary>
+        public void ReleaseCinematic(float seconds)
+        {
+            _cineHeld = false;
+            _cineRelease = Mathf.Max(0.01f, seconds);
+        }
+
+        public bool InCinematic => _cineWeight > 0.001f;
+
+        // event beats: for a couple of seconds the view swings toward something worth seeing (the sun, a falling
+        // satellite, a sky full of pebbles) with Pip still in the foreground; the mouse only nudges it meanwhile
+        System.Func<Vector3> _beatTarget;
+        float _beatStart, _beatEnd, _beatMaxUp;
+        public bool InBeat => _beatTarget != null;
+
+        /// <summary>Swing the follow camera toward <paramref name="target"/> (re-read every frame) for
+        /// <paramref name="seconds"/>, looking up at most <paramref name="maxUp"/> degrees.</summary>
+        public void Beat(System.Func<Vector3> target, float seconds, float maxUp = 48f)
+        {
+            _beatTarget = target; _beatStart = Time.time; _beatEnd = Time.time + seconds; _beatMaxUp = maxUp;
+        }
+
+        float BeatWeight()
+        {
+            if (_beatTarget == null) return 0f;
+            if (Time.time >= _beatEnd) { _beatTarget = null; return 0f; }
+            return Mathf.Clamp01((Time.time - _beatStart) / 0.45f) * Mathf.Clamp01((_beatEnd - Time.time) / 0.7f);
+        }
+
+        /// <summary>A directional nudge (spring) — hits push the view, they don't rattle it.</summary>
+        public void Kick(Vector3 worldDir, float amount)
+        {
+            if (!Shatterday.Core.Settings.Current.cameraShake) return;
+            _kickVel += worldDir.normalized * amount * 9f;
         }
 
         public void Shake(float amount)
         {
+            Shatterday.Core.Telemetry.Count("shake");
             if (!Shatterday.Core.Settings.Current.cameraShake) return;
             _shake = Mathf.Max(_shake, amount);
         }
 
         void LateUpdate()
         {
+            using var __probe = Shatterday.Core.Telemetry.Watch("ThirdPersonCamera.LateUpdate");
             if (!target) return;
             float dt = Time.unscaledDeltaTime;
             var up = target.Up;
+            if (!_cam) _cam = GetComponent<Camera>();
+            if (_cam && _baseFov < 0) _baseFov = _cam.fieldOfView;
 
             // parallel transport forward when up changes
             var rot = Quaternion.FromToRotation(_prevUp, up);
@@ -63,37 +150,116 @@ namespace Shatterday.Player
             if (_forward.sqrMagnitude < 0.01f) _forward = Vector3.ProjectOnPlane(target.transform.forward, up).normalized;
             _prevUp = up;
 
+            float beat = BeatWeight();
             if (controlsEnabled && input != null)
             {
-                _forward = Quaternion.AngleAxis(input.look.x, up) * _forward;
-                Pitch = Mathf.Clamp(Pitch - input.look.y, minPitch, maxPitch);
+                float lk = 1f - beat * 0.8f;
+                _forward = Quaternion.AngleAxis(input.look.x * lk, up) * _forward;
+                Pitch = Mathf.Clamp(Pitch - input.look.y * lk, minPitch, maxPitch);
+            }
+            if (beat > 0f)
+            {
+                var to = _beatTarget() - (target.transform.position + up * pivotHeight);
+                var flat = Vector3.ProjectOnPlane(to, up);
+                if (flat.sqrMagnitude > 0.04f)
+                {
+                    // from behind Pip, looking up at it: Pip stays in the lower third, the event fills the rest
+                    float elev = Mathf.Atan2(Vector3.Dot(to, up), flat.magnitude) * Mathf.Rad2Deg;
+                    float wantPitch = Mathf.Clamp(-elev * 0.75f, -_beatMaxUp, 18f);
+                    float k = (1f - Mathf.Exp(-5f * dt)) * beat;
+                    _forward = Vector3.ProjectOnPlane(Vector3.Slerp(_forward, flat.normalized, k), up).normalized;
+                    Pitch = Mathf.Lerp(Pitch, wantPitch, k);
+                }
             }
 
             var right = Vector3.Cross(up, _forward);
-            var look = Quaternion.AngleAxis(Pitch, right) * _forward;
-            var pivot = target.transform.position + up * pivotHeight;
-            var shoulderOffset = right * shoulder;
-            var desired = pivot + shoulderOffset - look * distance;
+            float vp = Pitch > viewMaxDown ? viewMaxDown + (Pitch - viewMaxDown) * viewSoft : Pitch;
+            ViewPitch = vp;
+            var look = Quaternion.AngleAxis(vp, right) * _forward;
+            var aimDir = Quaternion.AngleAxis(Pitch, right) * _forward;
 
-            // collision pull-in (sphere cast from pivot toward desired camera spot)
+            // the pivot trails Pip by a few frames so hops and jetpack bursts read as motion, not a locked frame
+            var pivotGoal = target.transform.position + up * pivotHeight;
+            if (!_pivotInit || (pivotGoal - _pivot).sqrMagnitude > 9f) { _pivot = pivotGoal; _pivotVel = Vector3.zero; _pivotInit = true; }
+            else _pivot = Vector3.SmoothDamp(_pivot, pivotGoal, ref _pivotVel, 0.055f, Mathf.Infinity, Mathf.Max(dt, 1e-4f));
+            var pivot = _pivot;
+
+            // looking down pulls the camera in over the shoulder (the dig face stays big and the horizon stays up);
+            // looking up backs it off a touch to show more sky
+            float down = Mathf.InverseLerp(10f, maxPitch, Pitch);
+            float upLook = Mathf.InverseLerp(0f, minPitch, Pitch);
+            float wantDist = distance * Mathf.Lerp(1f, 0.74f, down * down) * Mathf.Lerp(1f, 1.12f, upLook);
+            var shoulderOffset = right * shoulder * Mathf.Lerp(1f, 1.25f, down);
+
+            // Out in the open, a hill behind Pip swings the boom up over it (looking down a little more) instead
+            // of parking the lens inside the hill: a cut-away there shows the asteroid's hollow underside. Only
+            // with rock overhead (a tunnel or cave) does the camera stay back and cut a window.
+            // (rock only: the Teacup's rim over Pip is not a tunnel, and can't be cut away)
+            bool covered = TerrainHit(pivotGoal, up, 14f, out _, out _, false);
+            float wantLift = 0f;
+            if (!covered)
+            {
+                for (float lift = 0f; lift <= MaxBoomLift; lift += 8f)
+                {
+                    wantLift = lift;
+                    var tryLook = Quaternion.AngleAxis(Mathf.Min(vp + lift, maxPitch), right) * _forward;
+                    var v = pivot + shoulderOffset - tryLook * wantDist - pivot;
+                    if (!TerrainHit(pivot, v / Mathf.Max(v.magnitude, 1e-4f), v.magnitude, out _)) break;
+                }
+            }
+            _boomLift = Mathf.Lerp(_boomLift, wantLift, 1f - Mathf.Exp((wantLift > _boomLift ? -10f : -2.5f) * dt));
+            if (_boomLift > 0.05f)
+            {
+                vp = Mathf.Min(vp + _boomLift, maxPitch);
+                ViewPitch = vp;
+                look = Quaternion.AngleAxis(vp, right) * _forward;
+            }
+            var desired = pivot + shoulderOffset - look * wantDist;
+
+            // collision pull-in (sphere cast from pivot toward desired camera spot) — rock only
             var castStart = pivot;
             var dir = desired - castStart;
             float want = dir.magnitude;
             float dist = want;
             bool cut = false;
-            if (Physics.SphereCast(castStart, collisionRadius, dir.normalized, out var hit, want, collisionMask, QueryTriggerInteraction.Ignore))
+            if (TerrainHit(castStart, dir / Mathf.Max(want, 1e-4f), want, out var hitDist, out bool hitProp, true)
+                && !(hitProp && hitDist < PropPullMin && !TerrainHit(castStart, dir / Mathf.Max(want, 1e-4f), want, out _, out _, false)))
             {
-                dist = Mathf.Max(minDistance, hit.distance - 0.05f);
-                // rock in the way (not the Teacup or a prop): stay back and cut a window through it instead
-                if (allowCutaway && hit.collider.GetComponentInParent<Shatterday.Voxel.VoxelWorld>() != null)
+                // (a prop that would pull the lens right onto Pip's back is passed through instead: the Teacup fades,
+                // and the frame keeps Pip rather than going empty)
+                dist = Mathf.Max(minDistance, hitDist - 0.05f);
+                // rock in the way in a tunnel: stay back and cut a window through it instead (a prop, never: the lens
+                // always comes in front of the Teacup)
+                if (allowCutaway && covered && !hitProp)
                 {
                     float cd = Mathf.Min(want, cutawayDistance);
                     if (cd > dist) { dist = cd; cut = true; }
                 }
             }
-            _cutBlend = Mathf.MoveTowards(_cutBlend, cut ? 1f : 0f, dt * (cut ? 5f : 2.5f));
             _currentDist = dist < _currentDist ? dist : Mathf.Lerp(_currentDist, dist, 1f - Mathf.Exp(-6f * dt));
             var pos = castStart + dir.normalized * _currentDist;
+            // the aim ray: from the lens while the view follows the aim, from over Pip's shoulder once the view
+            // has stopped tilting (a lens-origin ray would then land behind Pip)
+            float fromShoulder = Mathf.InverseLerp(viewMaxDown - 6f, viewMaxDown + 12f, Pitch);
+            // last word: the lens itself must never sit in rock. Colliders bake a frame or two behind a dig and the
+            // sphere cast can't see rock it starts inside, so probe the voxels. In rock: cut a window instantly if we
+            // may, otherwise slide in toward Pip until clear.
+            if (world != null && world.IsReady && world.SampleDensity(pos) > Shatterday.Voxel.VoxelWorld.Iso)
+            {
+                if (allowCutaway && covered) { cut = true; _cutBlend = Mathf.Max(_cutBlend, 0.5f); }
+                else
+                {
+                    var d = dir.normalized;
+                    for (float k = _currentDist; k > minDistance; k -= 0.25f)
+                    {
+                        var p = castStart + d * k;
+                        if (world.SampleDensity(p) <= Shatterday.Voxel.VoxelWorld.Iso) { pos = p; _currentDist = k; break; }
+                    }
+                }
+            }
+            _cutBlend = Mathf.MoveTowards(_cutBlend, cut ? 1f : 0f, dt * (cut ? 5f : 2.5f));
+            AimOrigin = Vector3.Lerp(pos, pivot + right * shoulder * 0.35f, fromShoulder);
+            AimDir = aimDir;
 
             // shake
             if (_shake > 0.001f)
@@ -103,20 +269,101 @@ namespace Shatterday.Player
             }
             else _shakeOffset = Vector3.zero;
 
-            transform.position = pos + _shakeOffset;
-            transform.rotation = Quaternion.LookRotation(look, up);
+            // kick spring (stiff, well damped)
+            _kickVel += (-_kick * 260f - _kickVel * 24f) * Mathf.Min(dt, 0.05f);
+            _kick += _kickVel * Mathf.Min(dt, 0.05f);
+            var gpPos = pos + _shakeOffset + _kick;
+            var gpRot = Quaternion.LookRotation(look, up);
 
-            Shader.SetGlobalVector(CutCamId, new Vector4(transform.position.x, transform.position.y, transform.position.z, _cutBlend));
+            // blend toward a scripted shot
+            if (!_cineHeld && _cineWeight > 0f) _cineWeight = Mathf.MoveTowards(_cineWeight, 0f, dt / _cineRelease);
+            if (_cineWeight > 0.001f)
+            {
+                float w = _cineWeight * _cineWeight * (3f - 2f * _cineWeight);
+                var cRot = Quaternion.LookRotation(_cineLook - _cinePos, _cineUp);
+                gpPos = Vector3.Lerp(gpPos, _cinePos + _shakeOffset, w);
+                gpRot = Quaternion.Slerp(gpRot, cRot, w);
+            }
+            // the very last word: shake, the kick spring and a scripted shot all move the lens after the rock checks
+            // above, and any of them can tip it into a wall. If the final spot is in rock with no cut-away showing,
+            // slide it toward what it looks at until it's clear (and count why, for the play bot).
+            if (world != null && world.IsReady && _cutBlend * (1f - _cineWeight) < 0.05f
+                && world.SampleDensity(gpPos) > Shatterday.Voxel.VoxelWorld.Iso)
+            {
+                if (_cineWeight > 0.01f) GuardCine++;
+                else if (world.SampleDensity(pos) > Shatterday.Voxel.VoxelWorld.Iso) GuardLens++;
+                else GuardOffset++;
+                var aim = _cineWeight > 0.5f ? _cineLook : pivot;
+                var step = aim - gpPos;
+                float sl = step.magnitude;
+                if (sl > 1e-3f)
+                {
+                    step /= sl;
+                    for (float k = 0.2f; k < sl - 0.3f; k += 0.2f)
+                        if (world.SampleDensity(gpPos + step * k) <= Shatterday.Voxel.VoxelWorld.Iso - 4) { gpPos += step * (k + 0.1f); GuardFixed++; break; }
+                }
+            }
+            transform.SetPositionAndRotation(gpPos, gpRot);
+
+            // in a tunnel or cutting a window, the terrain draws its inside faces as a solid rock section
+            // (out in the open, culling stays on: no extra cost)
+            bool caps = covered || _cutBlend > 0.01f;
+            if (caps != _capsOn)
+            {
+                _capsOn = caps;
+                Shatterday.Visual.Mats.Terrain.SetFloat(CullId, caps ? 0f : 2f);
+            }
+
+            // speed widens the lens a little (jetpack bursts, falls)
+            if (_cam && _baseFov > 0)
+            {
+                float speed = target.Velocity.magnitude;
+                float kick = Mathf.Clamp01((speed - 6f) / 10f) * 7f + (target.Jetting ? 2f : 0f);
+                _fovKick = Mathf.Lerp(_fovKick, kick, 1f - Mathf.Exp(-3f * dt));
+                _cam.fieldOfView = _baseFov + _fovKick;
+            }
+
+            Shader.SetGlobalVector(CutCamId, new Vector4(transform.position.x, transform.position.y, transform.position.z, _cutBlend * (1f - _cineWeight)));
             Shader.SetGlobalVector(CutPipId, new Vector4(pivot.x, pivot.y, pivot.z, 1.35f));
+
+            fader.Tick(transform.position, _cineWeight > 0.5f ? _cineLook : pivot, 0.2f, dt, fadeKeep);
+        }
+
+        /// <summary>Solid props the lens must push in front of rather than clip through (the Teacup).</summary>
+        public static readonly System.Collections.Generic.HashSet<Collider> Blockers = new System.Collections.Generic.HashSet<Collider>();
+
+        bool TerrainHit(Vector3 from, Vector3 dir, float len, out float hitDist) => TerrainHit(from, dir, len, out hitDist, out _, true);
+
+        /// <summary>Nearest rock (and, with <paramref name="props"/>, blocker prop) along a sphere cast;
+        /// <paramref name="prop"/> says whether the nearest hit was a prop.</summary>
+        bool TerrainHit(Vector3 from, Vector3 dir, float len, out float hitDist, out bool prop, bool props)
+        {
+            hitDist = len; prop = false;
+            int n = Physics.SphereCastNonAlloc(from, collisionRadius, dir, Hits, len, collisionMask, QueryTriggerInteraction.Ignore);
+            bool any = false;
+            for (int i = 0; i < n; i++)
+            {
+                var h = Hits[i];
+                if (h.distance <= 0f && h.point == Vector3.zero) continue;   // started overlapping
+                if (h.distance >= hitDist) continue;
+                bool isProp = Blockers.Contains(h.collider);
+                if (isProp ? !props : h.collider.GetComponentInParent<Shatterday.Voxel.VoxelWorld>() == null) continue;
+                hitDist = h.distance; any = true; prop = isProp;
+            }
+            return any;
         }
 
         void OnDisable()
         {
             _cutBlend = 0f;
+            if (_capsOn) { _capsOn = false; Shatterday.Visual.Mats.Terrain.SetFloat(CullId, 2f); }
             Shader.SetGlobalVector(CutCamId, Vector4.zero);
+            Shader.SetGlobalVector(CutPipId, Vector4.zero);
+            fader.Clear();
+            if (_cam && _baseFov > 0) _cam.fieldOfView = _baseFov;
         }
 
         /// <summary>True when the camera is so close that Pip should fade out.</summary>
-        public bool TooClose => _currentDist < 1.4f;
+        public bool TooClose => _currentDist < 0.8f && _cineWeight < 0.5f;
     }
 }

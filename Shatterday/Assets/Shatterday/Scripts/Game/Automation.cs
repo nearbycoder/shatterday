@@ -68,6 +68,7 @@ namespace Shatterday.Game
         // ─────────────── cannons ───────────────
         void Update()
         {
+            using var __probe = Shatterday.Core.Telemetry.Watch("Automation.Update");
             if (!headless) Tick(Time.deltaTime);
         }
 

@@ -19,14 +19,29 @@ namespace Shatterday.Game
         static bool Touch => InputReader.Instance != null && InputReader.Instance.UsingTouch;
         static bool Pad => InputReader.Instance != null && InputReader.Instance.UsingGamepad;
 
-        static bool Done(GameSession s, string id) => s.S.HasFlag("tut_" + id);
-        public static void Complete(GameSession s, string id) => s.S.SetFlag("tut_" + id);
+        // tips are asked for every frame: keep the flag names and Tip objects instead of rebuilding them
+        static readonly System.Collections.Generic.Dictionary<string, string> _flags = new System.Collections.Generic.Dictionary<string, string>();
+        static readonly System.Collections.Generic.Dictionary<string, Tip> _tips = new System.Collections.Generic.Dictionary<string, Tip>();
+        static string Flag(string id) { if (!_flags.TryGetValue(id, out var f)) _flags[id] = f = "tut_" + id; return f; }
+        static bool Done(GameSession s, string id) => s.S.HasFlag(Flag(id));
+        public static void Complete(GameSession s, string id) => s.S.SetFlag(Flag(id));
         static bool Active(GameSession s) => s?.S != null && s.S.day <= 5 && !s.S.HasFlag("tut_off") && Settings.Current.coachTips;
 
         // per-shift scratch (reset in BeginShift)
-        static float _noOreSince;
+        static float _noOreSince, _grooveShown;
 
-        public static void BeginShift() { _noOreSince = 0f; }
+        public static void BeginShift() { _noOreSince = 0f; _grooveShown = 0f; }
+
+        // a tip that has been on screen this long has been read (or ignored): retire it either way
+        const float MaxTipSeconds = 25f;
+        static readonly System.Collections.Generic.Dictionary<string, float> _shownFor = new System.Collections.Generic.Dictionary<string, float>();
+        static Tip Timed(GameSession s, string id, string text, float dt)
+        {
+            _shownFor.TryGetValue(id, out float t);
+            t += dt; _shownFor[id] = t;
+            if (t > MaxTipSeconds) { Complete(s, id); return null; }
+            return T(id, text);
+        }
 
         /// <summary>Advances the in-shift lesson and returns the tip to show right now (or null).</summary>
         public static Tip ShiftTip(GameSession s, ShiftController sc, float dt)
@@ -51,24 +66,36 @@ namespace Shatterday.Game
                                     : "Hold LEFT MOUSE to dig the rock in front of you.");
             }
             float frac = sh.air / UnityEngine.Mathf.Max(1f, sh.airMax);
-            bool goHome = frac < 0.4f || s.CargoUsed() >= s.CargoCapacity * 0.75f;
-            if (!Done(s, "home") && goHome)
-                return T("home", Touch ? "Your air is running low! Walk back to the Teacup and tap BOARD, or hold HOME to bungee back."
-                                : Pad ? "Your air is running low! Walk back to the Teacup and press Ⓧ, or hold LB to bungee back."
-                                : "Your air is running low! Walk back to the Teacup and press E, or hold R to bungee back.");
+            bool lowAir = frac < 0.4f, fullPouch = s.CargoUsed() >= s.CargoCapacity * 0.75f;
+            if (!Done(s, "home") && (lowAir || fullPouch))
+            {
+                // say why: a nearly full pouch with plenty of air isn't "air running low"
+                string why = lowAir ? "Your air is running low!" : "Your pouch is nearly full!";
+                return T("home", Touch ? why + " Walk back to the Teacup and tap BOARD, or hold HOME to bungee back."
+                                : Pad ? why + " Walk back to the Teacup and press Ⓧ, or hold LB to bungee back."
+                                : why + " Walk back to the Teacup and press E, or hold R to bungee back.");
+            }
             if (!Done(s, "ore"))
             {
-                if (s.CargoUsed() >= 3f) { Complete(s, "ore"); Complete(s, "scan"); }
+                if (s.CargoUsed() >= 1f || sh.banked > 0f) { Complete(s, "ore"); Complete(s, "scan"); }
                 else
                 {
                     _noOreSince += dt;
                     if (_noOreSince > 14f && !Done(s, "scan"))
                     {
                         if (sc.BlipAge < 1f) Complete(s, "scan");
-                        else return T("scan", Touch ? "Can't see any ore? Tap SCAN to find glowing ore nearby." : Pad ? "Can't see any ore? Press Ⓨ to scan for ore nearby." : "Can't see any ore? Press C to scan for ore nearby.");
+                        else return Timed(s, "scan", Touch ? "Can't see any ore? Tap SCAN to find glowing ore nearby." : Pad ? "Can't see any ore? Press Ⓨ to scan for ore nearby." : "Can't see any ore? Press C to scan for ore nearby.", dt);
                     }
-                    return T("ore", "See the glowing, colourful rock? That's ore! Dig it to fill your pouch, then sell it back home.");
+                    var oreTip = Timed(s, "ore", "See the glowing, colourful rock? That's ore! Dig it to fill your pouch, then sell it back home.", dt);
+                    if (oreTip != null) return oreTip;
                 }
+            }
+            // the ×1.3 by the crosshair, explained the first time it appears
+            if (!Done(s, "groove") && sh.groove > 1.12f)
+            {
+                _grooveShown += dt;
+                if (_grooveShown > 7f || sh.groove >= s.GrooveMax - 0.01f) Complete(s, "groove");
+                return T("groove", $"That's GROOVE! Keep digging without a break and every swing gets faster, up to ×{s.GrooveMax:0.0#}. Stop and it cools off.");
             }
             return null;
         }
@@ -144,6 +171,12 @@ namespace Shatterday.Game
             return AdviceTip(s);
         }
 
-        static Tip T(string id, string text, string station = null) => new Tip { id = id, text = text, station = station };
+        static Tip T(string id, string text, string station = null)
+        {
+            if (_tips.TryGetValue(id, out var t) && string.Equals(t.text, text) && t.station == station) return t;
+            t = new Tip { id = id, text = text, station = station };
+            _tips[id] = t;
+            return t;
+        }
     }
 }

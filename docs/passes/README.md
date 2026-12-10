@@ -1,0 +1,318 @@
+# Quality passes: toward "AAA indie"
+
+After v1.0.0 the goal moved up: the game should look, run and feel like a top-tier indie. This is done in **20 focused passes**, each about one theme: fidelity, feel, performance or clarity. **After every 4 passes, a bot plays the game** and the result is scored out of 100. Work continues past pass 20 until the score is perfect.
+
+## How a score is made
+
+`tools/playtest/evaluate.sh <label>` runs these steps one after another, so nothing competes with the timing:
+
+1. **Linux build:** a fresh build of the current project.
+2. **Play bot** (`Scripts/Testing/PlayBot.cs`): plays 5 real in-game days in the built player.
+   - **In the hub:** picks a request, sells ore, opens every shop, and buys the next tool or the cheapest useful upgrade.
+   - **On the asteroid:** scans for ore, steers the camera, walks over and digs down to it, and bungees home before the air runs out.
+   - **What it records:**
+     - frame times at 1920×1080 on High, with every frame rendered and synced, so this is stricter than a real pipelined frame;
+     - hitches and garbage collections;
+     - feedback on every hit, using counters in `FX`, `AudioManager` and the camera shake;
+     - time between rewards;
+     - how many things are affordable each morning;
+     - getting stuck, and the camera inside rock;
+     - overlapping, clipped or off-screen text (`UIAudit.cs`);
+     - errors.
+   - **Filmstrip:** one frame every 7 s, plus every hub screen.
+3. **Smoke tour:** scripted screenshots of every screen, event, ending and New Game+.
+4. **Economy sim:** six player profiles play 90 days each.
+5. **Critics:** two independent critic agents, each started fresh with a fixed brief and nothing about what changed:
+   - **visual:** an art director rates 8 categories (`tools/playtest/critic_visual.md`);
+   - **fun:** a game designer rates 7 categories from the filmstrip and telemetry (`tools/playtest/critic_fun.md`).
+6. **Score:** `tools/playtest/score.py` totals it all.
+
+| Area | Points | Source |
+|---|---|---|
+| Performance | 20 | Average frame ≤ 8.3 ms, p99 ≤ 16.7 ms, no hitches over 33 ms, ≤ 1 GC per 10 min, fast new game and landing |
+| Stability | 15 | No errors, never stuck, no text problems, camera never inside rock |
+| Game feel | 15 | Every hit has particles and sound, rewards every ≤ 5 s (p90 ≤ 15 s), something to buy most mornings, digging within 4 s of touchdown, ≥ 6 kinds of moments |
+| Progression | 15 | The economy sim's windows for balanced, casual, novice, greedy/coached and Tough |
+| Visuals | 20 | Visual critic: each 1–10 rating earns its full share at 9+, nothing at 4 or below |
+| Fun | 15 | Fun critic: same mapping |
+
+**A perfect score** needs every automated check met, and both critics rating every category at 9 or 10. The rubric and both briefs are **frozen at v1**: if one ever has to change, the change and the reason go in the pass log, and the baseline is re-scored.
+
+**What the score can't prove:** it can't prove the game is fun. It's a strict, repeatable proxy for the things a playtester and an art director would flag.
+
+## Scoreboard
+
+| Evaluation | After pass | Total | Perf | Stability | Feel | Progression | Visuals | Fun |
+|---|---|---|---|---|---|---|---|---|
+| baseline | – | **58.5** | 15.8 | 11.0 | 15.0 | 15.0 | 0.5 | 1.3 |
+| eval1 | 4 (+ hit feel from 5, milestones from 6 in the sim) | **60.2** | 17.8 | 11.0 | 14.6 | 15.0 | 0.5 | 1.3 |
+| eval2 | 8 (+ Grumble crown and rock normals from 9) | **64.6** | 17.3 | 11.7 | 14.8 | 15.0 | 1.5 | 4.3 |
+| eval3 | 16 (+ the bank-at-the-Teacup loop and the staged finale from 17) | **63.6** | 15.6 | 15.0 | 13.5 | 15.0 | 1.5 | 3.0 |
+| eval4 | 21 | **65.1** | 15.9 | 15.0 | 13.4 | 15.0 | 2.0 | 3.9 |
+| eval5 | 25 | **71.6** | 19.4 | 15.0 | 15.0 | 15.0 | 2.0 | 5.1 |
+| eval6 | 29 | **72.5** | 20.0 | 14.0 | 15.0 | 15.0 | 2.5 | 6.0 |
+| eval7 | 33 | **70.5** | 20.0 | 14.7 | 13.5 | 15.0 | 3.0 | 4.3 |
+| eval8 | 37 | **65.4** | 16.0* | 13.6 | 15.0 | 15.0 | 1.5 | 4.3 |
+| eval9 | 41 | **70.2** | 20.0 | 14.0 | 14.9 | 15.0 | 2.0 | 4.3 |
+| eval10 | 43 | **71.0** | 20.0 | 14.0 | 15.0 | 15.0 | 1.0 | 6.0 |
+
+## What the baseline said
+
+- **Visual critic, 3.6/10:** the asteroid is one flat lavender hue with no material identity or depth. The lighting is a pastel haze. Effects barely register, and the camera looks down at a wall of triangles. The Grumble's 3D face doesn't match its portrait. The HUD is cluttered, and the landscape has no landmarks.
+- **Fun critic, 4.1/10:**
+  - progress you can't see (0.03% after 5 days) and a wall before the first big tool;
+  - 60-second shallow shifts, and digging that doesn't read on screen;
+  - rewards that are all small change, and random events that never fired in normal play;
+  - chores instead of choices in the morning.
+- **Bot:**
+  - 31 text problems, mostly world markers drawn over HUD panels;
+  - 371 garbage collections per 10 minutes.
+
+## What eval1 said (after pass 4)
+
+The automated half moved (performance 15.8 → 17.8: 371 → 1.9 GCs per 10 min, one hitch left), but both critics stayed near 4/10. Their frames were taken mostly before the feel work landed, and they agree on what is still missing:
+
+- **Rendering artifacts read as "broken":** stipple fades on props, strata rings that draw concentric discs on the surface, a facet-edge highlight that looks like wireframe, and shadow that floods everything one purple. These are shader problems and are fixed first in pass 5b.
+- **Events without effects** (being fixed in pass 7), a **sparse hub** (pass 12), and a **Grumble that doesn't match its portrait** (pass 9).
+- **The loop doesn't pay off early:** the first tool is out of reach for 5 days, shifts are 60 s on the surface, and the % goal looks futile. Passes 6 and 8 answer this with a cheaper hammer, longer air, richer shallow ore, milestones and jackpots.
+
+## What eval2 said (after pass 8)
+
+Both critics moved up for the first time: visuals 3.5 → 4.4 (lighting 5, characters 5, UI 5) and fun 4.3 → 5.4 (clarity, rewards, variety and onboarding at 6). The bot is clean: 3.7 ms average frame, 0 errors, 0 stuck, 1 GC. Every progression window still passes. What's still short:
+
+- **The pouch, not the air, ends every shift** (29–39 s on days 3–5, with air to spare), so there's no air or bungee tension and no reason to tunnel. **Answer:** a pouch you can bank at the Teacup, so a shift becomes several trips and the air decides when it ends (pass 10).
+- **The goal never visibly moves** (0.07% after 5 days), and there's a dead stretch between the hammer and the drill. **Answer:** a visible "+X% today" with a breakdown of where it came from, an earlier first cannon or buddy, and a cheaper mid-tier step (passes 10 and 16).
+- **Effects still read as thin:** a blurry popper blast, a white-out sun sneeze, a one-line pebble shower and a modal ending. **Answer:** chunky debris, a real sun flare, pebble trails and a staged final shatter (passes 11, 15 and 17).
+- **Terrain is monotonous facets** with ore as tinted slabs. **Answer:** scattered crystal clusters, boulders and landmarks (pass 11).
+- **The HUD is crowded** (3 overlaps left, and too many banners at once). **Answer:** a single banner queue, controls that hide after the tutorial, and a Groove explainer (pass 15).
+- **The camera is high** and fades big sheets of rock. **Answer:** a lower boom and a tighter fade circle (pass 13).
+- **Camera-in-rock 0.99%** (limit 0.5%), and one 57 ms hub hitch from the first SFX load.
+- The hub critique used a build from before the pass 12 decor and the in-game portraits landed.
+
+## What eval3 said (after pass 16)
+
+The automated half is nearly closed: stability went to 15/15 (camera in rock 0.99% → 0%, no text problems, no errors) and every progression window still passes. But the total slipped a point, because a burst of five 194–263 ms frames on day 4 cost the hitch check, and because neither critic moved: visuals 4.4 → 4.3, fun 5.4 → 5.0. (A first eval3 run crashed at boot: a low-pass filter added before its AudioSource. Pass 14's muffling had never worked in a player. It was fixed and rerun.) What they agree on:
+
+- **Events still happen off screen.** In the frames, the pebble shower has no pebbles, the sneeze is only a tint because the sun is behind the camera, and the satellite lands 31 m away out of shot. The fix isn't more particles but **framing**: a camera beat for every event, a heat-wash that reads whichever way you face, and a smoke plume and beacon you can see from anywhere (pass 18).
+- **The finale is a confetti puff far away**, not an asteroid breaking. It should break the real asteroid apart, close up (pass 20).
+- **Too many voices at once:** a red pad error, the event card, a curio hint, the board prompt and the controls list share the centre of the screen. The pad soaks up 27 swings, and there's still a purse overlap, grey scrollbars and an edge-clipped marker (pass 19).
+- **Progress you can't see, and no tension:** 0.13% after 5 days, a hub Grumble that never changes, and every sim profile wins 13–31 days early with millions left over (passes 20 and 21).
+- **Too many invisible stat bumps:** 11 upgrade lines open at once after the hammer, so 2 of 4 mornings fail the 1–8 choices check (pass 21).
+- **Materials:** ore still reads as flat translucent slabs, and the Grumble's skin and face look unfinished (later passes).
+
+## What eval4 said (after pass 21)
+
+Both critics moved up a little: visuals 4.3 → 4.5 (vfx and world +1) and fun 5.0 → 5.3 (variety and retention +1). Progression, stability and the text audit are all full marks, and the sim now finishes a novice on day 85 and Tough on day 86. The total rose 1.5 points, held back by two automated misses:
+
+- **Hitch bursts:** three clusters of 5–15 frames at 150–320 ms (35 hitches, 0 of 4 points). Nothing else heavy was running, but the machine is shared, and a 54 ms `PipVisual.LateUpdate` inside one burst points at the whole process stalling rather than at one script. These need proper evidence first: the bot will split each slow frame into script time and render time, and the game will warm up its shaders at boot.
+- **Day 1 took 10.9 s to the first swing**, because the nearest ore was far from the door.
+
+What the critics agree on:
+
+- **The camera looks down at the ground.** There's no horizon, Pip is small and seen from behind, and the camera clips into the Teacup.
+- **Ore looks like a rendering bug:** cyan checkerboards and orange slabs on the slopes, instead of crystals you'd want to touch.
+- **Digging and blasts still don't read.** There's no dark crater, no crack, no visible scan pulse, and the popper blast is a blurry smudge.
+- **The hub and HUD are still crowded.** Tips don't retire, the controls list stays up, and the station menus are walls of text with no icons.
+- **The goal still doesn't move.** It's 0.08% after 5 days, the first crack isn't visible from the hub, and a $2,000 drill wall sits behind the $240 hammer.
+- **Glitches:** a long spike across the sky in the sneeze shots, paper-thin shatter pieces, and a pad on a pillar.
+
+## What eval5 said (after pass 25)
+
+The biggest jump yet, +6.5. Every automated check passes except one: two garbage collections in 7 minutes (1.4 of 2).
+
+- **No hitches at all.** The slowest frame was 20 ms, p99 6.8 ms. Eval4 had 35 hitches up to 324 ms.
+- **First swing at 3.0 s**, down from 10.9 s.
+- **Reward gaps:** the 90th percentile is 3.0 s.
+
+The fun critic went up 5.3 → 5.7, with core feel, rewards, progression and retention each +1. The visual critic held at 4.4: vfx dropped a point and everything else stayed the same.
+
+What the critics agree on:
+
+- **A new glitch, "terrain tears".** Over open ground, a hill behind Pip made the camera park inside the hill and cut a window through it. The asteroid has no faces on the inside, so the frame showed floating sheets of ground with space underneath. This came from the lower camera in pass 22, and it hid most of the block's visual work.
+- **The effects still don't register in stills.** The scan band and the blast shockwave hug the ground, so a wall in front of the camera hides them, and the dig flash lasts 70 ms.
+- **Flat materials and haze:** one hue of triangles per zone, a repeated dimple pattern, a green-cyan band bleeding through the fog, and Pip turning ghostly in it.
+- **The HUD still talks over itself.** Two banners at once, 15+ ore labels after a scan, "BANKED! The pouch is empty" staying up while you refill, and the pad error firing again and again.
+- **The goal is only in the hub.** The shift HUD still headlines a 3-decimal percentage.
+- **Shifts have no tension.** Players dig close to the pad and never black out. The deadline has no teeth either: every sim profile wins by day 81, and the novice by day 67.
+
+## What eval6 said (after pass 29)
+
++0.9. The automated half is now 64 of 65: performance is full marks for the first time (no garbage collections at all, after saves stopped making 12 MB of garbage a day), and the first swing is back to 3.1 s. The one point lost is a single overlap: the "POUCH FULL!" callout over the reticle's ore label.
+
+The critics moved a little: visuals 4.4 → 4.6 (vfx 3 → 4, overall 4 → 5) and fun 5.7 → 6.0 (clarity and onboarding 6 → 7). Neither critic reported terrain tears. What they agree on:
+
+- **Pip gets lost.** The camera ends up inside crystal clusters and under the landing pad, and Pip fades to a purple ghost when the lens is close. White debris chips fill the foreground "like paper scraps".
+- **The centre of the HUD still collides.** During an event, the event card, the Groove tag, the ore price, a callout and the crosshair stack up. Scan labels float in empty sky over ore hidden behind hills. "A curio is nearby!" shows in a large share of frames, and "Your air is running low!" fires at 84.
+- **Small UI bugs:** the shift report's last row is cut off behind the purse, the minimap is an oval, Clover's portrait shows as a dot, and the title asteroid overlaps the logo.
+- **Events and blasts are washes, not objects.** The sun sneeze is a full-screen tint, the sun a flat disc, the pebble shower thin lines, the satellite never visibly lands, and a popper is "a handful of chunks with no flash".
+- **The asteroid never visibly shrinks.** The hub Grumble only gains a thin crack line, the cracks look like a striped ribbon, and the % on the HUD is microscopic.
+- **No stakes and a stall.** Everything worth digging is at the surface, so shifts have no risk (0 blackouts). After the drill on day 4 the next tool costs $26,000, and the Buddy Hutch and Garden Deck stay closed for the first hour.
+
+## What eval7 said (after pass 33)
+
+−2.0. The automated half held at 63.2 of 65, losing two small amounts:
+- **Camera inside rock: 1.0%** against a 0.5% limit.
+- **Morning choices:** 2 of 4 mornings offered 9 things to buy, against a limit of 8.
+
+The visual critic moved up a little (4.6 → 4.8: UI 5 → 6). The fun critic fell from 6.0 to 5.4: progression 5 → 4, and core feel, clarity and onboarding each down 1. What they said:
+
+- **Pip still gets lost,** behind ridges, the Teacup and crystal clusters.
+- **Flat cream slabs fill the frame.** These turned out to be the ore gems Pip tosses into the Teacup when banking, sailing past the lens.
+- **Digging is the same with every tool.** The $1,600 drill looks exactly like the hammer.
+- **Ore pickups show up at the screen edge,** away from the dig.
+- **From space the asteroid looks like smeary camouflage**: the title, the hub window and the face close-up.
+- **Events are still washes,** not objects in the world.
+- **Nothing pulls you downward.** The bot stayed 0–4 m deep, and deep ore pays the same as surface ore.
+- **No stakes.** Every sim profile wins comfortably.
+- **Clover's subtitles run past their box** at 1920×1080, and the bot's text audit misses it.
+- **Characters look unfinished.** Pip's helmet reads as an opaque beige ball, and the Grumble has no readable mouth.
+
+Then the brief changed: "Do 10 more rounds of performance and quality optimizing. Check all the models for correctness. Play the game for pacing and fix anything that feels off." Passes 34–43 are those 10 rounds, with an evaluation after 37, 41 and 43.
+
+## What eval8 said (after pass 37)
+
+−5.1. Two causes: the visual critic and performance.
+
+**Performance (\*).** The play bot measured 53 hitches of up to 449 ms, and 6.3 ms average frames against eval7's 4.0 ms. During the run another job on the machine was encoding video with ffmpeg at about 900% CPU. The hitches show it: even trivial scripts took 30–126 ms in a single frame (`SunBillboard.LateUpdate 126`). Re-running the bot on the same build once the machine was quiet gave 4.2 ms average, 7.9 ms p99, 0 hitches, max 23 ms and no UI issues (`evals/eval8/telemetry_quiet_rerun.json`). The score above stays as measured, but performance did not regress: on a quiet machine it is 20/20, and the total would be about 69.4.
+
+**Visual critic: 4.8 → 4.25** (vfx 3, materials, composition, world and overall 4):
+- **Camera.** Lens inside a hill (Pip not visible), tunnels that are "flat purple murk", a ghosted Teacup with hazard stripes filling half the frame, and stars showing through the walls of the tunnel cut-away.
+- **Effects are still washes.** No visible blast on a popper, a sun sneeze that is only a colour grade, pebble warnings as a red blob, and low air as a hard pink rectangle.
+- **The Grumble.** A muddy face with an invisible mouth, cropped by the hub's top bar and covered by the NEW CRACK banner.
+- **A buried hub.** Panels cover half the diorama.
+- **Pale ores** that are hard to tell apart.
+- **Endings that shatter into cubes.**
+
+**Fun critic: 5.4 → 5.4** (progression 4):
+- **The asteroid never visibly shrinks.** The hub looked identical from day 1 to day 5, and the HUD showed "0.150% DUG".
+- **Purchases rarely change play.** After the hammer, the $1,600 drill was still out of reach on day 5.
+- **Clover's request was missed on days 2–4.** It was all or nothing, and the bot ignored it.
+- **Dead stretches** at the end of a shift.
+- **A satellite pickup label** ran past its box.
+- **Day 1** gives a newcomer a lot at once.
+
+## What eval9 said (after pass 41)
+
++4.8. The automated half is 64.2 of 65.
+- **Performance 20/20:** 3.9 ms average and 0 hitches, with nothing else loading the machine (outside CPU load is now logged during the run).
+- **Camera inside rock: 0%** (it was 1.1%). The new guard's counters show where the cases came from: all 1,071 frames were scripted shots (event beats and landings), and the guard cleared every one.
+- **One overlap:** the HOME marker sat on the Groove tag.
+
+**Visual critic: 4.25 → 4.5** (vfx 3 → 4, world 4 → 5). Remaining:
+- **The finale's glowing core** reads as flat orange planes.
+- **Screen-door dither** on crystals near the lens and around Pip.
+- **A Teacup that vanishes** and leaves the pad's grid filling the frame.
+- **Low air floods the screen pink.**
+- **A pebble passing the lens** is a giant flat polygon with a yellow smear.
+- **Labels collide,** and the pouch lists ores with a count of 0.
+
+**Fun critic: 5.4 → 5.4** (progression 4 → 5, variety 6 → 5). Remaining:
+- **The Grumble still looks the same from the hub.**
+- **Play stays near the surface.**
+- **Haul pop-ups pad the reward count.**
+- **There is a cliff after the drill** (the laser costs $15,000).
+- **Nothing is at stake:** being caught in an event "has no visible cost".
+- **Numbers contradict each other:** the hub's "+416 m³ yesterday" against the report's "Rock dug by Pip 161 m³", and 110 units brought home against 55 banked.
+
+## What eval10 said (after pass 43)
+
++0.8. The automated half is 64.0 of 65:
+- **Performance 20/20:** 3.9 ms average and 0 hitches, with no outside load.
+- **No UI issues.**
+- **Every sim window passes:** balanced 57, casual 81, novice 83, coached 61, greedy 51, Tough 66.
+- **Camera inside rock: 1.9%** (eval9 had 0%). This time most cases were the rig's own spot (`lens` 1,877, against 0 in eval9) rather than scripted shots, and the guard cleared 1,173 of 2,891. When Pip is inside a tight tunnel there is no clear point between the lens and Pip to slide to.
+
+**Fun critic: 5.4 → 6.0** (clarity and onboarding 7, retention 6), its best of this block. It credits the signposting, Clover, the request and boost choices, and the shift report. Remaining:
+- **The Grumble is still "a smidge" smaller after five days.**
+- **A hit is a soft glow on pastel facets.**
+- **The air pressure never bites** (0 blackouts, home within 10 m).
+- **There is a wall after the drill** ($15,000 for the laser).
+- **Nothing is at risk over 90 days:** every profile wins.
+
+**Visual critic: 4.5 → 4.1** (characters 5 → 4, vfx 4 → 3, world 5 → 4). The two critics have swung between 4.1 and 4.8 on similar material. Remaining:
+- **The open-shell ending** reads as "paper-thin shells".
+- **The screen-door dither** on near crystals reads as a fault.
+- **The Teacup and its pad still ghost** across the frame.
+- **The HUD and the hub panels crowd the scene.**
+- **Pip's face can't be seen** behind the helmet.
+
+### Block I in sum (passes 34–43)
+
+| Evaluation | Total | Automated (of 65) | Visual critic | Fun critic |
+|---|---|---|---|---|
+| eval7 (before) | 70.5 | 63.2 | 4.8 | 5.4 |
+| eval8 | 65.4 (≈69.4 on a quiet machine) | 59.6 | 4.25 | 5.4 |
+| eval9 | 70.2 | 64.2 | 4.5 | 5.4 |
+| eval10 | 71.0 | 64.0 | 4.1 | 6.0 |
+
+## Plan for 42–43 (from eval9)
+
+| Pass | Theme |
+|---|---|
+| 42 | Clean frames, honest numbers: a gentler low-air vignette, slim pebble streaks that dissolve at the lens, the crosshair cluster claimed before labels, no zero rows in the pouch, a veined molten core, and the report in m³ split by source |
+| 43 | Something at stake: a pebble hit spills ore from the pouch, the sneeze closes the edges in red while you're exposed, and shed chunks drift round the crown where the hub can see them |
+
+## Plan for 38–41 (from eval8)
+
+| Pass | Theme |
+|---|---|
+| 38 | A lamp and a clean lens: a real headlamp in tunnels, rock cross-sections instead of stars through cut-aways, a last-word lens guard (with cause counters in the bot), a Teacup that all but vanishes when it hides Pip, a soft low-air vignette, pop-ups that fit long names |
+| 39 | Progress you can see: cracks wide enough to read from the hub, chunks drifting off the face, m³ instead of microscopic %, half pay for a half-done request, a $1,000 drill (re-checked with the sim) |
+| 40 | Events as objects: a sun that swells and flares, falling-pebble shadows instead of a red blob, a popper blast you can see, endings that break into rock, not cubes |
+| 41 | A hub you can see: requests and boosts folded away from the diorama, the face framed whole, banners off the face |
+
+Each evaluation's scorecard, critic verdicts and telemetry are kept in `docs/passes/evals/<label>/`.
+
+## Plan
+
+Evaluations run after passes 4, 8, 12 and 16, then after every 4 passes until the score is perfect, and the plan is revised after each one.
+
+| Block | Pass | Theme |
+|---|---|---|
+| **A: Look** | 1 | Lighting and post: warm key and cool ambient, SSAO, depth fog, grading, dark tunnels and a helmet lamp, clean shadows |
+| | 2 | Rock and ore materials: per-material palettes, triplanar detail, cavity darkening, edge light, ore as glowing crystal |
+| | 3 | Camera and framing: over-the-shoulder digging view, keep the horizon, fade occluders, hub station shots |
+| | 4 | HUD declutter: fading control hints, markers that respect HUD panels, stacked outlined pop-ups, a calmer hub, and the garbage hunt |
+| **B: Feel** | 5 | Mining juice: chunky debris, dust, hit-stop, ore gems flying into the pouch, camera kick |
+| | 6 | Early pacing and visible progress: longer first shifts, a stronger starter, an earlier hammer, milestones you can see (re-balanced with the sim) |
+| | 7 | Events in the world: guaranteed early events, falling pebbles with shadows, satellite streak and crater, sun rays not white-out, popper shockwave, scan wave |
+| | 8 | Big reward moments: cash-in count-up toward the next unlock, geodes and jackpot veins, morning boosts as real choices |
+| **C: Characters and world** | 9 | The Grumble's face rebuilt to match its portrait, plus the hub window view |
+| | 10 | *(revised after eval2)* Trips, not a full pouch: bank at the Teacup, a report that credits every dent, and the eval2 fixes |
+| | 11 | *(revised)* Sky and events: a starfield panorama, a visible sun that sneezes, falling rocks with trails, loose stones on the ground |
+| | 12 | Hub diorama: clutter, warm practical lights, wood wainscot, a curio cabinet of silhouettes |
+| **D: Polish** | 13 | Camera and Pip: never inside rock, a closer boom, a glass glint on the helmet |
+| | 14 | Audio: mix, ducking, layered digging, ambience |
+| | 15 | UI motion and type: transitions, count-ups, press states, at most one banner line during events |
+| | 16 | Onboarding and clarity: first-hour flow, explaining Groove, "+X% yesterday" on the hub |
+| **E: Close the gaps** | 17 | A staged final shatter, the happy pebble and fireworks |
+| | 18 | *(revised after eval3)* Events you can see: a camera beat for every event, a sun-sneeze heat wash, a satellite plume and beacon, a sky full of pebbles, and the day-4 hitch |
+| | 19 | One voice at a time: a single centre slot, the event card in a side rail, controls that leave after the tutorial, a pad you can't swing at, and the eval3 UI bugs |
+| | 20 | The real shatter: the finale breaks the asteroid's own chunks apart up close, and the hub Grumble cracks as you make progress |
+| | 21 | Tension and choices: a deadline that bites (casual and Tough finish in the 80s), shelves that open with each tool, and an earlier first cannon |
+| **F: Until it's perfect** | 22 | *(planned after eval4)* The view: a lower, wider camera that keeps the horizon, pushes in smoothly instead of clipping, and frames Pip from the side; less haze, more contrast |
+| | 23 | Ore you want to touch: veins as glowing crystal clusters that stand out from the rock, and soft vein edges instead of voxel squares |
+| | 24 | Hits that land: dark craters, crack marks, chunkier debris, a scan pulse across the ground, a popper shockwave, and the eval4 glitches |
+| | 25 | The first hour: a starter seam by the door, steps between the hammer and the drill, request rewards by difficulty, tips that retire, and the cracks as the headline progress |
+| **G: Read it in a still** | [26](26.md) | Tears and pulses: the boom swings up over hills (cut-away only under rock), and the scan, blasts and digging light up every surface they touch |
+| | [27](27.md) | Light and material: more facet and region contrast, less dimple noise, darker pits and creases |
+| | [28](28.md) | One voice, one goal: the crack meter on the shift HUD, at most 5 ore labels, a silent pad edge, callouts that match the pouch |
+| | [29](29.md) | The hero and the frame: a Grumble that glowers, subtitles off Pip, a tamer scan light, no garbage at day's end |
+| **H: Nothing in the way** | [30](30.md) | Clean frames: the crosshair waits under event cards, scan labels as chips and only for ore you can see, a round minimap, Clover's portrait, a report that fits, hints that don't nag, and the title layout |
+| | [31](31.md) | Never lose Pip: crystals, rocks and debris dissolve at the lens, no pulling in onto Pip's back, a cool rim light, thinner dust, debris that reads as stone |
+| | [32](32.md) | Things you can see: a blast with a fireball and sparks, a smoking satellite wreck, a sun with a corona, cracks as fissures, and chunks the Grumble sheds |
+| | [33](33.md) | Steps, not a wall: a $60 starter purse, the first cannon at $700, the laser at $15,000 (re-checked with the sim) |
+| **I: Ten more rounds** | [34](34.md) | Every model checked: an offline geometry audit and an in-engine render of all 92 models, axles for the floating cannon barrels, a clear glass visor for Pip, no cream slabs at the lens, subtitles that fit |
+| | [35](35.md) | A reason to dig down: deep veins pay ×1.25/×1.5, a bot that weighs depth, cannon upgrades that need a cannon, a dearer late game (re-checked with the sim) |
+| | [36](36.md) | Hits you can tell apart: a hammer ring, drill sparks and beam embers, vein flashes, a haul counter on the pouch, streaks that climb in pitch |
+| | [37](37.md) | Clean from far away: toon bands and grit that don't alias from space, a calmer crust palette, scan labels pinned to their veins |
+| | [38](38.md) | A lamp and a clean lens: a real headlamp in tunnels, rock cross-sections instead of stars through cut-aways, a last-word lens guard, a Teacup that all but vanishes when it hides Pip, a soft low-air vignette |
+| | [39](39.md) | Progress you can see: wider cracks, chunks drifting off the face, m³ instead of microscopic %, half pay for a half-done request, a $1,000 drill (re-checked with the sim) |
+| | [40](40.md) | Events as objects: a heat front for the sneeze, pebbles you can see coming with target rings, a bigger sun, bigger fireballs, an ending that breaks into boulders with a glowing core |
+| | [41](41.md) | A shift report in two columns that never scrolls, and a hub tilted so the Grumble's face clears the top bar |
+| | [42](42.md) | Clean frames, honest numbers: a gentler low-air vignette, slim pebble streaks, the crosshair claimed before labels, no zero rows, a veined molten core, the report in m³ |
+| | [43](43.md) | Something at stake: pebble hits spill ore, red edges while exposed to the sneeze, chunks round the Grumble's crown |
+
+## Pass logs
+
+Each pass has a short log in this folder (`01.md` …).

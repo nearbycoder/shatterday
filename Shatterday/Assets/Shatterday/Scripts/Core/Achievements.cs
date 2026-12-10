@@ -14,6 +14,7 @@ namespace Shatterday.Core
             A("quota_met", "Quota Met", "Finish one of Clover's Requests."),
             A("employee_of_the_month", "Burrowfolk of the Month", "Finish 10 Requests."),
             A("tea_time", "Tea Time", "Have a cup of Clover's tea before a shift."),
+            A("first_bank", "Round Trip", "Walk a pouchful back to the Teacup and bank it."),
             A("second_wind", "Second Wind", "Get saved by the emergency puff."),
             A("nap_time", "Nap Time", "Black out on the Grumble. Oops."),
             A("in_the_groove", "In the Groove", "Push your Groove to x1.5."),

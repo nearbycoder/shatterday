@@ -68,18 +68,32 @@ namespace Shatterday.Game
         {
             if (Force != Kind.None) return Force;
             int day = session.S.day;
-            float chance = session.S.ngPlus <= 0 ? 0.5f : session.S.ngPlus == 1 ? 0.7f : 0.85f;   // NG+: a grumpier Grumble
-            if (day < 3 || Random.value > chance) return Kind.None;
-            bool satOk = day >= 4 && Sprout != null && !session.S.finds.Contains(Sprout.id);
+            bool satOk = Sprout != null && !session.S.finds.Contains(Sprout.id);
+            // the first week introduces each event once, on a schedule, so nobody plays an hour without one
+            if (day == 2 && !session.S.HasFlag("evt_met_pebble")) return Mark(Kind.PebbleShower);
+            if (day == 3 && satOk && !session.S.HasFlag("evt_met_satellite")) return Mark(Kind.Satellite);
+            if (day == 4 && !session.S.HasFlag("evt_met_sneeze")) return Mark(Kind.SunSneeze);
+            // the second week keeps the trouble coming; after that it settles (NG+: a grumpier Grumble)
+            float chance = session.S.ngPlus <= 0 ? (day <= 10 ? 0.8f : 0.55f) : session.S.ngPlus == 1 ? 0.7f : 0.85f;
+            if (day < 5 || Random.value > chance) return Kind.None;
             float roll = Random.value;
-            if (satOk && roll < 0.22f) return Kind.Satellite;
-            if (day >= 5 && roll < 0.6f) return Kind.SunSneeze;
-            return Kind.PebbleShower;
+            Kind k = satOk && roll < 0.22f ? Kind.Satellite : roll < 0.6f ? Kind.SunSneeze : Kind.PebbleShower;
+            // never the same trouble two shifts running
+            if (k.ToString() == session.S.lastEvent) k = k == Kind.SunSneeze ? Kind.PebbleShower : Kind.SunSneeze;
+            return Mark(k);
+        }
+
+        Kind Mark(Kind k)
+        {
+            session.S.lastEvent = k.ToString();
+            session.S.SetFlag(k == Kind.PebbleShower ? "evt_met_pebble" : k == Kind.Satellite ? "evt_met_satellite" : "evt_met_sneeze");
+            return k;
         }
 
         public void End()
         {
             RestoreSun();
+            if (_beacon) Destroy(_beacon.gameObject);
             AirDrain = 0f; Flare = 0f;
             Phase = Stage.Idle; Current = Kind.None;
         }
@@ -88,6 +102,7 @@ namespace Shatterday.Game
 
         void Update()
         {
+            using var __probe = Shatterday.Core.Telemetry.Watch("ShiftEvents.Update");
             if (shift == null || shift.State != ShiftController.Phase.Playing || !shift.Pip) return;
             float dt = Time.deltaTime;
             if (Phase == Stage.Idle)
@@ -121,12 +136,15 @@ namespace Shatterday.Game
                     Title = "PEBBLE SHOWER!"; Sub = "Get under an overhang — or dig in!";
                     Sfx.Play("pebble_shower_warning");
                     Sfx.Say("grumble.event.pebble_shower", true);
+                    LookAtSky(2.4f);
+                    for (int i = 0; i < 4; i++) DropPebble(shift.Pip, 22f, false, true);
                     break;
                 case Kind.SunSneeze:
                     StageLeft = SneezeWarn * WarningScale;
                     Title = "SUN SNEEZE COMING"; Sub = "Hide in shadow or dig 4 m down!";
                     Sfx.Play("sun_sneeze_warning");
                     Sfx.Say("grumble.event.sun_sneeze", true);
+                    LookAtSun(2.6f);
                     break;
                 case Kind.Satellite:
                     StageLeft = SatWarn * WarningScale;
@@ -135,6 +153,33 @@ namespace Shatterday.Game
                     break;
             }
             Debug.Log($"[SHATTERDAY] events: {k} warning");
+        }
+
+        // ── camera beats: swing the view to where the trouble is, with Pip in the foreground ──
+        void LookAtSky(float seconds)
+        {
+            var cam = shift.CamRig; var pip = shift.Pip;
+            if (!cam || !pip) return;
+            var up = pip.Up;
+            var fwd = Vector3.ProjectOnPlane(cam.transform.forward, up).normalized;
+            var at = pip.transform.position + up * 40f + fwd * 30f;
+            cam.Beat(() => at, seconds, 40f);
+        }
+
+        void LookAtSun(float seconds)
+        {
+            var cam = shift.CamRig; var pip = shift.Pip;
+            if (!cam || !pip) return;
+            // only when the sun is actually up over Pip's horizon; on the night side the sneeze can't reach you anyway
+            if (Vector3.Dot(-SceneDressing.SunDir, pip.Up) < 0.08f) return;
+            // the sun sits off to one side of the frame (the top centre belongs to the event banner)
+            cam.Beat(() => pip ? pip.transform.position + Quaternion.AngleAxis(24f, pip.Up) * (-SceneDressing.SunDir) * 400f : Vector3.zero, seconds, 50f);
+        }
+
+        static void Heat(float w)
+        {
+            var v = SceneDressing.Heat;
+            if (v) v.weight = Mathf.Clamp01(w);
         }
 
         void Finish(string title, string body)
@@ -168,14 +213,20 @@ namespace Shatterday.Game
         {
             if (Phase == Stage.Warning)
             {
-                Sub = $"Get under an overhang — or dig in!  {Mathf.CeilToInt(StageLeft)}";
+                SetSub("Get under an overhang — or dig in!", Mathf.CeilToInt(StageLeft));
                 // a few early "spotter" pebbles so the sky visibly fills up
                 _pebbleTimer -= dt;
-                if (_pebbleTimer <= 0f) { _pebbleTimer = 0.9f; DropPebble(pip, 30f, false); }
-                if (StageLeft <= 0f) { Phase = Stage.Active; StageLeft = PebbleLength; Title = "PEBBLE SHOWER!"; Sfx.Play("grumble_rumble", 0.6f); }
+                if (_pebbleTimer <= 0f) { _pebbleTimer = 0.55f; DropPebble(pip, 30f, false, true); }
+                if (StageLeft <= 0f)
+                {
+                    Phase = Stage.Active; StageLeft = PebbleLength; Title = "PEBBLE SHOWER!"; Sfx.Play("grumble_rumble", 0.6f);
+                    LookAtSky(1.8f);
+                    for (int i = 0; i < 8; i++) DropPebble(pip, 26f, false, true);
+                    shift.CamRig?.Shake(0.25f);
+                }
                 return;
             }
-            Sub = Sheltered ? $"Safe under the rock — {Mathf.CeilToInt(StageLeft)}" : $"Take cover!  {Mathf.CeilToInt(StageLeft)}";
+            SetSub(Sheltered ? "Safe under the rock" : "Take cover!", Mathf.CeilToInt(StageLeft));
             _pebbleTimer -= dt;
             while (_pebbleTimer <= 0f)
             {
@@ -190,8 +241,9 @@ namespace Shatterday.Game
             }
         }
 
-        void DropPebble(PipController pip, float spread, bool aimAtPip)
+        void DropPebble(PipController pip, float spread, bool aimAtPip, bool inView = false)
         {
+            if (!pip) return;
             var pipPos = pip.transform.position;
             var up = (pipPos - world.Center).normalized;
             Vector3 dir;
@@ -199,14 +251,20 @@ namespace Shatterday.Game
             else
             {
                 var t = Vector3.ProjectOnPlane(Random.onUnitSphere, up).normalized;
-                float arc = Mathf.Sqrt(Random.value) * spread;
+                // "in view": land in front of the camera so the shower is seen, not just heard
+                if (inView && shift.CamRig)
+                    t = Vector3.ProjectOnPlane(t * 0.6f + shift.CamRig.transform.forward * 1.4f, up).normalized;
+                float arc = (inView ? Mathf.Lerp(0.3f, 1f, Random.value) : Mathf.Sqrt(Random.value)) * spread;
                 dir = Quaternion.AngleAxis(arc / Mathf.Max(10f, (pipPos - world.Center).magnitude) * Mathf.Rad2Deg, Vector3.Cross(up, t)) * up;
             }
             var sky = world.Center + dir * ((pipPos - world.Center).magnitude + 60f) + Random.insideUnitSphere * 4f;
             if (!world.RaycastVoxels(sky, (world.Center - sky).normalized, 200f, out var hit, out _)) return;
             float dur = Random.Range(0.9f, 1.3f);
             var col = new Color(1f, 0.78f, 0.45f, 1f);
-            FX.Shot(sky, hit, col, dur, 0.3f, () => PebbleImpact(hit));
+            // pebbles big enough to see coming (under a metre they were thin lines in the sky)
+            FX.Meteor(sky, hit, col, dur, Random.Range(1.2f, 1.8f), () => PebbleImpact(hit));
+            // a target ring on the ground that tightens onto where it will land: read the danger before it arrives
+            FX.Marker(hit, (hit - world.Center).normalized, 1.6f, new Color(1f, 0.42f, 0.3f, 0.9f), dur);
         }
 
         void PebbleImpact(Vector3 at)
@@ -218,8 +276,9 @@ namespace Shatterday.Game
             // every other crater keeps a little Pebblite (never on the pad's doorstep)
             if (Random.value < 0.5f && Vector3.Distance(at, shift.PadPos) > 7f)
                 world.PaintSphere(at - n * 0.8f, 0.85f, VoxelMaterials.Pebblite, 0.4f);
-            FX.Debris(at, n, VoxelMaterials.Get(VoxelMaterials.Fluffstone).color, 5, 3.5f, 0.16f);
-            FX.Flash(at, new Color(1f, 0.82f, 0.5f, 1f), 1.6f, 0.18f);
+            FX.Debris(at, n, VoxelMaterials.Get(VoxelMaterials.Fluffstone).color, 6, 3.5f, 0.18f);
+            FX.Flash(at, new Color(1f, 0.82f, 0.5f, 1f), 1.8f, 0.18f);
+            FX.Ring(at, n, 1.6f, new Color(0.95f, 0.85f, 0.78f, 0.6f), 10);
             var pip = shift.Pip;
             if (!pip) return;
             var pc = pip.transform.position + pip.Up * 0.6f;
@@ -233,7 +292,23 @@ namespace Shatterday.Game
                 pip.AddImpulse((pc - at).normalized * 4f + pip.Up * 3f);
                 shift.CamRig?.Shake(0.5f);
                 Sfx.Play("land_thud", 0.9f);
-                shift.RaisePopup(pc + pip.Up * 1.2f, "BONK! −3 s air", new Color(1f, 0.42f, 0.48f));
+                // a direct hit also knocks ore out of the pouch, and you see it spill: being caught out costs
+                // something you can count (air alone was invisible, and the events read as banners, not threats)
+                var sh = session.Shift;
+                int best = -1; float bv = 0f;
+                for (int i = 0; i < session.OreCount; i++)
+                    if (sh.cargo[i] >= 1f) { float v = sh.cargo[i] * session.Price(i); if (v > bv) { bv = v; best = i; } }
+                string spill = "";
+                if (best >= 0)
+                {
+                    float knocked = Mathf.Min(3f, Mathf.Floor(sh.cargo[best]));
+                    sh.cargo[best] -= knocked;
+                    Color32 oc = VoxelMaterials.DisplayColor(session.MaterialOfOre(best));
+                    FX.Debris(pc + pip.Up * 0.4f, pip.Up, oc, 12, 4.5f, 0.2f);
+                    FX.OreSparks(pc + pip.Up * 0.4f, at, oc, 8);
+                    spill = $" · −{knocked:0} {session.Data.ores[best].name}";
+                }
+                shift.RaisePopup(pc + pip.Up * 1.2f, "BONK! −3 s air" + spill, new Color(1f, 0.42f, 0.48f));
             }
         }
 
@@ -243,25 +318,37 @@ namespace Shatterday.Game
             if (Phase == Stage.Warning)
             {
                 Title = "SUN SNEEZE COMING";
-                Sub = $"Hide in shadow or dig 4 m down!  {Mathf.CeilToInt(StageLeft)}";
+                SetSub("Hide in shadow or dig 4 m down!", Mathf.CeilToInt(StageLeft));
                 // the sun "inhales": it dims a touch and flickers as the sneeze builds
-                SunPulse(Mathf.Lerp(0.85f, 0.7f, 1f - StageLeft / (SneezeWarn * WarningScale)) + Mathf.Sin(Time.time * 9f) * 0.05f);
+                float inhale = Mathf.Clamp01(1f - StageLeft / (SneezeWarn * WarningScale));
+                SunPulse(Mathf.Lerp(0.85f, 0.7f, inhale) + Mathf.Sin(Time.time * 9f) * 0.05f, 0f);
+                if (SunBillboard.Instance) { SunBillboard.Instance.Inhale = inhale; SunBillboard.Instance.Burst = 0f; }
+                Heat(inhale * inhale * 0.22f);
                 if (StageLeft <= 0f)
                 {
                     Phase = Stage.Active; StageLeft = SneezeLength;
                     Title = "AAA-CHOO!";
                     Sfx.Play("grumble_rumble", 0.4f, 1.3f);
                     shift.CamRig?.Shake(0.4f);
+                    LookAtSun(1.8f);
+                    // the sneeze is a thing in the world, not just a tint: a front of heat rolls over the asteroid
+                    // from the side facing the sun, and you see it sweep across the ground toward you
+                    var sunSide = (-SceneDressing.SunDir).normalized;
+                    float rad = (pip.transform.position - world.Center).magnitude;
+                    FX.Wave(world.SurfacePoint(sunSide), sunSide, rad * Mathf.PI, new Color(1f, 0.52f, 0.2f, 0.85f), 2.8f, 5f);
+                    FX.Wave(world.SurfacePoint(sunSide), sunSide, rad * Mathf.PI, new Color(1f, 0.85f, 0.5f, 0.5f), 3.6f, 2.5f);
                 }
                 return;
             }
             float k = 1f - StageLeft / SneezeLength;
             float burst = Mathf.Clamp01(k * 6f) * Mathf.Clamp01((1f - k) * 3f);
-            SunPulse(1f + burst * 0.4f);   // bright and hot, but you can still see where you're going
+            SunPulse(1f + burst * 0.1f, burst);   // hot and orange, but you can still see where you're going
+            if (SunBillboard.Instance) { SunBillboard.Instance.Inhale = 0f; SunBillboard.Instance.Burst = Mathf.Max(burst, 0.35f); }
             AirDrain = Sheltered ? 0f : 3f;
+            Heat(Mathf.Max(burst, 0.3f) * (Sheltered ? 0.5f : 1f));
             if (!Sheltered) _exposedDuringActive = true;
-            Flare = Sheltered ? burst * 0.05f : burst * 0.17f;
-            Sub = Sheltered ? $"Safe in the shade — {Mathf.CeilToInt(StageLeft)}" : $"You're in the sun! Air draining fast!  {Mathf.CeilToInt(StageLeft)}";
+            Flare = Sheltered ? burst * 0.03f : burst * 0.1f;
+            SetSub(Sheltered ? "Safe in the shade" : "You're in the sun! Air draining fast!", Mathf.CeilToInt(StageLeft));
             if (StageLeft <= 0f)
             {
                 if (!_exposedDuringActive) Flag("survived_sun_sneeze");
@@ -270,7 +357,7 @@ namespace Shatterday.Game
             }
         }
 
-        void SunPulse(float mul)
+        void SunPulse(float mul, float heat)
         {
             if (_sun == null)
             {
@@ -279,19 +366,33 @@ namespace Shatterday.Game
                 _sunIntensity = _sun.intensity; _sunColor = _sun.color;
             }
             _sun.intensity = _sunIntensity * mul;
-            _sun.color = Color.Lerp(_sunColor, new Color(1f, 0.98f, 0.92f), Mathf.Clamp01(mul - 1f));
+            _sun.color = Color.Lerp(_sunColor, new Color(1f, 0.66f, 0.4f), heat * 0.5f);
         }
 
         void RestoreSun()
         {
+            Heat(0f);
             if (_sun == null) return;
             _sun.intensity = _sunIntensity; _sun.color = _sunColor;
             _sun = null;
+            if (SunBillboard.Instance) { SunBillboard.Instance.Inhale = 0f; SunBillboard.Instance.Burst = 0f; }
+        }
+
+        // countdown subtitles change once a second: only build the string when the text actually changes
+        string _subPrefix; int _subN = int.MinValue;
+        const string SatPrefix = "Sprout-1 landed ";
+        void SetSub(string prefix, int n)
+        {
+            if (ReferenceEquals(prefix, _subPrefix) && n == _subN) return;
+            _subPrefix = prefix; _subN = n;
+            Sub = prefix + "  ·  " + n + " s";
         }
 
         // ─────────────────────────── falling satellite ───────────────────────────
         CurioField.Pickup _satPickup;
-        Vector3 _satTarget;
+        Beacon _beacon;
+        Vector3 _satTarget, _satSky;
+        float _satLaunch = -99f, _satSmokeAt;
 
         void TickSatellite(PipController pip)
         {
@@ -308,21 +409,39 @@ namespace Shatterday.Game
                 var sky = _satTarget + dir * 90f + t * 40f;
                 Title = "INCOMING!"; Sub = "Look up!";
                 FX.Shot(sky, _satTarget, new Color(1f, 0.55f, 0.2f, 1f), 2.2f, 1.6f, SatelliteImpact);
+                _satSky = sky; _satLaunch = Time.time;
+                var cam = shift.CamRig;
+                if (cam) cam.Beat(() => Vector3.Lerp(_satSky, _satTarget, Mathf.Clamp01((Time.time - _satLaunch) / 2.2f)), 3.6f, 55f);
+                FX.Flash(_satTarget + up * 0.3f, new Color(1f, 0.4f, 0.2f, 0.6f), 5f, 2.2f);
                 Sfx.Play("cannon_rocket_salvo", 0.6f, 0.7f);
                 return;
             }
+            // smoke trail behind the falling satellite
+            float fk = (Time.time - _satLaunch) / 2.2f;
+            if (_satPickup == null && fk < 1f && Random.value < 0.7f)
+                FX.Puff(Vector3.Lerp(_satSky, _satTarget, Mathf.Max(0f, fk - 0.05f)), new Color(0.55f, 0.5f, 0.55f, 0.7f), 1, 0.4f, 0.4f, 1.4f, 1.6f);
             if (_satPickup != null)
             {
                 bool gone = _satPickup.t == null;
                 if (gone)
                 {
                     Marker = null;
+                    if (_beacon) Destroy(_beacon.gameObject);
                     Finish("", "");
                     return;
                 }
                 Marker = _satPickup.t.position;
+                // the wreck smokes until it's picked up: a dark column you can spot from across the rock
+                if (Time.time >= _satSmokeAt)
+                {
+                    _satSmokeAt = Time.time + 0.12f;
+                    var sn = (_satPickup.t.position - world.Center).normalized;
+                    FX.Smoke(_satPickup.t.position + sn * 0.8f, sn, new Color(0.78f, 0.72f, 0.76f, 0.55f), 2.4f, 4.2f, 4.2f);   // light: dark smoke vanished against space
+                    if (Random.value < 0.25f) FX.Smoke(_satPickup.t.position + sn * 0.5f, sn, new Color(1f, 0.55f, 0.25f, 0.55f), 0.7f, 0.6f, 1.6f);
+                }
                 float d = Vector3.Distance(pip.transform.position, _satPickup.t.position);
-                Sub = $"Sprout-1 landed {d:0} m away — go grab it!";
+                int dm = Mathf.RoundToInt(d);
+                if (dm != _subN || !ReferenceEquals(_subPrefix, SatPrefix)) { _subPrefix = SatPrefix; _subN = dm; Sub = SatPrefix + dm + " m away — go grab it!"; }
             }
         }
 
@@ -332,10 +451,13 @@ namespace Shatterday.Game
             var r = new DigResult();
             world.DigSphere(_satTarget, 2.6f, 255f * 2f, 3, r, false);
             FX.Blast(_satTarget, n, 3.5f, VoxelMaterials.Get(VoxelMaterials.Fluffstone).color);
+            FX.Ring(_satTarget, n, 7f, new Color(1f, 0.8f, 0.6f, 0.7f), 28);
             Sfx.Play("popper_blast", 0.9f, 0.8f);
             if (shift.Pip && Vector3.Distance(shift.Pip.transform.position, _satTarget) < 40f) shift.CamRig?.Shake(0.45f);
             var rest = world.SurfacePoint(n) + n * 0.6f;
-            if (Sprout != null && curios) _satPickup = curios.Drop(Sprout, rest, n);
+            // a crashed satellite is a big thing: 2.6 m, half sunk in its crater, smoking (see TickSatellite)
+            if (Sprout != null && curios) _satPickup = curios.Drop(Sprout, rest, n, 2.6f);
+            if (_satPickup != null) _beacon = Beacon.Make(rest - n * 0.3f, n, new Color(1f, 0.72f, 0.35f), 50f);
             Title = "SPROUT-1 HAS LANDED";
             if (_satPickup == null) Finish("", "");
             Debug.Log($"[SHATTERDAY] events: satellite landed at {rest}");

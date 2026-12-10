@@ -133,6 +133,7 @@ namespace Shatterday.Player
 
         void FixedUpdate()
         {
+            using var __probe = Shatterday.Core.Telemetry.Watch("PipController.FixedUpdate");
             if (Bungeeing || _rb.isKinematic) return;
             float dt = Time.fixedDeltaTime;
             var gDir = GravityDir();

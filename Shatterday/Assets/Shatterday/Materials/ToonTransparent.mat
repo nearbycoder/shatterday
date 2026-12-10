@@ -27,13 +27,20 @@ Material:
     m_Ints: []
     m_Floats:
     - _Alpha: 0.35
+    - _BakedAO: 0
     - _Bands: 3
     - _Cull: 2
     - _Cutaway: 0
     - _DstBlend: 10
+    - _Fade: 1
+    - _FogStrength: 1
+    - _FresnelAlpha: 0
+    - _NearFade: 0
     - _OreFlecks: 0
+    - _OutlineWidth: 0
     - _RimPower: 3
     - _RimStrength: 0.35
+    - _RockDetail: 0
     - _SrcBlend: 5
     - _UseVertexColor: 0
     - _VertexEmission: 2.2

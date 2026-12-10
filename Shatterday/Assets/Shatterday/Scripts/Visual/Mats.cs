@@ -11,6 +11,9 @@ namespace Shatterday.Visual
         static readonly int BaseColor = Shader.PropertyToID("_BaseColor");
         static readonly int Emission = Shader.PropertyToID("_EmissionColor");
         static readonly int Alpha = Shader.PropertyToID("_Alpha");
+        static readonly int Outline = Shader.PropertyToID("_OutlineWidth");
+        /// <summary>Ink outline thickness in pixels at 1080p and up to 16 m (thins further away).</summary>
+        public const float OutlinePx = 1.5f;
 
         static Material Base
         {
@@ -37,10 +40,24 @@ namespace Shatterday.Visual
                 m.SetFloat("_RimStrength", 0.22f);
                 m.SetFloat("_OreFlecks", 1f);
                 m.SetFloat("_Cutaway", 1f);
+                m.SetFloat("_RockDetail", 1f);
+                m.SetFloat("_BakedAO", 1f);
+                m.SetColor("_ShadowTint", new Color(0.45f, 0.42f, 0.6f));
                 m.name = "Terrain (Toon)";
                 _cache["__terrain"] = m;
                 return m;
             }
+        }
+
+        /// <summary>A fresh vertex-coloured toon material (RGB = albedo, A = glow), for procedural props like the planet.</summary>
+        public static Material VertexToon()
+        {
+            var reg = AssetRegistry.Instance;
+            var m = reg.toonVertex ? new Material(reg.toonVertex) : new Material(Base);
+            m.EnableKeyword("_VERTEX_COLOR");
+            m.SetFloat("_UseVertexColor", 1);
+            m.SetColor(BaseColor, Color.white);
+            return m;
         }
 
         public static Material ParticleVertex
@@ -92,6 +109,8 @@ namespace Shatterday.Visual
             m.SetColor(BaseColor, c);
             m.SetColor(Emission, emission ?? Color.black);
             if (alpha < 0.999f) MakeTransparent(m, alpha);
+            // ink outline for solid, non-glowing props and characters (lamps, gems and glass stay clean)
+            else if (!emission.HasValue || emission.Value.maxColorComponent < 0.01f) m.SetFloat(Outline, OutlinePx);
             m.name = "Toon " + key;
             _cache[key] = m;
             return m;

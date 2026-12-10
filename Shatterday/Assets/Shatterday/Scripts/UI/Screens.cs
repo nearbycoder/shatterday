@@ -218,7 +218,10 @@ namespace Shatterday.UI
         {
             root.pickingMode = PickingMode.Position;
             _panel = El("panel modal col", root);
-            _panel.style.maxWidth = 820;
+            // wide, with the lines in two columns: a single tall column scrolled, and the last rows (finds, the
+            // days left) sat under the fold where nobody saw them
+            _panel.style.maxWidth = 1100;
+            _panel.style.width = 1060;
         }
 
         public void Present(GameSession.ShiftSummary sum)
@@ -231,34 +234,111 @@ namespace Shatterday.UI
                 var t = Text($"Pip ran out of air and Grandma Clover reeled them home. Half the pouch spilled ({sum.cargoLostToBlackout:0} units).", "small bad", _panel);
                 t.style.whiteSpace = WhiteSpace.Normal;
             }
-            var scroll = new ScrollView(); scroll.AddToClassList("scroll"); _panel.Add(scroll);
+            var scroll = new ScrollView(); scroll.AddToClassList("scroll"); scroll.AddToClassList("tight"); _panel.Add(scroll);
+            var cc = scroll.contentContainer;
+            cc.style.flexDirection = FlexDirection.Row; cc.style.flexWrap = Wrap.Wrap; cc.style.justifyContent = Justify.SpaceBetween;
 
-            Line(scroll, "Rock dug by Pip", $"{sum.dugByHand:N0} m³");
-            if (sum.dugByAuto > 0.5f) Line(scroll, "Rock dug by cannons & buddies", $"{sum.dugByAuto:N0} m³");
+            // the goal first: how much of the Grumble is gone and what today added (it used to sit below the fold)
+            // in cubic metres, the same unit as the shift HUD and the hub ("0.11% dug away" only said how little),
+            // and today's total is the hub's "yesterday", split by who did it, so the numbers agree
+            var th = Shatterday.Visual.GrumbleCracks.Thresholds;
+            int cracks = Shatterday.Visual.GrumbleCracks.StageFor(S.Destroyed01);
+            double vol0 = S.S.initialVolume;
+            string nextCrack = cracks < th.Length && vol0 > 0 ? $" · next in {System.Math.Max(1.0, (th[cracks] - S.Destroyed01) * vol0):N0} m³" : "";
+            Line(scroll, "The Big Grumble", $"{cracks} of {th.Length} cracks{nextCrack}", "gold");
+            float M3(float pct) => (float)(pct / 100.0 * vol0);
+            float todayM3 = M3(sum.pctToday);
+            if (todayM3 >= 1f)
+            {
+                var parts = new System.Collections.Generic.List<string>();
+                if (M3(sum.pctPip) >= 1f) parts.Add($"Pip {M3(sum.pctPip):N0}");
+                if (M3(sum.pctAuto) >= 1f) parts.Add($"cannons {M3(sum.pctAuto):N0}");
+                if (M3(sum.pctOther) >= 1f) parts.Add($"craters & events {M3(sum.pctOther):N0}");
+                Line(scroll, $"Dug away today: {todayM3:N0} m³", string.Join(" · ", parts), "teal");
+            }
+            else Line(scroll, "Rock dug by Pip", $"{sum.dugByHand:N0} m³");
             Line(scroll, "Ore brought home", $"{sum.cargoUnits + sum.holdUnits:N0} units");
+            // (part of the ore brought home, so say so: "110 brought home" beside "55 banked" read as a mismatch)
+            if (sum.bankTrips > 0) Line(scroll, sum.bankTrips == 1 ? "…of it banked mid-shift (1 trip)" : $"…of it banked mid-shift ({sum.bankTrips} trips)", $"{sum.bankedUnits:N0} units", "teal");
             if (sum.lostUnits > 0.5f) Line(scroll, "Ore that didn't fit", $"{sum.lostUnits:N0} units", "bad");
             if (sum.rubbleEarned > 0) Line(scroll, "Mossby bought the rubble", Money(sum.rubbleEarned), "gold");
             if (sum.requestDone) Line(scroll, "Clover's request", "+" + Money(sum.requestReward), "gold");
+            else if (sum.requestPartial > 0) Line(scroll, "Halfway there: " + sum.requestMissed, "+" + Money(sum.requestPartial), "gold");
+            else if (!string.IsNullOrEmpty(sum.requestMissed)) Line(scroll, "Request missed: " + sum.requestMissed, "try again", "bad");
+            if (sum.milestoneBonus > 0) Line(scroll, "Dig milestones", "+" + Money(sum.milestoneBonus), "gold");
             foreach (var f in sum.finds)
             {
                 var c = Curios.Find(f);
                 if (c != null) Line(scroll, "Found: " + c.name, c.cash > 0 ? "+" + Money(c.cash) : "", "teal");
             }
-            Line(scroll, "The Big Grumble", $"{S.Destroyed01 * 100f:0.00}% dug away");
             if (!S.Diff.deadline) Line(scroll, "Days", $"Day {S.S.day} (no deadline)");
             else Line(scroll, "Days until Shatterday", $"{Mathf.Max(0, S.DaysLeft)}", S.DaysLeft < 10 ? "bad" : null);
 
-            var hint = Text("Sell your ore at Mossby's Trade Post, then spend it on upgrades!", "small", _panel);
-            hint.style.marginTop = 8;
+            CashIn(sum);
             Btn(S.S.won ? "It's over!" : S.S.lost ? "Uh oh…" : "Back to the Turnip", game.AfterSummary, "btn big teal", _panel);
             Sfx.Play(sum.blackout ? "sleep_snore" : "cash_register", 0.8f);
         }
 
+        /// <summary>
+        /// The pay-off: today's cash counts up into the purse, the ore in storage is valued at Mossby's
+        /// prices, and a bar fills toward the next tool so you can see tomorrow's purchase coming.
+        /// </summary>
+        void CashIn(GameSession.ShiftSummary sum)
+        {
+            long gained = sum.rubbleEarned + (sum.requestDone ? sum.requestReward : sum.requestPartial) + sum.milestoneBonus;
+            foreach (var f in sum.finds) { var c = Curios.Find(f); if (c != null) gained += c.cash; }
+            long now = S.S.money, from = System.Math.Max(0, now - gained);
+            long ore = S.StockValue();
+            var next = S.NextTool();
+
+            var box = El("cashin col", _panel);
+            var top = El("row", box);
+            Text("PURSE", "cashin-label", top, true);
+            var purse = Text(Money(from), "cashin-purse grow", top, true);
+            if (ore > 0) Text($"+ ore at Mossby's ≈ {Money(ore)}", "cashin-ore", top, true);
+            Label goalText = null; VisualElement fill = null;
+            if (next != null)
+            {
+                var g = El("row", box);
+                g.style.marginTop = 6;
+                Text("Next: " + next.name, "cashin-goal", g, true);
+                var (bar, f) = Bar("cashin-bar grow", "gold", g);
+                fill = f;
+                goalText = Text("", "cashin-goal-text", g, true);
+            }
+            float t0 = Time.unscaledTime;
+            const float dur = 1.3f;
+            long lastShown = -1;
+            box.schedule.Execute(() =>
+            {
+                float k = Mathf.Clamp01((Time.unscaledTime - t0 - 0.35f) / dur);
+                float e = 1f - Mathf.Pow(1f - k, 3f);
+                long shown = from + (long)System.Math.Round((now - from) * e);
+                if (shown != lastShown)
+                {
+                    lastShown = shown;
+                    purse.text = Money(shown);
+                    if (k > 0f && k < 1f) Sfx.Play("ui_click", 0.25f, 1.4f + 0.5f * e, 0.06f);
+                }
+                if (next != null)
+                {
+                    float have = shown + ore;
+                    SetFill(fill, next.price <= 0 ? 1f : Mathf.Clamp01(have / next.price));
+                    bool ready = have >= next.price;
+                    goalText.text = ready ? "you can buy it!" : $"{Money((long)have)} / {Money(next.price)}";
+                    goalText.EnableInClassList("ready", ready);
+                }
+            }).Every(16).Until(() => Time.unscaledTime - t0 > dur + 0.5f);
+        }
+
+        static string Pct(float p) => p >= 0.1f ? $"{p:0.00}%" : $"{p:0.000}%";
+
         static void Line(VisualElement parent, string label, string value, string cls = null)
         {
-            var row = El("card row", parent);
-            Text(label, "h3 grow", row);
-            Text(value, "h3 " + (cls ?? ""), row, true);
+            var row = El("report-line", parent);
+            row.style.width = Length.Percent(49.3f);
+            Text(label, "report-text grow", row);
+            Text(value, "report-value " + (cls ?? ""), row, true);
         }
     }
 
@@ -278,8 +358,15 @@ namespace Shatterday.UI
         {
             _panel.Clear();
             var s = S.S;
+            // the win card docks right, over a lighter veil, so the little happy pebble stays in view on the left
+            root.style.backgroundColor = won ? new Color(0.04f, 0.02f, 0.08f, 0.28f) : new StyleColor(StyleKeyword.Null);
+            root.style.alignItems = won ? Align.FlexEnd : Align.Center;
+            root.style.paddingRight = won ? Length.Percent(3) : 0;
+            _panel.style.maxWidth = won ? 760 : 860;
+            _panel.style.width = won ? Length.Percent(56) : Length.Percent(92);
             if (won)
             {
+                game.HubCam.screenOffset = new Vector3(34f, -1f, 0f);
                 Sfx.Music("victory_festival");
                 Text("SHATTERED!", "h1 gold", _panel, true);
                 Portrait("UI/portrait_grumble");
@@ -415,7 +502,7 @@ namespace Shatterday.UI
             Text(title, "toast-title", t, true);
             if (!string.IsNullOrEmpty(body)) Text(body, "toast-body", t);
             _live.Add((t, Time.unscaledTime + 3.6f));
-            if (_live.Count > 3) { _live[0].el.RemoveFromHierarchy(); _live.RemoveAt(0); }
+            if (_live.Count > 2) { _live[0].el.RemoveFromHierarchy(); _live.RemoveAt(0); }
             Sfx.Play("toast_pop", 0.5f);
         }
 

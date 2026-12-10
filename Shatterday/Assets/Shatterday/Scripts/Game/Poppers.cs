@@ -114,6 +114,7 @@ namespace Shatterday.Game
 
         void Update()
         {
+            using var __probe = Shatterday.Core.Telemetry.Watch("Poppers.Update");
             float dt = Time.deltaTime;
             for (int i = _live.Count - 1; i >= 0; i--)
             {

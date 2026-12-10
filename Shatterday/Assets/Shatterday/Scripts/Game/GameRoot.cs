@@ -26,6 +26,7 @@ namespace Shatterday.Game
         public Transform Turnip { get; private set; }
         public HubDiorama Diorama { get; private set; }
         public GrumbleFace Face { get; private set; }
+        public GrumbleCracks Cracks { get; private set; }
         public TurnipDeck Deck { get; private set; }
         public Mode Current { get; private set; } = Mode.Boot;
         public bool Paused { get; private set; }
@@ -49,6 +50,7 @@ namespace Shatterday.Game
         void Awake()
         {
             I = this;
+            Core.GcPolicy.Init();
             Application.targetFrameRate = Application.isMobilePlatform ? 60 : -1;
             QualitySettings.vSyncCount = Application.isMobilePlatform ? 0 : 1;
             Core.GraphicsTier.Apply();
@@ -67,7 +69,9 @@ namespace Shatterday.Game
             Cam = SceneDressing.MakeCamera(transform);
             SceneDressing.MakeLights(transform);
             SceneDressing.MakePost(transform);
+            SceneDressing.MakeHeatPost(transform);
             SceneDressing.MakePlanet(transform);
+            SunBillboard.Make(transform);
             HubCam = Cam.gameObject.AddComponent<HubCamera>();
 
             Session = new GameSession(GameData.Instance);
@@ -76,6 +80,7 @@ namespace Shatterday.Game
             HubCam.target = World.transform;
             Diorama = HubDiorama.Create(transform, World.Center, Session);
             Face = GrumbleFace.Create(transform, World, Session);
+            Cracks = GrumbleCracks.Create(transform, World);
             Deck = TurnipDeck.Create(Turnip, Session, World.Center);
 
             var shiftGo = new GameObject("ShiftController");
@@ -99,6 +104,11 @@ namespace Shatterday.Game
 
         void Start()
         {
+            // compile every shader variant up front (OpenGL compiles them lazily on first draw, which used to
+            // stall the first sneeze, the first bank trip, and so on)
+            float w0 = Time.realtimeSinceStartup;
+            Shader.WarmupAllShaders();
+            Debug.Log($"[SHATTERDAY] shaders warmed in {(Time.realtimeSinceStartup - w0) * 1000f:0} ms");
             if (!string.IsNullOrEmpty(AutoStartDifficulty))
             {
                 NewGame(AutoStartDifficulty, AutoStartSeed != 0 ? AutoStartSeed : 12345);
@@ -114,6 +124,7 @@ namespace Shatterday.Game
 
         void SetMode(Mode m)
         {
+            if (m != Mode.Ending && (_finale || _shatter || _hiddenForFinale.Count > 0)) { StopAllCoroutines(); EndFinale(); }
             Current = m;
             Title.Show(m == Mode.Title);
             Hub.Show(m == Mode.Hub);
@@ -128,6 +139,7 @@ namespace Shatterday.Game
             Diorama.gameObject.SetActive(room);
             Turnip.gameObject.SetActive(!room);
             if (m != Mode.Shift) { Face.Reproject(); Deck.Sync(); }
+            if (Session.S != null) Cracks.Sync(Session.Destroyed01, m == Mode.Title);
             ModeChanged?.Invoke(m);
         }
 
@@ -207,6 +219,14 @@ namespace Shatterday.Game
             Hub.Refresh();
             Sfx.Music("turnip_morning");
             Hub.Greet(firstDay);
+            // a new crack in the Grumble's face: progress you can see out of the window
+            int cracks = GrumbleCracks.StageFor(Session.Destroyed01);
+            if (cracks > Session.S.cracksSeen)
+            {
+                Session.S.cracksSeen = cracks;
+                Session.Notify("NEW CRACK!", $"The Grumble's face has cracked: {cracks} of {GrumbleCracks.Thresholds.Length}");
+                Sfx.Play("rock_crumble", 0.8f, 0.8f);
+            }
         }
 
         /// <summary>Point the hub camera at a station prop (null = whole room) and send Pip over.</summary>
@@ -230,6 +250,7 @@ namespace Shatterday.Game
         void OnShiftFinished(GameSession.ShiftSummary summary)
         {
             SaveNow();
+            Core.GcPolicy.SafePoint();
             SetMode(Mode.Summary);
             Summary.Present(summary);
             Sfx.Music(summary.blackout ? "menu_ambient_space" : "turnip_morning");
@@ -251,7 +272,83 @@ namespace Shatterday.Game
         public void ShowEnding()
         {
             SetMode(Mode.Ending);
-            Ending.Present(Session.S.won);
+            if (Session.S.won) StartCoroutine(ShatterFinale());
+            else Ending.Present(false);
+        }
+
+        // ─────────── the win, staged before the card ───────────
+        Finale _finale;
+        Shatter _shatter;
+        static readonly int CullId = Shader.PropertyToID("_Cull"), CapGlowId = Shader.PropertyToID("_CapGlow");
+        readonly System.Collections.Generic.List<Renderer> _hiddenForFinale = new System.Collections.Generic.List<Renderer>();
+        public bool FinalePlaying { get; private set; }
+
+        System.Collections.IEnumerator ShatterFinale()
+        {
+            FinalePlaying = true;
+            Ending.Show(false);
+            HubCam.SetFinaleOrbit();
+            var c = World.Center;
+            const float R = 56f;
+            // 1) the last of the Grumble shudders, and cracks of light run across it
+            Sfx.Play("grumble_rumble", 1f, 0.8f);
+            for (int i = 0; i < 16; i++)
+            {
+                var d = UnityEngine.Random.onUnitSphere;
+                FX.Flash(c + d * R * UnityEngine.Random.Range(0.25f, 0.8f), new Color(1f, 0.82f, 0.5f, 1f), UnityEngine.Random.Range(9f, 18f), 0.4f);
+                if (i % 4 == 0) Sfx.Play("rock_crumble", 0.6f, UnityEngine.Random.Range(0.7f, 0.9f));
+                yield return new WaitForSecondsRealtime(0.09f);
+            }
+            // 2) SHATTER: a white flash, shock rings, and it's gone
+            FX.Flash(c, new Color(1f, 0.96f, 0.86f, 1f), 260f, 0.7f);
+            for (int k = 0; k < 3; k++) FX.Ring(c, UnityEngine.Random.onUnitSphere, 60f + k * 30f, new Color(1f, 0.9f, 0.75f, 0.7f), 56);
+            Sfx.Play("cannon_mortar_boom", 1f, 0.6f);
+            Sfx.Play("collection_complete", 0.9f);
+            // the Grumble's own chunks break apart in a wave from its face, with the light of its core pouring out
+            // (under the white flash) every chunk becomes a closed, solid piece of rock
+            // The chunks stay as they are (open, seamless surface) and break apart as a dozen boulders; where a
+            // boulder parts from its neighbour you look into the rock, which the terrain draws as a glowing core.
+            // (Closing every chunk into its own rounded piece showed the chunk grid as seams: "a Rubik's cube".)
+            Mats.Terrain.SetFloat(CullId, 0f);
+            Shader.SetGlobalColor(CapGlowId, new Color(1f, 0.42f, 0.14f) * 0.85f);
+            _shatter = Shatter.Begin(World.transform, Face.transform, c, GrumbleFace.FaceDir);
+            Cracks.gameObject.SetActive(false);
+            FX.Flash(c, new Color(1f, 0.8f, 0.45f, 1f), 150f, 2.8f);
+            FX.Flash(c, new Color(1f, 0.95f, 0.8f, 1f), 70f, 3.6f);
+            _finale = Finale.Burst(transform, c, R);
+            Sfx.Music("victory_festival");
+            // 3) fireworks over the confetti
+            for (int i = 0; i < 6; i++)
+            {
+                yield return new WaitForSecondsRealtime(0.45f);
+                var p = c + UnityEngine.Random.onUnitSphere * UnityEngine.Random.Range(25f, 60f);
+                Color[] fw = { new Color(1f, 0.6f, 0.75f, 0.8f), new Color(0.55f, 0.95f, 0.85f, 0.8f), new Color(1f, 0.88f, 0.5f, 0.8f) };
+                FX.Ring(p, (p - HubCam.transform.position).normalized, UnityEngine.Random.Range(14f, 24f), fw[i % fw.Length], 36);
+                FX.Flash(p, fw[i % fw.Length], 16f, 0.3f);
+                Sfx.Play("toast_pop", 0.7f, UnityEngine.Random.Range(0.8f, 1.2f));
+            }
+            // drift in on the little pebble that's left
+            HubCam.distance = 62f; HubCam.height = 4f;
+            yield return new WaitForSecondsRealtime(1.6f);
+            FinalePlaying = false;
+            if (Current != Mode.Ending) yield break;
+            Ending.Show(true);
+            Ending.Present(true);
+        }
+
+        void EndFinale()
+        {
+            foreach (var r in _hiddenForFinale) if (r) r.enabled = true;
+            _hiddenForFinale.Clear();
+            if (_shatter) _shatter.Restore();
+            _shatter = null;
+            Mats.Terrain.SetFloat(CullId, 2f);
+            Shader.SetGlobalColor(CapGlowId, Color.clear);
+            if (World) World.RebuildSurface();
+            if (Cracks) Cracks.gameObject.SetActive(true);
+            if (_finale) Destroy(_finale.gameObject);
+            _finale = null;
+            FinalePlaying = false;
         }
 
         public void SaveNow()
@@ -298,6 +395,8 @@ namespace Shatterday.Game
 
         void Update()
         {
+            using var __probe = Shatterday.Core.Telemetry.Watch("GameRoot.Update");
+            Core.GcPolicy.Tick();
             var inp = InputReader.Instance ? InputReader.Instance.State : null;
             if (inp != null && inp.pausePressed)
             {
@@ -328,6 +427,7 @@ namespace Shatterday.Game
 
         /// <summary>Hub: a framed view of the Turnip room diorama instead of an orbit.</summary>
         public bool roomMode;
+        Vector3 _sOff; float _sDist, _sHeight; bool _orbitInit;
         Vector3 _rPos, _rLook, _rOff, _gPos, _gLook, _gOff;
 
         public void SetRoomGoal(Vector3 pos, Vector3 look, Vector3 offset, bool snap = false)
@@ -336,11 +436,13 @@ namespace Shatterday.Game
             if (snap) { _rPos = pos; _rLook = look; _rOff = offset; }
         }
 
-        public void SetTitleOrbit() { distance = 150f; height = 18f; speed = 4f; screenOffset = new Vector3(-44f, 6f, 0); }
+        public void SetTitleOrbit() { distance = 162f; height = 18f; speed = 4f; screenOffset = new Vector3(-54f, 6f, 0); }   // clear of the logo on the left
         public void SetHubOrbit() { distance = 158f; height = 34f; speed = 2.5f; screenOffset = new Vector3(28f, -4f, 0); }
+        public void SetFinaleOrbit() { distance = 175f; height = 8f; speed = 3f; screenOffset = Vector3.zero; }
 
         void LateUpdate()
         {
+            using var __probe = Shatterday.Core.Telemetry.Watch("GameRoot.LateUpdate");
             if (roomMode)
             {
                 float k = 1f - Mathf.Exp(-4.5f * Time.unscaledDeltaTime);
@@ -357,9 +459,15 @@ namespace Shatterday.Game
             // menus: sway in front of the Grumble's face (it faces +Z) instead of circling to its back
             _angle = 180f + Mathf.Sin(Time.unscaledTime * speed * 0.03f) * 32f;
             var rot = Quaternion.Euler(10f, _angle, 0);
-            var pos = target.position + rot * new Vector3(0, height, -distance);
+            // framing changes (title → hub → finale card) glide instead of cutting
+            float ke = _orbitInit ? 1f - Mathf.Exp(-2.2f * Time.unscaledDeltaTime) : 1f;
+            _orbitInit = true;
+            _sOff = Vector3.Lerp(_sOff, screenOffset, ke);
+            _sDist = Mathf.Lerp(_sDist, distance, ke);
+            _sHeight = Mathf.Lerp(_sHeight, height, ke);
+            var pos = target.position + rot * new Vector3(0, _sHeight, -_sDist);
             var look = Quaternion.LookRotation(target.position - pos, Vector3.up);
-            transform.SetPositionAndRotation(pos + look * screenOffset, look);
+            transform.SetPositionAndRotation(pos + look * _sOff, look);
         }
     }
 }

@@ -100,10 +100,10 @@ Rubble sells from day 1, never takes cargo space (fixes "my digging doesn't matt
 |---|---|---|---|---|---|---|---|
 | 1 | Pebble Pick | start | 1 | 0.6 | 1.1 m | 2.0 | 3.5 m |
 | 2 | Thumper Hammer | $500 | 1 | 0.9 | 1.5 m | 2.0 | 4 m |
-| 3 | Twirly Drill | $2,000 | 2 | 1.3 | 1.8 m | 4.0 | 5 m |
-| 4 | Sunbeam Laser | $42,000 | 3 | 2.0 | 2.1 m | 4.5 | 14 m |
-| 5 | Plasma Whisk | $125,000 | 4 | 4.3 | 2.7 m | 3.5 | 18 m |
-| 6 | Bumblebee Swarm | $600,000 | 4 | 5.6 | 2.4 m ×bees | 8.5 | 120 m |
+| 3 | Twirly Drill | $1,000 | 2 | 1.3 | 1.8 m | 4.0 | 5 m |
+| 4 | Sunbeam Laser | $15,000 | 3 | 2.0 | 2.1 m | 4.5 | 14 m |
+| 5 | Plasma Whisk | $200,000 | 4 | 4.3 | 2.7 m | 3.5 | 18 m |
+| 6 | Bumblebee Swarm | $850,000 | 4 | 5.6 | 2.4 m ×bees | 8.5 | 120 m |
 
 Tool upgrades (global, 20 levels): **Oomph** +5% damage, **Zip** +2% rate, **Swoosh** +2% radius, **Lucky Clover** +1.25% triple‑hit chance. **Groove** combo: continuous mining ramps yield ×1.0 → ×1.5.
 
@@ -134,19 +134,19 @@ Tool upgrades (global, 20 levels): **Oomph** +5% damage, **Zip** +2% rate, **Swo
 | Boomer Buddy | $50,000 | plants & pops poppers | Blast, Reload, Swarm |
 
 ### Garden Deck (Turnip cannons — automation that fires at the Grumble during your shift)
-Slots: 1 free, then $4k, $25k, $90k, $250k, $500k. Duplicate cannon = 2.5× previous price.
+Slots: 1 free, then $5k, $26k, $100k, $320k, $650k. Duplicate cannon = 2.5× previous price.
 
 | Cannon | Price | Feel |
 |---|---|---|
-| Pea Shooter | $500 | little pops |
+| Pea Shooter | $700 | little pops |
 | Acorn Autocannon | $8,000 | rapid nuts |
-| Root Driller | $30,000 | burrows in, bursts from inside |
-| Rhubarb Railgun | $60,000 | long straight shaft |
-| Pumpkin Mortar | $90,000 | big round craters |
-| Carrot Rockets | $150,000 | salvo |
-| Sunflower Beam | $250,000 | sweeping orbital laser |
-| Sky Rake | $400,000 | carpet bombardment |
-| Seed of Night | $1,200,000 | mini black hole swallows a sphere |
+| Root Driller | $38,000 | burrows in, bursts from inside |
+| Rhubarb Railgun | $75,000 | long straight shaft |
+| Pumpkin Mortar | $115,000 | big round craters |
+| Carrot Rockets | $190,000 | salvo |
+| Sunflower Beam | $320,000 | sweeping orbital laser |
+| Sky Rake | $500,000 | carpet bombardment |
+| Seed of Night | $1,500,000 | mini black hole swallows a sphere |
 
 Systems: **Tractor Vine** $20,000 (collects cannon ore + Teacup overflow into Turnip hold = 50% of cargo), **Air Sprout** $10,000 (+30 s air). Upgrades: Power +8%, Radius +5%, Rate +5% (all cannons). End‑of‑shift report shows exactly what automation dug (fixes "my drones do nothing").
 

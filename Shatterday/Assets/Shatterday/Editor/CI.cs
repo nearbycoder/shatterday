@@ -272,9 +272,23 @@ namespace Shatterday.EditorTools
             catch (Exception e) { Log("mac: could not set universal architecture: " + e.Message); }
         }
 
-        public static void BuildLinux() => Build(BuildTarget.StandaloneLinux64, Out("linux/Shatterday.x86_64"));
-        public static void BuildWindows() => Build(BuildTarget.StandaloneWindows64, Out("windows/Shatterday.exe"));
-        public static void BuildMac() => Build(BuildTarget.StandaloneOSX, Out("macos/Shatterday.app"));
+        // Linux builds natively here, so it gets IL2CPP (no JIT stalls the first time a screen or tool is used,
+        // faster code overall); Windows and macOS are cross-built from Linux, which only Mono can do.
+        public static void BuildLinux()
+        {
+            PlayerSettings.SetScriptingBackend(NamedBuildTarget.Standalone, ScriptingImplementation.IL2CPP);
+            Build(BuildTarget.StandaloneLinux64, Out("linux/Shatterday.x86_64"));
+        }
+        public static void BuildWindows()
+        {
+            PlayerSettings.SetScriptingBackend(NamedBuildTarget.Standalone, ScriptingImplementation.Mono2x);
+            Build(BuildTarget.StandaloneWindows64, Out("windows/Shatterday.exe"));
+        }
+        public static void BuildMac()
+        {
+            PlayerSettings.SetScriptingBackend(NamedBuildTarget.Standalone, ScriptingImplementation.Mono2x);
+            Build(BuildTarget.StandaloneOSX, Out("macos/Shatterday.app"));
+        }
         public static void BuildAndroid() => Build(BuildTarget.Android, Out("android/Shatterday.apk"));
         public static void BuildIOS() => Build(BuildTarget.iOS, Out("ios/xcode"));
         public static void SetupAndBuildLinux() { Setup(); BuildLinux(); }

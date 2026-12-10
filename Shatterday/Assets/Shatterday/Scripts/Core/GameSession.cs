@@ -13,6 +13,10 @@ namespace Shatterday.Core
         public bool cookieAvailable, cookieUsed;
         public float[] cargo;          // ore units carried by Pip
         public float[] hold;           // ore units sent to the Turnip hold (tractor vine)
+        public float[] stash;          // ore banked in the Teacup mid-shift (safe from blackouts)
+        public float banked;           // total units banked this shift
+        public float pctStart;         // Destroyed01 when the shift began
+        public int bankTrips;
         public float[] lost;           // ore units lost because everything was full
         public float[] dugByMaterial = new float[VoxelMaterials.MaxMaterials];
         public float dugByHand, dugByAuto;
@@ -20,6 +24,7 @@ namespace Shatterday.Core
         public float maxDepth, distance;
         public float groove = 1f, grooveTimer;
         public int crits;
+        public long milestoneBonus;
         public bool blackout;
         public List<string> findsCollected = new List<string>();
         public float elapsed;
@@ -37,11 +42,19 @@ namespace Shatterday.Core
         public readonly GameData Data;
         public SaveState S;
         public ShiftState Shift;
-        public DifficultyDef Diff => Data.Difficulty(S.difficulty);
+        DifficultyDef _diff; string _diffId;
+        public DifficultyDef Diff
+        {
+            get
+            {
+                if (_diff == null || !ReferenceEquals(_diffId, S.difficulty)) { _diffId = S.difficulty; _diff = Data.Difficulty(S.difficulty); }
+                return _diff;
+            }
+        }
         public int OreCount => Data.ores.Length;
 
         public event Action<string, string> Toast;      // (title, body)
-        public void Notify(string title, string body) => Toast?.Invoke(title, body);
+        public void Notify(string title, string body) { Telemetry.Mark("toast", title); Toast?.Invoke(title, body); }
         public event Action<string> AchievementUnlocked;
         public event Action MoneyChanged;
 
@@ -63,7 +76,60 @@ namespace Shatterday.Core
             S.slots.Add("");             // slot 1 is free
             S.SetLevel("bungee", 1);     // everyone starts with a short bungee: never get stuck
             S.SetCount(S.popperStock, "popper", 0);
+            S.milestone = 0;
             OfferRequests();
+        }
+
+        // ───────────────────────── dig milestones ─────────────────────────
+        /// <summary>
+        /// A ladder of named rock-dug totals (m³). Early rungs come every shift or two, so the first hour has
+        /// visible progress even though the Grumble's percentage barely moves; each pays a small village bonus.
+        /// </summary>
+        public static readonly (float m3, string name, int bonus)[] Milestones =
+        {
+            (60, "First Dent", 15), (150, "Nose Pick", 25), (300, "Bigger than the Bakery", 35),
+            (600, "Pothole Pro", 50), (1_200, "Crater Club", 70), (2_500, "Village Pond", 100),
+            (5_000, "The Grumble Grumbles", 150), (10_000, "Chipped Tooth", 250), (20_000, "Quarry Queen", 400),
+            (40_000, "Hollow Cheek", 700), (80_000, "Missing Eyebrow", 1_200), (150_000, "Lopsided Grumble", 2_000),
+            (250_000, "Half a Grumble", 3_000), (400_000, "Grumble-Lite", 4_000), (550_000, "Pebble in Sight", 5_000),
+        };
+
+        public event Action<int> MilestoneReached;
+        public double RockDug => Math.Max(0.0, S.initialVolume - S.remainingVolume);
+        public int NextMilestone => S == null ? 0 : Mathf.Clamp(S.milestone, 0, Milestones.Length);
+        /// <summary>0..1 progress from the last rung to the next (1 when the ladder is done).</summary>
+        public float MilestoneProgress01
+        {
+            get
+            {
+                int i = NextMilestone;
+                if (i >= Milestones.Length) return 1f;
+                float lo = i == 0 ? 0f : Milestones[i - 1].m3, hi = Milestones[i].m3;
+                return Mathf.Clamp01((float)(RockDug - lo) / Mathf.Max(1f, hi - lo));
+            }
+        }
+
+        void CheckMilestones()
+        {
+            if (S == null || S.initialVolume <= 0) return;
+            double dug = RockDug;
+            if (S.milestone < 0)
+            {
+                int k = 0;
+                while (k < Milestones.Length && dug >= Milestones[k].m3) k++;
+                S.milestone = k;
+                return;
+            }
+            while (S.milestone < Milestones.Length && dug >= Milestones[S.milestone].m3)
+            {
+                var m = Milestones[S.milestone];
+                long bonus = (long)Mathf.Round(m.bonus * Diff.priceMul);
+                S.milestone++;
+                Earn(bonus);
+                if (Shift != null) Shift.milestoneBonus += bonus;
+                Notify("MILESTONE!", $"{m.name}: {m.m3:N0} m³ dug. The village sends ${bonus}");
+                MilestoneReached?.Invoke(S.milestone - 1);
+            }
         }
 
         /// <summary>
@@ -106,7 +172,7 @@ namespace Shatterday.Core
         public float ToolRate => CurrentTool.rate * (1 + Lv("zip") * Per("zip"));
         public float ToolRadius => CurrentTool.radius * (1 + Lv("swoosh") * Per("swoosh"));
         public float ToolReach => CurrentTool.reach;
-        public float CritChance => Lv("lucky") * Per("lucky") + SetBonus("crit");
+        public float CritChance => Lv("lucky") * Per("lucky") + SetBonus("crit") + (Ritual("leaf") ? RitualById("leaf")?.amount ?? 0f : 0f);
 
         public float AirSeconds
         {
@@ -119,12 +185,14 @@ namespace Shatterday.Core
         }
         public float JetFuel => (2f + Lv("puffpack") * Per("puffpack")) * (1 + SetBonus("jetpack"));
         public float MoveMul => 1f + Lv("boots") * Per("boots");
-        public float ScannerRange => 25f + Lv("sniffer") * Per("sniffer") + SetBonus("scanner");
-        public bool ScannerLabels => Lv("sniffer") >= 2;
+        public float ScannerRange => 25f + Lv("sniffer") * Per("sniffer") + SetBonus("scanner") + (Ritual("map") ? RitualById("map")?.amount ?? 0f : 0f);
+        public bool ScannerLabels => Lv("sniffer") >= 2 || Ritual("map");
         public bool ScannerFinds => Lv("sniffer") >= 6;
         public float BungeeSpeed => 6f + Lv("bungee") * Per("bungee");
         public int HeadlampLevel => Lv("headlamp");
-        public float CargoCapacity => Data.baseCargo * Mathf.Pow(Per("cargo"), Lv("cargo")) * (1 + SetBonus("cargo"));
+        public float CargoCapacity => Data.baseCargo * Mathf.Pow(Per("cargo"), Lv("cargo")) * (1 + SetBonus("cargo") + (Ritual("lunchbox") ? RitualById("lunchbox")?.amount ?? 0f : 0f));
+        public float GrooveMax => Data.grooveMax + (Ritual("pep") ? RitualById("pep")?.amount ?? 0f : 0f);
+        float GrooveRamp => Data.grooveRampSeconds * (Ritual("pep") ? 0.5f : 1f);
         public float HoldCapacity => Lv("tractor_vine") > 0 || Installed("tractor_vine") ? Data.baseCargo * Mathf.Pow(Per("cargo"), Lv("cargo")) * 0.5f : 0f;
         public float PolishMul => 1f + Lv("polish") * Per("polish") * (1 + SetBonus("polish"));
         public float DemandMul => 1f + Lv("word_of_mouth") * Per("word_of_mouth");
@@ -137,19 +205,46 @@ namespace Shatterday.Core
         }
 
         // ───────────────────────── museum set bonuses ─────────────────────────
+        // set bonuses only change when a curio is found: cache them (this is read many times a frame)
+        readonly Dictionary<string, float> _setBonus = new Dictionary<string, float>();
+        SaveState _setBonusFor; int _setBonusFinds = -1;
         public float SetBonus(string stat)
         {
-            float b = 0;
-            foreach (var set in Curios.Sets)
-                if (set.bonusStat == stat && set.items.All(i => S.finds.Contains(i.id))) b += set.bonusValue;
-            return b;
+            if (_setBonusFor != S || _setBonusFinds != S.finds.Count)
+            {
+                _setBonusFor = S; _setBonusFinds = S.finds.Count;
+                _setBonus.Clear();
+                foreach (var set in Curios.Sets)
+                {
+                    bool all = true;
+                    foreach (var it in set.items) if (!S.finds.Contains(it.id)) { all = false; break; }
+                    if (!all) continue;
+                    _setBonus.TryGetValue(set.bonusStat, out var v);
+                    _setBonus[set.bonusStat] = v + set.bonusValue;
+                }
+            }
+            return _setBonus.TryGetValue(stat, out var b) ? b : 0f;
         }
 
         // ───────────────────────── purchases ─────────────────────────
         /// <summary>"requires" is either another upgrade id or "tool:&lt;id&gt;" (unlocks when that tool is owned).</summary>
+        /// <summary>Pip's depth below the landing pad right now (m), set each frame by the shift (or the sim).</summary>
+        public float PipDepth;
+        public const float DeepAt = 6f, DeeperAt = 15f;
+        /// <summary>Deep veins are richer: ore dug 6 m below the pad counts 1.25×, 15 m below 1.5×.</summary>
+        public static float DeepMulAt(float depth) => depth >= DeeperAt ? 1.5f : depth >= DeepAt ? 1.25f : 1f;
+        public float DeepMul => DeepMulAt(PipDepth);
+
+        public bool OwnsAnyCannon()
+        {
+            foreach (var id in S.slots) if (Data.Cannon(id) != null) return true;
+            return S.cannonStorage.Count > 0;
+        }
+
         public bool Requirement(UpgradeDef u)
         {
             if (string.IsNullOrEmpty(u.requires)) return true;
+            if (u.requires == "cannon") return OwnsAnyCannon();
             if (u.requires.StartsWith("tool:")) return Owns(u.requires.Substring(5));
             return Lv(u.requires) > 0;
         }
@@ -157,6 +252,7 @@ namespace Shatterday.Core
         public string RequirementName(UpgradeDef u)
         {
             if (string.IsNullOrEmpty(u.requires)) return "";
+            if (u.requires == "cannon") return "a cannon on the Garden Deck";
             if (u.requires.StartsWith("tool:")) return Data.Tool(u.requires.Substring(5))?.name ?? u.requires;
             return Data.Upgrade(u.requires)?.name ?? u.requires;
         }
@@ -390,11 +486,12 @@ namespace Shatterday.Core
             {
                 cargo = new float[OreCount],
                 hold = new float[OreCount],
+                stash = new float[OreCount],
+                pctStart = Destroyed01,
                 lost = new float[OreCount],
             };
             float air = AirSeconds;
-            if (S.ritualsToday.Contains("tea")) air += 10f;
-            if (S.ritualsToday.Contains("leaf")) air *= 1.01f;
+            if (Ritual("tea")) air += RitualById("tea")?.air ?? 0f;
             sh.airMax = sh.air = air;
             sh.cookieAvailable = S.ritualsToday.Contains("cookie");
             Shift = sh;
@@ -414,6 +511,20 @@ namespace Shatterday.Core
             float used = 0;
             for (int i = 0; i < OreCount; i++) used += Shift.hold[i] / SquishMul(i);
             return used;
+        }
+
+        /// <summary>
+        /// Empties Pip's pouch into the Teacup (walk back to the pad mid-shift): the ore is safe from blackouts and is
+        /// sold with the rest at home, and the pouch is free for another trip. Returns the units banked.
+        /// </summary>
+        public float BankCargo()
+        {
+            var sh = Shift;
+            if (sh == null) return 0f;
+            float n = 0;
+            for (int i = 0; i < OreCount; i++) { n += sh.cargo[i]; sh.stash[i] += sh.cargo[i]; sh.cargo[i] = 0; }
+            if (n > 0.01f) { sh.banked += n; sh.bankTrips++; }
+            return n;
         }
 
         /// <summary>Adds dug ore to cargo (overflow → hold → lost). Returns units actually kept.</summary>
@@ -466,6 +577,7 @@ namespace Shatterday.Core
             if (byHand) sh.dugByHand += r.totalRemoved; else sh.dugByAuto += r.totalRemoved;
             S.remainingVolume -= r.totalRemoved;
             UpdateRequestProgress();
+            CheckMilestones();
         }
 
         public void UpdateGroove(bool mining, float dt)
@@ -474,13 +586,13 @@ namespace Shatterday.Core
             if (mining)
             {
                 sh.grooveTimer += dt;
-                sh.groove = Mathf.Lerp(1f, Data.grooveMax, Mathf.Clamp01(sh.grooveTimer / Data.grooveRampSeconds));
+                sh.groove = Mathf.Lerp(1f, GrooveMax, Mathf.Clamp01(sh.grooveTimer / GrooveRamp));
                 if (sh.groove >= Data.grooveMax - 0.001f) Unlock("in_the_groove");
             }
             else
             {
                 sh.grooveTimer = Mathf.Max(0, sh.grooveTimer - dt * 3f);
-                sh.groove = Mathf.Lerp(1f, Data.grooveMax, Mathf.Clamp01(sh.grooveTimer / Data.grooveRampSeconds));
+                sh.groove = Mathf.Lerp(1f, GrooveMax, Mathf.Clamp01(sh.grooveTimer / GrooveRamp));
             }
         }
 
@@ -507,8 +619,9 @@ namespace Shatterday.Core
                 if (sh.cookieAvailable && !sh.cookieUsed)
                 {
                     sh.cookieUsed = true;
-                    sh.air = 15f;
-                    Toast?.Invoke("EMERGENCY PUFF", "+15 s - get back to the Teacup!");
+                    float puff = RitualById("cookie")?.air ?? 15f;
+                    sh.air = puff;
+                    Toast?.Invoke("EMERGENCY PUFF", $"+{puff:0} s - get back to the Teacup!");
                     Unlock("second_wind");
                     return true;
                 }
@@ -527,13 +640,18 @@ namespace Shatterday.Core
             public bool blackout;
             public float cargoLostToBlackout;
             public List<string> finds = new List<string>();
+            public long milestoneBonus;
+            public int bankTrips; public float bankedUnits;
+            public float pctToday, pctPip, pctAuto, pctOther;   // percentage points of the Grumble, and who removed them
+            public string requestMissed;
+            public long requestPartial;      // half the reward for a request that got at least halfway
         }
 
         /// <summary>Ends the shift: moves cargo to storage, sells rubble, pays requests, advances the day.</summary>
         public ShiftSummary EndShift()
         {
             var sh = Shift;
-            var sum = new ShiftSummary { blackout = sh.blackout, dugByHand = sh.dugByHand, dugByAuto = sh.dugByAuto, autoCannon = sh.autoCannon, autoBuddies = sh.autoBuddies };
+            var sum = new ShiftSummary { blackout = sh.blackout, dugByHand = sh.dugByHand, dugByAuto = sh.dugByAuto, autoCannon = sh.autoCannon, autoBuddies = sh.autoBuddies, milestoneBonus = sh.milestoneBonus };
             for (int i = 0; i < OreCount; i++)
             {
                 float c = sh.cargo[i];
@@ -543,8 +661,8 @@ namespace Shatterday.Core
                     sum.cargoLostToBlackout += loss;
                     c -= loss;
                 }
-                S.oreStock[i] += c + sh.hold[i];
-                sum.cargoUnits += c; sum.holdUnits += sh.hold[i]; sum.lostUnits += sh.lost[i];
+                S.oreStock[i] += c + sh.hold[i] + sh.stash[i];
+                sum.cargoUnits += c + sh.stash[i]; sum.holdUnits += sh.hold[i]; sum.lostUnits += sh.lost[i];
             }
             // rubble: every m³ of rock removed (hand + automation) is bought by Mossby at a flat price
             double rubble = 0;
@@ -560,13 +678,29 @@ namespace Shatterday.Core
                 Unlock("quota_met");
                 if (S.requestsCompleted >= 10) Unlock("employee_of_the_month");
             }
+            else if (S.activeRequest != null)
+            {
+                // half done still counts for something: Clover pays half (a miss used to be all or nothing, and
+                // most days ended on "try again")
+                var r = S.activeRequest;
+                if (r.amount > 0f && r.progress >= r.amount * 0.5f) { sum.requestPartial = Math.Max(1, r.reward / 2); Earn(sum.requestPartial); }
+                sum.requestMissed = r.text;
+            }
             if (sh.blackout) { S.blackouts++; Unlock("nap_time"); }
             sum.finds.AddRange(sh.findsCollected);
+            sum.bankTrips = sh.bankTrips; sum.bankedUnits = sh.banked;
+            if (S.initialVolume > 0)
+            {
+                sum.pctToday = Mathf.Max(0f, (Destroyed01 - sh.pctStart) * 100f);
+                sum.pctPip = (float)(sh.dugByHand / S.initialVolume * 100.0);
+                sum.pctAuto = (float)(sh.dugByAuto / S.initialVolume * 100.0);
+                sum.pctOther = Mathf.Max(0f, sum.pctToday - sum.pctPip - sum.pctAuto);
+            }
 
             S.dugByHandTotal += sh.dugByHand;
             S.dugByAutoTotal += sh.dugByAuto;
             S.maxDepthEver = Mathf.Max(S.maxDepthEver, sh.maxDepth);
-            float ore = 0; for (int i = 0; i < OreCount; i++) ore += sh.cargo[i] + sh.hold[i];
+            float ore = 0; for (int i = 0; i < OreCount; i++) ore += sh.cargo[i] + sh.hold[i] + sh.stash[i];
             S.emaDug = Mathf.Lerp(S.emaDug, sh.dugByHand + sh.dugByAuto, 0.4f);
             S.emaOreUnits = Mathf.Lerp(S.emaOreUnits, ore, 0.4f);
             S.emaDistance = Mathf.Lerp(S.emaDistance, Mathf.Max(60, sh.distance), 0.4f);
@@ -607,9 +741,34 @@ namespace Shatterday.Core
             S.SetFlag("overtime");
         }
 
+        // ───────────────────────── morning boosts (pick one of three) ─────────────────────────
+        public bool Ritual(string id) => S.ritualsToday.Contains(id);
+        public RitualDef RitualById(string id) { foreach (var r in Data.rituals) if (r.id == id) return r; return null; }
+        public bool RitualChosenToday => S.ritualsToday.Count > 0;
+
+        readonly List<RitualDef> _ritualOffer = new List<RitualDef>(3);
+        int _ritualOfferDay = -1, _ritualOfferSeed;
+
+        /// <summary>Today's three morning boosts. Day 1 always offers the basics; later days rotate the pool.</summary>
+        public List<RitualDef> RitualOffer()
+        {
+            if (_ritualOfferDay == S.day && _ritualOfferSeed == S.seed && _ritualOffer.Count > 0) return _ritualOffer;
+            _ritualOfferDay = S.day; _ritualOfferSeed = S.seed;
+            _ritualOffer.Clear();
+            var pool = new List<RitualDef>(Data.rituals);
+            if (S.day <= 1)
+            {
+                foreach (var id in new[] { "tea", "cookie", "lunchbox" }) { var r = RitualById(id); if (r != null) _ritualOffer.Add(r); }
+            }
+            var rng = new System.Random(S.seed * 613 + S.day * 7907);
+            for (int i = pool.Count - 1; i > 0; i--) { int j = rng.Next(i + 1); (pool[i], pool[j]) = (pool[j], pool[i]); }
+            foreach (var r in pool) { if (_ritualOffer.Count >= 3) break; if (!_ritualOffer.Contains(r)) _ritualOffer.Add(r); }
+            return _ritualOffer;
+        }
+
         public void DoRitual(string id)
         {
-            if (S.ritualsToday.Contains(id)) return;
+            if (S.ritualsToday.Contains(id) || RitualChosenToday) return;
             S.ritualsToday.Add(id);
             if (id == "tea") Unlock("tea_time");
         }
@@ -674,7 +833,9 @@ namespace Shatterday.Core
                         break;
                     }
                 }
-                r.reward = (long)RoundNice(Mathf.Max(60, dayIncome * rewardMul[k]));
+                // a floor per difficulty, so early on "hard" is still worth more than "easy"
+                float[] floor = { 60f, 90f, 130f };
+                r.reward = (long)RoundNice(Mathf.Max(floor[k], dayIncome * rewardMul[k]));
                 S.offeredRequests.Add(r);
             }
         }
@@ -727,7 +888,7 @@ namespace Shatterday.Core
                 case "ore":
                 {
                     int i = Data.OreIndex(r.target);
-                    r.progress = i >= 0 ? sh.cargo[i] + sh.hold[i] : 0;
+                    r.progress = i >= 0 ? sh.cargo[i] + sh.hold[i] + sh.stash[i] : 0;
                     break;
                 }
                 case "depth": r.progress = sh.maxDepth; break;

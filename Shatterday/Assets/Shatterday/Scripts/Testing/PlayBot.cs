@@ -1,0 +1,631 @@
+using System;
+using System.Collections;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Text;
+using Unity.Collections;
+using Shatterday.Core;
+using Shatterday.Game;
+using Shatterday.Player;
+using Shatterday.UI;
+using Shatterday.Voxel;
+using UnityEngine;
+
+namespace Shatterday.Testing
+{
+    /// <summary>
+    /// Plays real days in the built game the way a player would: picks a request, sells, shops, launches,
+    /// scans for ore, walks over, digs down to it, heads home before the air runs out. Records what a
+    /// playtester would notice (frame times, hitches, feedback on every hit, time between rewards,
+    /// getting stuck, the camera inside rock, overlapping text) and writes telemetry.json + a filmstrip.
+    ///   Shatterday.x86_64 -batchmode -shatterday-playbot &lt;outDir&gt; [-playbot-days N] [-playbot-seed S]
+    /// Rendering is forced every frame at 1920x1080 (batchmode doesn't draw by itself), with a 1-pixel
+    /// read-back so the GPU work is inside the measured frame. That's stricter than a real, pipelined frame.
+    /// </summary>
+    public class PlayBot : MonoBehaviour
+    {
+        public static bool Active { get; private set; }
+        const int W = 1920, H = 1080;
+
+        string _out;
+        int _days = 4, _seed = 4242;
+        RenderTexture _camRT, _uiRT;
+        Texture2D _px;
+        GameRoot game;
+        PlayerInput inp;
+
+        // ── telemetry ──
+        // sized for a long run up front so the lists never regrow (and make garbage) mid-measurement
+        readonly List<float> _frameMs = new List<float>(1 << 17);   // play frames (shift Playing + hub idle)
+        readonly List<float> _shiftFrameMs = new List<float>(1 << 17);
+        byte[] _jpgChunk;
+        readonly List<(float t, string what)> _hitches = new List<(float, string)>();
+        readonly List<float> _rewardTimes = new List<float>();       // play-clock seconds of every reward moment
+        readonly List<string> _rewardKinds = new List<string>();
+        readonly List<Dictionary<string, object>> _shifts = new List<Dictionary<string, object>>();
+        readonly List<Dictionary<string, object>> _hubs = new List<Dictionary<string, object>>();
+        readonly HashSet<string> _uiIssueKeys = new HashSet<string>();
+        readonly List<UIAudit.Issue> _uiIssues = new List<UIAudit.Issue>();
+        readonly List<string> _errors = new List<string>();
+        readonly HashSet<string> _eventsSeen = new HashSet<string>();
+        float _playClock;            // seconds spent in shift Playing
+        int _hits, _hitsWithFx, _hitsWithSfx, _hitsWithShakeOrFx;
+        int _stuck, _blocked, _camInRockFrames, _camFrames, _blackouts, _banks;
+        float _firstHitAfterLaunch = -1f, _landingSeconds = -1f;
+        float _bootToTitle, _newGameSeconds;
+        long _gcStart; int _gcCollectStart;
+        int _shotIndex;
+        bool _measure;
+        int _shotPause;
+        string _modeTag = "boot";
+        float _lastShotTime = -99f;
+
+        struct PendingHit { public int frame, fx, sfx, sfxLoop, shake; }
+        readonly List<PendingHit> _pending = new List<PendingHit>();
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
+        static void Boot()
+        {
+            var args = Environment.GetCommandLineArgs();
+            int i = Array.IndexOf(args, "-shatterday-playbot");
+            if (i < 0) return;
+            Active = true;
+            Telemetry.On = true;
+            var go = new GameObject("PlayBot");
+            DontDestroyOnLoad(go);
+            var b = go.AddComponent<PlayBot>();
+            b._out = i + 1 < args.Length ? args[i + 1] : "playbot";
+            int d = Array.IndexOf(args, "-playbot-days");
+            if (d >= 0 && d + 1 < args.Length) int.TryParse(args[d + 1], out b._days);
+            int s = Array.IndexOf(args, "-playbot-seed");
+            if (s >= 0 && s + 1 < args.Length) int.TryParse(args[s + 1], out b._seed);
+            Application.logMessageReceived += b.OnLog;
+        }
+
+        void OnLog(string msg, string stack, LogType type)
+        {
+            if (type == LogType.Exception || type == LogType.Error || type == LogType.Assert)
+                if (_errors.Count < 50) _errors.Add(type + ": " + msg.Split('\n')[0]);
+        }
+
+        static void Log(string m) => Debug.Log("[SHATTERDAY] playbot: " + m);
+
+        IEnumerator Start()
+        {
+            Directory.CreateDirectory(_out);
+            Directory.CreateDirectory(Path.Combine(_out, "film"));
+            _camRT = new RenderTexture(W, H, 24, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB);
+            _uiRT = new RenderTexture(W, H, 24, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB);
+            _px = new Texture2D(1, 1, TextureFormat.RGBA32, false);
+            while (GameRoot.I == null || UIRoot.Instance == null || GameRoot.I.Current == GameRoot.Mode.Boot) yield return null;
+            game = GameRoot.I;
+            _bootToTitle = Time.realtimeSinceStartup;
+            game.Slot = 80 + System.Diagnostics.Process.GetCurrentProcess().Id % 10;
+            var ps = UIRoot.Instance.Doc.panelSettings;
+            ps.targetTexture = _uiRT;
+            ps.clearColor = true;
+            ps.colorClearValue = new Color(0, 0, 0, 0);
+            StartCoroutine(RenderLoop());
+            inp = InputReader.Instance.State;
+
+            yield return WaitReal(2f);
+            yield return Shot("title");
+            float g0 = Time.realtimeSinceStartup;
+            game.NewGame("classic", _seed);
+            _newGameSeconds = Time.realtimeSinceStartup - g0;
+            Log($"new game in {_newGameSeconds:0.00}s");
+            game.Shift.Popup += (p, text, c) => { if (text.StartsWith("+") || text.Contains("+$")) Reward("popup"); };
+            game.Shift.Haul += (ore, units) => Reward("haul");
+            game.Session.Toast += (title, body) => { if (title != "EMERGENCY PUFF") Reward("toast:" + title); };
+            game.Session.AchievementUnlocked += id => Reward("achievement");
+            _gcStart = GC.GetTotalMemory(false);
+            _gcCollectStart = GC.CollectionCount(0);
+
+            for (int day = 1; day <= _days; day++)
+            {
+                yield return HubDay(day);
+                yield return PlayShift(day);
+                if (game.Current == GameRoot.Mode.Summary)
+                {
+                    yield return WaitReal(1.2f);
+                    yield return Shot($"d{day}_summary");
+                    game.AfterSummary();
+                }
+                yield return WaitReal(1f);
+            }
+
+            Write();
+            Log("done");
+            InputReader.Instance.source = InputSource.Human;
+            SaveSystem.Delete(game.Slot);
+            Application.Quit(0);
+        }
+
+        // ───────────────────────── hub ─────────────────────────
+        IEnumerator HubDay(int day)
+        {
+            while (game.Current != GameRoot.Mode.Hub) yield return null;
+            _modeTag = "hub";
+            var S = game.Session;
+            yield return WaitReal(1.5f);
+            _measure = true;
+            var hub = new Dictionary<string, object> { ["day"] = S.S.day, ["moneyIn"] = S.S.money };
+            // how many things could a player buy right now? (choice density)
+            hub["affordableChoices"] = AffordableChoices(S);
+            yield return Shot($"d{day}_hub");
+            Audit();
+
+            long sold = S.SellAll();
+            hub["sold"] = sold;
+            if (sold > 0) Reward("sale");
+            if (S.S.offeredRequests.Count > 0) S.ChooseRequest(0);
+            // a morning boost: tea on day 1, then whatever sits first on the board
+            var boosts = S.RitualOffer();
+            if (boosts.Count > 0) { var pick = day == 1 ? boosts.Find(r => r.id == "tea") ?? boosts[0] : boosts[0]; S.DoRitual(pick.id); hub["boost"] = pick.id; }
+
+            // open every station once on day 1 (UI audit + screenshots), then the shops the bot uses
+            string[] stations = day == 1 ? new[] { "trade", "workbench", "suit", "teacup", "garden", "buddies", "curios", "log" } : new[] { "workbench", "garden" };
+            foreach (var st in stations)
+            {
+                game.Hub.OpenStation(st);
+                yield return WaitReal(0.9f);
+                Audit();
+                if (day == 1 || st == "workbench") yield return Shot($"d{day}_{st}");
+                game.Hub.CloseModal();
+                yield return WaitReal(0.25f);
+            }
+
+            var bought = Shop(S);
+            hub["bought"] = bought;
+            hub["affordableAfter"] = AffordableChoices(S);
+            if (bought.Count > 0) Reward("purchase");
+            game.Hub.Refresh();
+            yield return WaitReal(0.5f);
+            Audit();
+            _hubs.Add(hub);
+            _measure = false;
+        }
+
+        static int AffordableChoices(GameSession S)
+        {
+            int n = 0;
+            var next = S.NextTool();
+            if (next != null && S.S.money >= next.price) n++;
+            foreach (var u in S.Data.upgrades) if (S.CanBuy(u) == BuyResult.Ok) n++;
+            foreach (var c in S.Data.cannons) if (S.S.money >= c.price && S.FreeSlot() >= 0) { n++; break; }
+            return n;
+        }
+
+        List<string> Shop(GameSession S)
+        {
+            var bought = new List<string>();
+            for (int guard = 0; guard < 20; guard++)
+            {
+                var next = S.NextTool();
+                if (next != null && S.BuyTool(next.id) == BuyResult.Ok) { bought.Add("tool:" + next.id); continue; }
+                // keep saving for the next tool once it's within reach
+                long reserve = next != null && next.price < S.S.money * 3 ? next.price / 2 : 0;
+                UpgradeDef best = null; long bestPrice = long.MaxValue;
+                foreach (var u in S.Data.upgrades)
+                {
+                    if (S.CanBuy(u) != BuyResult.Ok) continue;
+                    long p = S.Price(u);
+                    if (S.S.money - p < reserve) continue;
+                    if (p < bestPrice) { bestPrice = p; best = u; }
+                }
+                if (best != null && S.Buy(best.id) == BuyResult.Ok) { bought.Add(best.id); continue; }
+                break;
+            }
+            foreach (var p in S.Data.poppers)
+                if (p.kind != "beacon" && S.PopperCount(p.id) == 0 && S.S.money > p.packPrice * 6)
+                    if (S.BuyPopperPack(p.id) == BuyResult.Ok) bought.Add("pop:" + p.id);
+            return bought;
+        }
+
+        // ───────────────────────── shift ─────────────────────────
+        readonly List<Vector3> _ore = new List<Vector3>();
+        Vector3 _target; bool _hasTarget; float _targetSince; string _targetKind = "";
+        Vector3 _lastPos; float _stillTime; float _jumpHold;
+
+        IEnumerator PlayShift(int day)
+        {
+            var S = game.Session;
+            InputReader.Instance.source = InputSource.Bot;
+            inp.ClearFrame(); inp.mine = inp.jump = inp.bungee = false; inp.move = Vector2.zero;
+            float launchT = Time.realtimeSinceStartup;
+            game.Launch(S.AutoSite());
+            _modeTag = "landing";
+            var sc = game.Shift;
+            sc.Tool.Hit += OnToolHit;                       // Pip and the tool are rebuilt every shift
+            sc.Tool.BlockedByHardness += _ => _blocked++;
+            while (sc.State == ShiftController.Phase.Landing) yield return null;
+            if (_landingSeconds < 0) _landingSeconds = Time.realtimeSinceStartup - launchT;
+            _modeTag = "shift";
+            _measure = true;
+            var rec = new Dictionary<string, object> { ["day"] = S.S.day };
+            float start = Time.time, startClock = _playClock;
+            int hits0 = _hits, stuck0 = _stuck, blocked0 = _blocked, rewards0 = _rewardTimes.Count;
+            int finds0 = S.S.finds.Count;
+            _hasTarget = false; _lastPos = sc.Pip.transform.position; _stillTime = 0;
+            float nextScan = 0, nextAudit = 2f, nextPopper = 15f;
+            bool goingHome = false, banking = false;
+            float bankSince = 0f;
+            int banks0 = _banks;
+            float firstHitClock = -1;
+            int hitsAtStart = _hits;
+
+            while (sc.State == ShiftController.Phase.Playing)
+            {
+                float dt = Time.deltaTime;
+                _playClock += dt;
+                float t = Time.time - start;
+                inp.ClearFrame();
+                var pip = sc.Pip;
+                var p = pip.transform.position;
+                var up = pip.Up;
+                if (sc.Events != null && sc.Events.Current != ShiftEvents.Kind.None) _eventsSeen.Add(sc.Events.Current.ToString());
+                if (firstHitClock < 0 && _hits > hitsAtStart) { firstHitClock = t; if (_firstHitAfterLaunch < 0) _firstHitAfterLaunch = t; }
+
+                // camera inside solid rock with no cut-away = the player sees the inside of a wall
+                _camFrames++;
+                var camPos = game.Cam.transform.position;
+                if (game.World.SampleDensity(camPos) > VoxelWorld.Iso + 12 && !sc.CamRig.CutawayActive) _camInRockFrames++;
+
+                // ── go home? ──
+                var sh = S.Shift;
+                float eta = sc.BungeeEta + 6f;
+                bool full = S.CargoUsed() >= S.CargoCapacity * 0.97f;
+                // a full pouch with plenty of air left: walk it back to the Teacup, bank it, and go out again
+                if (!goingHome && full && !banking && sh.air > eta * 2f + 25f && t < 200f)
+                { banking = true; bankSince = t; _hasTarget = true; _target = sc.BoardPoint; _targetKind = "bank"; _targetSince = t; }
+                if (banking)
+                {
+                    _target = sc.BoardPoint; _targetSince = t;
+                    if (S.CargoUsed() < 0.5f) { banking = false; _hasTarget = false; _banks++; }
+                    else if (t - bankSince > 25f || sh.air < eta) { banking = false; goingHome = true; }
+                }
+                if (!goingHome && ((full && !banking) || sh.air < eta || t > 240f)) goingHome = true;
+                if (goingHome)
+                {
+                    inp.bungee = true; inp.move = Vector2.zero; inp.mine = false;
+                    yield return null;
+                    continue;
+                }
+
+                // ── scan / pick a target ──
+                if (t >= nextScan) { inp.scanPressed = true; nextScan = t + 12f; }
+                bool reached = _hasTarget && _targetKind == "ore" && game.World.SampleDensity(_target) < VoxelWorld.Iso;
+                if (!_hasTarget || reached || t - _targetSince > 20f) PickTarget(sc, S, p, up, t);
+
+                // ── steer camera at the target and walk/dig toward it ──
+                var toT = _target - p;
+                var tang = Vector3.ProjectOnPlane(toT, up);
+                var cam = game.Cam.transform;
+                var camFwdT = Vector3.ProjectOnPlane(cam.forward, up);
+                float yawErr = tang.sqrMagnitude > 0.04f ? Vector3.SignedAngle(camFwdT, tang, up) : 0f;
+                var aimDir = (_target - sc.CamRig.AimOrigin).normalized;
+                float wantPitch = Mathf.Clamp(-Mathf.Asin(Mathf.Clamp(Vector3.Dot(aimDir, up), -1f, 1f)) * Mathf.Rad2Deg, -25f, 44f);
+                float pitchErr = wantPitch - sc.CamRig.Pitch;
+                float k = Mathf.Clamp01(dt * 8f);
+                inp.look = new Vector2(Mathf.Clamp(yawErr * k, -12f, 12f), -Mathf.Clamp(pitchErr * k, -8f, 8f));
+                float tangDist = tang.magnitude;
+                float below = Vector3.Dot(p - _target, up);
+                // close enough to dig toward it: keep mining and creep forward, which cuts a ramp down to the ore
+                bool near = tangDist < 2.5f + Mathf.Max(0, below) * 0.8f;
+                if (tangDist < 1.2f) yawErr = 0f;                                  // don't spin when it's straight below
+                inp.look = new Vector2(Mathf.Clamp(yawErr * k, -12f, 12f), inp.look.y);
+                inp.move = new Vector2(0, near && !banking ? 0.45f : 1f);
+                inp.mine = banking ? _stillTime > 0.8f : near || _stillTime > 0.8f || (sc.Tool.HasTarget && !sc.Tool.TargetTooHard && Vector3.Distance(sc.Tool.TargetPoint, _target) < 4f);
+
+                // ── stuck handling ──
+                float moved = Vector3.Distance(p, _lastPos);
+                _lastPos = p;
+                bool tryingToMove = inp.move.sqrMagnitude > 0.05f;
+                bool digging = sc.Tool.Firing && sc.Tool.HasTarget && !sc.Tool.TargetTooHard;
+                if (tryingToMove && moved < 0.6f * dt && !digging) _stillTime += dt; else _stillTime = Mathf.Max(0, _stillTime - dt * 2f);
+                if (_stillTime > 1.5f && _jumpHold <= 0) _jumpHold = 0.6f;
+                if (_jumpHold > 0) { _jumpHold -= dt; inp.jump = true; if (_jumpHold > 0.55f) inp.jumpPressed = true; }
+                if (_stillTime > 8f) { _stuck++; Log($"stuck day {S.S.day} t={t:0} at depth {sc.Depth:0.0} target {_targetKind}"); _stillTime = 0; _hasTarget = false; }
+                if (sc.Tool.TargetTooHard && sc.Tool.Firing && t - _targetSince > 3f) _hasTarget = false;
+
+                // ── gadgets ──
+                if (t >= nextPopper && near && !banking)
+                {
+                    foreach (var pd in S.Data.poppers) if (pd.kind != "beacon" && S.PopperCount(pd.id) > 0) { inp.popperPressed = true; break; }
+                    nextPopper = t + 20f;
+                }
+
+                if (t >= nextAudit) { Audit(); nextAudit = t + 2.5f; }
+                if (Time.realtimeSinceStartup - _lastShotTime > 7f) StartCoroutine(Shot($"d{day}_s{_shotIndex:000}"));
+                yield return null;
+            }
+            _measure = false;
+            inp.ClearFrame(); inp.mine = inp.bungee = inp.jump = false; inp.move = Vector2.zero;
+            bool blackout = sc.State == ShiftController.Phase.Blackout;
+            if (blackout) _blackouts++;
+            _modeTag = "leaving";
+            while (game.Current == GameRoot.Mode.Shift) yield return null;
+            InputReader.Instance.source = InputSource.Human;
+            _modeTag = "summary";
+
+            rec["seconds"] = Time.time - start;
+            rec["hits"] = _hits - hits0;
+            rec["stuck"] = _stuck - stuck0;
+            rec["blocked"] = _blocked - blocked0;
+            rec["rewards"] = _rewardTimes.Count - rewards0;
+            rec["blackout"] = blackout;
+            rec["dugByHand"] = S.S.history.Count > 0 ? S.S.history[S.S.history.Count - 1].dugByHand : 0f;
+            rec["earned"] = S.S.history.Count > 0 ? S.S.history[S.S.history.Count - 1].earned : 0;
+            rec["curios"] = S.S.finds.Count - finds0;
+            rec["bankTrips"] = _banks - banks0;
+            rec["firstHit"] = firstHitClock;
+            rec["destroyedPct"] = S.Destroyed01 * 100f;
+            _shifts.Add(rec);
+            Log($"day {day}: {rec["seconds"]:0}s, hits {rec["hits"]}, rewards {rec["rewards"]}, stuck {rec["stuck"]}, blackout {blackout}, destroyed {S.Destroyed01 * 100f:0.000}%");
+        }
+
+        void PickTarget(ShiftController sc, GameSession S, Vector3 p, Vector3 up, float t)
+        {
+            _targetSince = t;
+            _hasTarget = true;
+            // a visible curio close by beats everything
+            if (sc.Finds != null)
+                foreach (var it in sc.Finds.Items)
+                    if (it.t && it.t.gameObject.activeInHierarchy && !it.buried && !it.floating && Vector3.Distance(it.anchor, p) < 30f)
+                    { _target = it.anchor; _targetKind = "curio"; return; }
+            // a "reach N m below the pad" request: a player tunnels straight down for it once the day is going
+            var rq = S.S.activeRequest;
+            if (rq != null && !rq.complete && rq.kind == "depth" && t > 25f && S.Shift.air > S.Shift.airMax * 0.45f)
+            {
+                var sd = Vector3.ProjectOnPlane(UnityEngine.Random.onUnitSphere, up).normalized;
+                _target = p + sd * 1.5f - up * 6f;
+                _targetKind = "dig";
+                return;
+            }
+            // the best ore voxel this tool can mine: near is good, but deep veins pay 1.5-2x, so a player weighs
+            // the climb down against the richer ore
+            Scanner.FindOre(game.World, p, 26f, 1, S.ToolTier, _ore, 48);
+            float best = float.MaxValue; Vector3 bp = default;
+            // a player who took "bring back 20 Rustroot" goes after Rustroot first
+            byte reqOre = rq != null && !rq.complete && rq.kind == "ore" ? VoxelMaterials.FromKey(rq.target) : (byte)0;
+            foreach (var o in _ore)
+            {
+                if (game.World.SampleDensity(o) < VoxelWorld.Iso) continue;
+                float depth = Mathf.Max(0, Vector3.Dot(p - o, up));
+                float d = (Vector3.Distance(o, p) + depth * 1.1f) / GameSession.DeepMulAt(sc.Depth + depth);
+                if (reqOre != 0 && game.World.MaterialAt(o) == reqOre) d *= 0.4f;
+                if (d < best) { best = d; bp = o; }
+            }
+            if (best < 60f) { _target = bp; _targetKind = "ore"; return; }
+            // nothing scanned in reach: dig down a little way off to the side
+            var side = Vector3.ProjectOnPlane(UnityEngine.Random.onUnitSphere, up).normalized;
+            _target = p + side * 3f - up * 4f;
+            _targetKind = "dig";
+        }
+
+        void OnToolHit(Vector3 point, DigResult r, bool crit)
+        {
+            _hits++;
+            // the game reacts to the hit before this handler runs, so compare against the end of the previous frame
+            _pending.Add(new PendingHit { frame = Time.frameCount, fx = _snapFx, sfx = _snapSfx, sfxLoop = _snapLoop, shake = _snapShake });
+        }
+
+        void Update()
+        {
+            // resolve hit feedback a few frames later (effects are emitted right after the hit event)
+            for (int i = _pending.Count - 1; i >= 0; i--)
+            {
+                var h = _pending[i];
+                if (Time.frameCount - h.frame < 2) continue;
+                bool fx = Telemetry.Get("fx") > h.fx;
+                bool sfx = Telemetry.Get("sfx") > h.sfx || Telemetry.Get("sfx_loop") > h.sfxLoop;
+                bool shake = Telemetry.Get("shake") > h.shake;
+                if (fx) _hitsWithFx++;
+                if (sfx) _hitsWithSfx++;
+                if (fx || shake) _hitsWithShakeOrFx++;
+                _pending.RemoveAt(i);
+            }
+        }
+
+        int _snapFx, _snapSfx, _snapLoop, _snapShake;
+        void LateUpdate()
+        {
+            _snapFx = Telemetry.Get("fx"); _snapSfx = Telemetry.Get("sfx"); _snapLoop = Telemetry.Get("sfx_loop"); _snapShake = Telemetry.Get("shake");
+        }
+
+        void Reward(string kind)
+        {
+            _rewardTimes.Add(_playClock);
+            _rewardKinds.Add(kind);
+        }
+
+        void Audit() => StartCoroutine(AuditTwice());
+
+        /// <summary>
+        /// Audit now and again next frame; only problems seen both times count. Text whose content changed
+        /// this frame has not been laid out yet, and a one-frame mismatch is invisible to a player.
+        /// </summary>
+        IEnumerator AuditTwice()
+        {
+            string mode = _modeTag;
+            _uiIssues.Clear();
+            UIAudit.Run(UIRoot.Instance.Root, _uiIssues);
+            if (_uiIssues.Count == 0) yield break;
+            var first = new HashSet<string>();
+            // numbers in labels tick (distances, counts): compare without them
+            foreach (var i in _uiIssues) first.Add(System.Text.RegularExpressions.Regex.Replace($"{i.kind}|{i.a}|{i.b}", "[0-9]", "#"));
+            yield return null;
+            if (_modeTag != mode) yield break;
+            _uiIssues.Clear();
+            UIAudit.Run(UIRoot.Instance.Root, _uiIssues);
+            foreach (var i in _uiIssues)
+            {
+                var k = $"{i.kind}|{i.a}|{i.b}";
+                if (!first.Contains(System.Text.RegularExpressions.Regex.Replace(k, "[0-9]", "#"))) continue;
+                var key = $"{mode}|{k}";
+                if (_uiIssueKeys.Add(key)) Log("ui issue " + key);
+            }
+        }
+
+        // ───────────────────────── rendering + frame timing ─────────────────────────
+        int _lastGc;
+
+        IEnumerator RenderLoop()
+        {
+            var wait = new WaitForEndOfFrame();
+            float last = Time.realtimeSinceStartup;
+            while (true)
+            {
+                yield return wait;
+                var cam = game.Cam;
+                float r0 = Time.realtimeSinceStartup;
+                int gc0 = System.GC.CollectionCount(0);
+                if (cam && cam.isActiveAndEnabled)
+                {
+                    var prev = cam.targetTexture;
+                    cam.targetTexture = _camRT;
+                    cam.Render();
+                    cam.targetTexture = prev;
+                    var pa = RenderTexture.active;
+                    RenderTexture.active = _camRT;
+                    _px.ReadPixels(new Rect(0, 0, 1, 1), 0, 0, false);
+                    RenderTexture.active = pa;
+                }
+                float now = Time.realtimeSinceStartup;
+                float ms = (now - last) * 1000f;
+                float renderMs = (now - r0) * 1000f;          // the bot's own synced render (GPU + driver)
+                float loopMs = ms - renderMs;                   // everything else: scripts, physics, the game's own render
+                bool gcHere = gc0 != _lastGc; _lastGc = System.GC.CollectionCount(0);
+                if (gcHere && _measure) Log($"GC #{_lastGc - _gcCollectStart} at play {_playClock:0}s in {_modeTag} (heap {System.GC.GetTotalMemory(false) / 1048576f:0} MB)");
+                last = now;
+                if (_measure && _shotPause == 0)
+                {
+                    _frameMs.Add(ms);
+                    if (_modeTag == "shift") _shiftFrameMs.Add(ms);
+                    if (ms > 33.4f)
+                    {
+                        var shc = game != null ? game.Shift : null;
+                        string ctx = _modeTag == "shift" && shc != null ? $"[t{shc.PhaseTime:0.0} {_targetKind} ev:{(shc.Events != null ? shc.Events.Current + "/" + shc.Events.Phase : "-")}]" : "";
+                        _hitches.Add((_playClock, $"{_modeTag} {ms:0}ms (loop {loopMs:0} sync {renderMs:0}{(gcHere ? " GC" : "")}) {ctx} {Telemetry.MarksSince(Time.frameCount - 1)}".TrimEnd()));
+                    }
+                }
+            }
+        }
+
+        IEnumerator Shot(string name)
+        {
+            _lastShotTime = Time.realtimeSinceStartup;
+            _shotIndex++;
+            _shotPause++;                             // screenshots stall the GPU; keep them out of the stats
+            yield return new WaitForEndOfFrame();
+            // reuse two textures and composite in place (the bot must not make garbage of its own)
+            if (_shotA == null) { _shotA = new Texture2D(W, H, TextureFormat.RGBA32, false); _shotB = new Texture2D(W, H, TextureFormat.RGBA32, false); }
+            ReadInto(_camRT, _shotA);
+            ReadInto(_uiRT, _shotB);
+            var pa = _shotA.GetPixelData<Color32>(0);
+            var pb = _shotB.GetPixelData<Color32>(0);
+            for (int i = 0; i < pa.Length; i++)
+            {
+                var cb = pb[i]; var ca = pa[i];
+                float al = cb.a / 255f;
+                if (al > 0)
+                {
+                    ca.r = (byte)Mathf.Clamp(cb.r + ca.r * (1 - al), 0, 255);
+                    ca.g = (byte)Mathf.Clamp(cb.g + ca.g * (1 - al), 0, 255);
+                    ca.b = (byte)Mathf.Clamp(cb.b + ca.b * (1 - al), 0, 255);
+                }
+                ca.a = 255;
+                pa[i] = ca;
+            }
+            _shotA.Apply();
+            // encode into native memory and stream it out through one reused chunk: EncodeToJPG made ~300 KB of
+            // managed garbage per shot, which the GC count then blamed on the game
+            var jpg = ImageConversion.EncodeNativeArrayToJPG(pa, _shotA.graphicsFormat, (uint)W, (uint)H, 0, 82);
+            using (var fs = new FileStream(Path.Combine(_out, "film", name + ".jpg"), FileMode.Create, FileAccess.Write, FileShare.None, 1 << 16))
+            {
+                _jpgChunk ??= new byte[1 << 16];
+                for (int at = 0; at < jpg.Length; at += _jpgChunk.Length)
+                {
+                    int len = Mathf.Min(_jpgChunk.Length, jpg.Length - at);
+                    NativeArray<byte>.Copy(jpg, at, _jpgChunk, 0, len);
+                    fs.Write(_jpgChunk, 0, len);
+                }
+            }
+            jpg.Dispose();
+            yield return null;
+            yield return null;
+            _shotPause--;
+        }
+
+        Texture2D _shotA, _shotB;
+        static void ReadInto(RenderTexture rt, Texture2D t)
+        {
+            var prev = RenderTexture.active;
+            RenderTexture.active = rt;
+            t.ReadPixels(new Rect(0, 0, rt.width, rt.height), 0, 0, false);
+            RenderTexture.active = prev;
+        }
+
+        static IEnumerator WaitReal(float seconds)
+        {
+            float end = Time.realtimeSinceStartup + seconds;
+            while (Time.realtimeSinceStartup < end) yield return null;
+        }
+
+        // ───────────────────────── report ─────────────────────────
+        void Write()
+        {
+            var sb = new StringBuilder();
+            var inv = CultureInfo.InvariantCulture;
+            string F(float v) => v.ToString("0.###", inv);
+            string Pct(List<float> l, float q) { if (l.Count == 0) return "0"; var s = l.OrderBy(x => x).ToList(); return F(s[Mathf.Clamp((int)(q * (s.Count - 1)), 0, s.Count - 1)]); }
+            var gaps = new List<float>();
+            var rt = _rewardTimes.OrderBy(x => x).ToList();
+            for (int i = 1; i < rt.Count; i++) gaps.Add(rt[i] - rt[i - 1]);
+
+            sb.Append("{\n");
+            sb.Append($"  \"days\": {_days}, \"seed\": {_seed}, \"resolution\": \"{W}x{H}\", \"tier\": \"{GraphicsTier.Effective}\",\n");
+            sb.Append($"  \"bootToTitle\": {F(_bootToTitle)}, \"newGameSeconds\": {F(_newGameSeconds)}, \"landingSeconds\": {F(_landingSeconds)}, \"firstHitAfterLanding\": {F(_firstHitAfterLaunch)},\n");
+            sb.Append($"  \"frames\": {_frameMs.Count}, \"avgMs\": {F(_frameMs.Count > 0 ? _frameMs.Average() : 0)}, \"p50Ms\": {Pct(_frameMs, 0.5f)}, \"p95Ms\": {Pct(_frameMs, 0.95f)}, \"p99Ms\": {Pct(_frameMs, 0.99f)}, \"maxMs\": {Pct(_frameMs, 1f)},\n");
+            sb.Append($"  \"shiftAvgMs\": {F(_shiftFrameMs.Count > 0 ? _shiftFrameMs.Average() : 0)}, \"shiftP99Ms\": {Pct(_shiftFrameMs, 0.99f)},\n");
+            sb.Append($"  \"hitches\": {_hitches.Count}, \"hitchList\": [{string.Join(", ", _hitches.Take(30).Select(h => $"\"{F(h.t)}s {h.what}\""))}],\n");
+            sb.Append($"  \"gcCollections\": {GC.CollectionCount(0) - _gcCollectStart}, \"heapGrowthMB\": {F((GC.GetTotalMemory(false) - _gcStart) / 1048576f)},\n");
+            sb.Append($"  \"playSeconds\": {F(_playClock)}, \"hits\": {_hits}, \"hitsWithFx\": {_hitsWithFx}, \"hitsWithSfx\": {_hitsWithSfx}, \"hitsWithShakeOrFx\": {_hitsWithShakeOrFx},\n");
+            sb.Append($"  \"rewards\": {_rewardTimes.Count}, \"rewardGapMedian\": {Pct(gaps, 0.5f)}, \"rewardGapP90\": {Pct(gaps, 0.9f)}, \"rewardGapMax\": {Pct(gaps, 1f)},\n");
+            sb.Append($"  \"rewardKinds\": {{{string.Join(", ", _rewardKinds.GroupBy(k => k).Select(g => $"\"{Esc(g.Key)}\": {g.Count()}"))}}},\n");
+            sb.Append($"  \"stuck\": {_stuck}, \"blocked\": {_blocked}, \"blackouts\": {_blackouts}, \"camInRockPct\": {F(_camFrames > 0 ? 100f * _camInRockFrames / _camFrames : 0)},\n");
+            var rig = game.Shift != null ? game.Shift.CamRig : null;
+            if (rig) sb.Append($"  \"camGuard\": {{\"cine\": {rig.GuardCine}, \"lens\": {rig.GuardLens}, \"offset\": {rig.GuardOffset}, \"fixed\": {rig.GuardFixed}}},\n");
+            sb.Append($"  \"eventsSeen\": [{string.Join(", ", _eventsSeen.Select(e => $"\"{e}\""))}],\n");
+            sb.Append($"  \"uiIssues\": [{string.Join(",\n    ", _uiIssueKeys.Select(k => $"\"{Esc(k)}\""))}],\n");
+            sb.Append($"  \"errors\": [{string.Join(",\n    ", _errors.Select(e => $"\"{Esc(e)}\""))}],\n");
+            sb.Append("  \"hubs\": [" + string.Join(", ", _hubs.Select(Obj)) + "],\n");
+            sb.Append("  \"shifts\": [" + string.Join(", ", _shifts.Select(Obj)) + "]\n");
+            sb.Append("}\n");
+            File.WriteAllText(Path.Combine(_out, "telemetry.json"), sb.ToString());
+        }
+
+        static string Esc(string s) => s.Replace("\\", "\\\\").Replace("\"", "\\\"");
+
+        static string Obj(Dictionary<string, object> d)
+        {
+            var inv = CultureInfo.InvariantCulture;
+            return "{" + string.Join(", ", d.Select(kv =>
+            {
+                string v = kv.Value switch
+                {
+                    bool b => b ? "true" : "false",
+                    float f => f.ToString("0.###", inv),
+                    double db => db.ToString("0.###", inv),
+                    int i => i.ToString(inv),
+                    long l => l.ToString(inv),
+                    List<string> ls => "[" + string.Join(", ", ls.Select(x => $"\"{Esc(x)}\"")) + "]",
+                    _ => $"\"{Esc(kv.Value?.ToString() ?? "")}\"",
+                };
+                return $"\"{kv.Key}\": {v}";
+            })) + "}";
+        }
+    }
+}

@@ -18,6 +18,13 @@ Shader "Shatterday/Toon"
         _RimPower ("Rim Power", Range(0.5,8)) = 3
         _RimStrength ("Rim Strength", Range(0,1)) = 0.35
         _Alpha ("Alpha", Range(0,1)) = 1
+        _FresnelAlpha ("Glass: extra alpha at grazing angles", Range(0,1)) = 0
+        _FogStrength ("Depth Fog Strength", Range(0,1)) = 1
+        _RockDetail ("Rock Detail (terrain)", Range(0,1)) = 0
+        _BakedAO ("Baked AO in UV0.x (terrain)", Range(0,1)) = 0
+        _Fade ("Occluder Fade (alpha, transparent clone)", Range(0,1)) = 1
+        _OutlineWidth ("Ink Outline Width (px, 0 = off)", Range(0,4)) = 0
+        _NearFade ("Dither away within this distance of the lens (m, 0 = off)", Float) = 0
         [Enum(UnityEngine.Rendering.BlendMode)] _SrcBlend ("Src Blend", Float) = 1
         [Enum(UnityEngine.Rendering.BlendMode)] _DstBlend ("Dst Blend", Float) = 0
         [Enum(Off,0,On,1)] _ZWrite ("ZWrite", Float) = 1
@@ -43,25 +50,99 @@ Shader "Shatterday/Toon"
             half _RimPower;
             half _RimStrength;
             half _Alpha;
+            half _FogStrength;
+            half _RockDetail;
+            half _BakedAO;
+            half _Fade;
+            half _OutlineWidth;
+            half _NearFade;
+            half _FresnelAlpha;
         CBUFFER_END
+
+        // global look settings (SceneDressing): depth fog colour + (start, end, max), asteroid centre for "up"
+        half4 _SDFogColor;
+        float4 _SDFog;
+        float4 _GrumbleCenter;
+
+        half3 ApplyDepthFog(half3 col, float3 posWS)
+        {
+            float d = distance(posWS, _WorldSpaceCameraPos);
+            half f = saturate((d - _SDFog.x) / max(1.0, _SDFog.y - _SDFog.x)) * _SDFog.z * _FogStrength;
+            return lerp(col, _SDFogColor.rgb, f);
+        }
+
+        // world pulses (set by FX): rings of light that sweep over every surface they pass, so the scanner and a
+        // blast read on whatever is in view (a wall in your face included), plus a warm glow where the tool bites.
+        // _PulseN.xyz = centre, .w = ring radius (m); _PulseColN.rgb = colour, .a = strength (0 = off)
+        float4 _Pulse0, _Pulse1, _DigGlow;
+        half4 _PulseCol0, _PulseCol1, _DigGlowCol;
+        // Pip's headlamp (set by ShiftController): .xyz = lamp, .w = reach (m); colour rgb premultiplied, a = on
+        float4 _PipLamp;
+        half4 _PipLampCol;
+        // the finale: the inside of the rock glows like a molten core where the Grumble breaks apart
+        half4 _CapGlow;
+
+        half Ring(float3 p, float4 pulse, half width, half trail, half trailWeight)
+        {
+            float d = distance(p, pulse.xyz);
+            half front = 1.0h - smoothstep(0.0h, width, (half)abs(d - pulse.w));
+            half behind = (half)step(d, pulse.w) * (1.0h - smoothstep(0.0h, trail, (half)(pulse.w - d)));
+            return front + behind * trailWeight;
+        }
+
+        half3 Pulses(float3 p, half oreMask)
+        {
+            half3 e = 0;
+            // ore lights up as the scan passes over it
+            if (_PulseCol0.a > 0.001h) e += _PulseCol0.rgb * _PulseCol0.a * Ring(p, _Pulse0, 0.7h, 4.0h, 0.1h) * (1.0h + oreMask * 7.0h);
+            if (_PulseCol1.a > 0.001h) e += _PulseCol1.rgb * _PulseCol1.a * Ring(p, _Pulse1, 0.7h, 2.5h, 0.22h);
+            if (_DigGlowCol.a > 0.001h)
+            {
+                half g = 1.0h - smoothstep(0.0h, (half)_DigGlow.w, (half)distance(p, _DigGlow.xyz));
+                e += _DigGlowCol.rgb * _DigGlowCol.a * g * g;
+            }
+            return e;
+        }
+
+        // cheap value noise for procedural rock detail (no textures)
+        float Hash31(float3 p) { p = frac(p * 0.1031); p += dot(p, p.yzx + 33.33); return frac((p.x + p.y) * p.z); }
+        float VNoise(float3 p)
+        {
+            float3 i = floor(p); float3 f = frac(p); f = f * f * (3.0 - 2.0 * f);
+            float n000 = Hash31(i), n100 = Hash31(i + float3(1,0,0)), n010 = Hash31(i + float3(0,1,0)), n110 = Hash31(i + float3(1,1,0));
+            float n001 = Hash31(i + float3(0,0,1)), n101 = Hash31(i + float3(1,0,1)), n011 = Hash31(i + float3(0,1,1)), n111 = Hash31(i + float3(1,1,1));
+            return lerp(lerp(lerp(n000, n100, f.x), lerp(n010, n110, f.x), f.y), lerp(lerp(n001, n101, f.x), lerp(n011, n111, f.x), f.y), f.z);
+        }
 
         // Tunnel cut-away (set by ThirdPersonCamera): terrain between the camera and Pip is dissolved
         // so the camera can stay back in narrow tunnels. _CutCam.xyz = camera, .w = on (0..1 blend);
         // _CutPip.xyz = Pip's chest, .w = cut radius at the camera end.
         float4 _CutCam;
         float4 _CutPip;
-        void CutawayClip(float3 posWS, float4 positionCS)
+        // returns how close this pixel is to the rim of the cut (0..1) so the lit pass can draw a clean edge
+        half CutawayClip(float3 posWS, float4 positionCS)
         {
-            if (_Cutaway < 0.5h || _CutCam.w < 0.01) return;
+            // props the lens can pass into (crystal clusters, loose rocks, debris) dissolve in a screen-door dither
+            // as it nears them, instead of filling the frame with flat slabs (every pass calls this, so depth agrees)
+            if (_NearFade > 0.001h)
+            {
+                float dc = distance(posWS, _WorldSpaceCameraPos);
+                float k = saturate((dc - _NearFade * 0.45) / (_NearFade * 0.55));
+                // ...and round Pip, so a crystal cluster never grows through the hero's helmet
+                if (_CutPip.w > 0.0) k = min(k, saturate((distance(posWS, _CutPip.xyz) - 0.75) / 0.6));
+                float ign = frac(52.9829189 * frac(dot(positionCS.xy, float2(0.06711056, 0.00583715))));
+                clip(k - ign - 0.002);
+            }
+            if (_Cutaway < 0.5h || _CutCam.w < 0.01) return 0;
             float3 a = _CutCam.xyz;
             float3 ab = _CutPip.xyz - a;
             float t = dot(posWS - a, ab) / max(dot(ab, ab), 1e-4);
-            if (t > 0.95) return;                                    // never cut the rock Pip stands in, or beyond
+            if (t > 0.95) return 0;                                  // never cut the rock Pip stands in, or beyond
             t = saturate(t);
             float d = distance(posWS, a + ab * t);
             float r = lerp(_CutPip.w, 0.75, t) * _CutCam.w;         // wide at the camera, narrow near Pip
-            float dither = frac(52.9829189 * frac(dot(positionCS.xy, float2(0.06711056, 0.00583715))));
-            clip(d - r + (dither - 0.5) * 0.4);
+            clip(d - r);
+            return (half)(1.0 - saturate((d - r) / 0.18)) * (half)saturate(_CutCam.w * 2.0);
         }
         ENDHLSL
 
@@ -85,14 +166,18 @@ Shader "Shatterday/Toon"
             #pragma multi_compile_fragment _ _SHADOWS_SOFT _SHADOWS_SOFT_LOW _SHADOWS_SOFT_MEDIUM _SHADOWS_SOFT_HIGH
             #pragma multi_compile_fog
             #pragma multi_compile_instancing
+            #pragma multi_compile_fragment _ _SCREEN_SPACE_OCCLUSION
 
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Lighting.hlsl"
+            #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/AmbientOcclusion.hlsl"
 
             struct Attributes
             {
                 float4 positionOS : POSITION;
                 float3 normalOS   : NORMAL;
                 half4  color      : COLOR;
+                float2 uv         : TEXCOORD0;
+                float2 uv1        : TEXCOORD1;
                 UNITY_VERTEX_INPUT_INSTANCE_ID
             };
 
@@ -103,6 +188,8 @@ Shader "Shatterday/Toon"
                 float3 normalWS   : TEXCOORD1;
                 half4  color      : TEXCOORD2;
                 half   fog        : TEXCOORD3;
+                float2 aoMat      : TEXCOORD4;   // terrain: baked occlusion, material id
+                float2 bary       : TEXCOORD5;   // terrain: distance to the facet's edges
                 UNITY_VERTEX_INPUT_INSTANCE_ID
             };
 
@@ -122,40 +209,135 @@ Shader "Shatterday/Toon"
                     #else
                     o.color = half4(SRGBToLinear(v.color.rgb), v.color.a);
                     #endif
+                    o.aoMat = _BakedAO > 0.5h ? v.uv : float2(1, 0);
+                    o.bary = v.uv1;
                 #else
                     o.color = half4(1,1,1,0);
+                    o.aoMat = float2(1, 0);
+                    o.bary = float2(1, 1);
                 #endif
                 o.fog = ComputeFogFactor(p.positionCS.z);
                 return o;
             }
 
+            // far away a facet is a few pixels wide and the hard bands flip from triangle to triangle, which
+            // read as photo noise on the distant Grumble: the band edge softens with distance (set in frag)
+            static half gBandSoft;
             half Band(half x)
             {
                 half b = max(1.0h, _Bands);
-                return floor(saturate(x) * b + 0.5h) / b;
+                half bx = saturate(x) * b;
+                half fl = floor(bx);
+                half w = max(gBandSoft, 0.001h);
+                return (fl + smoothstep(0.5h - w, 0.5h + w, bx - fl)) / b;
             }
 
             half3 ShadeLight(Light light, half3 albedo, half3 n)
             {
                 half ndl = dot(n, light.direction) * 0.5h + 0.5h;      // half-lambert for soft toy look
-                half atten = light.shadowAttenuation * light.distanceAttenuation;
-                half lit = Band(ndl * atten);
-                half3 shadowCol = albedo * _ShadowTint.rgb;
+                // band the light, but keep the shadow edge as a clean soft ramp: banding the filtered
+                // shadow term turns its PCF noise into stipple
+                half sh = smoothstep(0.2h, 0.8h, light.shadowAttenuation) * light.distanceAttenuation;
+                half lit = Band(ndl) * sh;
+                half3 shadowCol = albedo * lerp((half3)Luminance(_ShadowTint.rgb), _ShadowTint.rgb, 0.55h);
                 return lerp(shadowCol, albedo, lit) * light.color;
             }
 
-            half4 frag (Varyings i) : SV_Target
+            half4 frag (Varyings i, FRONT_FACE_TYPE isFront : FRONT_FACE_SEMANTIC) : SV_Target
             {
                 UNITY_SETUP_INSTANCE_ID(i);
-                CutawayClip(i.positionWS, i.positionCS);
+                half cutRim = CutawayClip(i.positionWS, i.positionCS);
+                // terrain seen from inside (the camera drops culling while it cuts a window or sits near a wall):
+                // the far side of the shell is drawn as a solid cross-section of rock, so the stars never show
+                // through the walls of a cut-away and a lens in a wall sees rock, not the sky behind it
+                if (_Cutaway > 0.5h && !IS_FRONT_VFACE(isFront, true, false))
+                {
+                    half3 capc = lerp(half3(0.085h, 0.06h, 0.075h), half3(0.42h, 0.26h, 0.16h), cutRim);
+                    // the finale's molten core: veined and uneven, hottest in the seams (a flat orange read as
+                    // "large flat, unlit orange planes")
+                    if (_CapGlow.a > 0.001h)
+                    {
+                        half vein = VNoise(i.positionWS * 0.35);
+                        half hot = smoothstep(0.35h, 0.75h, vein) * 0.8h + 0.2h * VNoise(i.positionWS * 1.3);
+                        capc += _CapGlow.rgb * lerp(0.25h, 1.4h, hot) + half3(0.25h, 0.18h, 0.08h) * hot * hot;
+                    }
+                    return half4(ApplyDepthFog(capc, i.positionWS), 1);
+                }
+                half far = saturate((distance(i.positionWS, _WorldSpaceCameraPos) - 30.0) / 70.0);
+                gBandSoft = far * 0.42h;
                 half3 n = normalize(i.normalWS);
                 half3 albedo = _BaseColor.rgb * i.color.rgb;
+                half ao = saturate(i.aoMat.x);
+                float3 radialUp = normalize(i.positionWS - _GrumbleCenter.xyz);
+                if (_RockDetail > 0.5h)
+                {
+                    // rock: big soft mottling + fine grit + strata rings around the core, varied per material
+                    float mid = i.aoMat.y;
+                    float3 pw = i.positionWS;
+                    half mott = VNoise(pw * 0.11 + mid * 7.3);
+                    half grit = lerp(VNoise(pw * 1.7 + mid * 3.1), 0.5h, far);     // fine grit aliases far away
+                    float rad = length(pw - _GrumbleCenter.xyz);
+                    half wall = 1.0h - abs(dot(n, (half3)radialUp));
+                    half strata = smoothstep(0.82h, 0.97h, abs(frac(rad * 0.19 + mott * 0.45) * 2.0 - 1.0)) * smoothstep(0.35h, 0.8h, wall);
+                    half isOre = step(6.5h, mid);
+                    half speck = step(0.8h, VNoise(pw * 4.7 + mid)) * (1.0h - far);
+                    half k = (0.9h + mott * 0.16h) * (0.88h + grit * 0.22h) * (1.0h - strata * 0.18h * (1.0h - isOre)) * (1.0h - speck * 0.06h);
+                    albedo *= lerp(k, 1.0h, isOre * 0.6h);
+                    // chiselled facets: a crisp light edge along each quad (pixel-width, fades with distance)
+                    float e = min(i.bary.x, i.bary.y);
+                    float w = fwidth(e) * 1.6;
+                    half edge = (1.0h - smoothstep(0.0, w, e)) * saturate(1.0 - distance(pw, _WorldSpaceCameraPos) / 45.0);
+                    albedo = lerp(albedo, albedo * 1.12h + 0.01h, edge * 0.18h);
+                    // the landing pad (material 6) is built, not grown: riveted deck plates on top and
+                    // hazard stripes down its sides, so the undiggable part reads as a structure
+                    half isPad = step(5.5h, mid) * (1.0h - isOre);
+                    if (isPad > 0.5h)
+                    {
+                        half3 g = (half3)abs(frac(pw / 1.35) - 0.5);
+                        half seam = smoothstep(0.455h, 0.49h, max(g.x, max(g.y, g.z)));
+                        half side = smoothstep(0.3h, 0.55h, wall);
+                        half band = step(0.5h, frac((pw.x + pw.y + pw.z) * 0.38));
+                        half3 hazard = lerp(half3(0.2h, 0.19h, 0.22h), half3(0.98h, 0.72h, 0.24h), band);
+                        albedo = lerp(albedo * (1.0h - seam * 0.35h), hazard, side * 0.9h);
+                    }
+                    // sun-kissed tops: faces that look "up" off the asteroid are a touch warmer and lighter
+                    half top = saturate(dot(n, radialUp));
+                    albedo = lerp(albedo, albedo * half3(1.12h, 1.06h, 0.96h), top * top * (1.0h - isOre));
+                    // seen from space (title, hub window, the face), the many rock hues blur into camouflage:
+                    // far away the crust settles toward two clean tones, lilac flanks and peach tops, keeping
+                    // its brightness and a third of its own colour, so the asteroid reads as one sculpted rock
+                    half calmK = saturate((distance(pw, _WorldSpaceCameraPos) - 35.0) / 70.0) * 0.6h * (1.0h - isOre) * (1.0h - isPad);
+                    half3 tone = lerp(half3(0.74h, 0.62h, 0.80h), half3(0.98h, 0.78h, 0.64h), smoothstep(0.25h, 0.85h, top));
+                    half lum = dot(albedo, half3(0.3h, 0.59h, 0.11h));
+                    half3 calm = tone * (lum / dot(tone, half3(0.3h, 0.59h, 0.11h)));
+                    albedo = lerp(albedo, calm, calmK);
+                }
                 float4 shadowCoord = TransformWorldToShadowCoord(i.positionWS);
                 Light mainLight = GetMainLight(shadowCoord);
-                half3 col = ShadeLight(mainLight, albedo, n);
+                AmbientOcclusionFactor ssao = (AmbientOcclusionFactor)0;
+                ssao.directAmbientOcclusion = 1; ssao.indirectAmbientOcclusion = 1;
+                #if defined(_SCREEN_SPACE_OCCLUSION)
+                    ssao = GetScreenSpaceAmbientOcclusion(GetNormalizedScreenSpaceUV(i.positionCS));
+                #endif
+                // caves and tunnels: baked occlusion darkens both the sun and the sky light
+                half cave = ao * ao * ao;
+                half3 col = ShadeLight(mainLight, albedo, n) * lerp(0.25h, 1.0h, cave) * ssao.directAmbientOcclusion;
 
-                // ambient (spherical harmonics) keeps caves readable
-                col += albedo * SampleSH(n) * 0.55h;
+                // ambient (spherical harmonics) keeps caves readable, but much dimmer deep inside
+                col += albedo * SampleSH(n) * 0.42h * lerp(0.12h, 1.0h, ao * ao) * ssao.indirectAmbientOcclusion;
+                half hemi = dot(n, (half3)radialUp) * 0.5h + 0.5h;
+                col += albedo * lerp(half3(0.05h, 0.045h, 0.06h), half3(0.13h, 0.125h, 0.12h), hemi) * lerp(0.25h, 1.0h, ao) * _RockDetail;
+
+                // the headlamp: a warm lantern with a toy-like falloff (an inverse-square point light was a tenth as
+                // bright 3 m out, so tunnels stayed purple murk); banded, so it lights the rock in soft rings
+                if (_PipLampCol.a > 0.001h)
+                {
+                    float3 lv = _PipLamp.xyz - i.positionWS;
+                    float ld = length(lv);
+                    half fall = saturate(1.0h - (half)(ld / max(_PipLamp.w, 0.1)));
+                    half lndl = saturate(dot(n, (half3)(lv / max(ld, 1e-3))) * 0.6h + 0.4h);
+                    col += albedo * _PipLampCol.rgb * Band(lndl * fall * fall * 1.15h) * lerp(0.35h, 1.0h, _RockDetail);
+                }
 
                 #if defined(_ADDITIONAL_LIGHTS)
                     InputData inputData = (InputData)0;
@@ -180,7 +362,7 @@ Shader "Shatterday/Toon"
                 // rim light
                 half3 v = normalize(GetWorldSpaceViewDir(i.positionWS));
                 half rim = pow(1.0h - saturate(dot(n, v)), _RimPower) * _RimStrength;
-                col += _RimColor.rgb * rim * (0.35h + 0.65h * mainLight.shadowAttenuation);
+                col += _RimColor.rgb * rim * (0.35h + 0.65h * mainLight.shadowAttenuation) * ao;
 
                 // emission
                 col += _EmissionColor.rgb;
@@ -189,16 +371,81 @@ Shader "Shatterday/Toon"
                 {
                     // ore veins: a soft base glow plus twinkling flecks, so an exposed vein reads as
                     // glittering rock instead of one flat glowing slab
-                    float3 cell = floor(i.positionWS * 2.2);
+                    // each 45 cm cell may hold one round glint (a little sphere round a jittered point, cut by the
+                    // surface), so flecks are sparkles, never the cell's own square
+                    float3 q = i.positionWS * 2.2;
+                    float3 cell = floor(q);
                     half hsh = frac(sin(dot(cell, float3(12.9898, 78.233, 37.719))) * 43758.5453);
-                    half fleck = smoothstep(0.68h, 0.95h, hsh);
+                    float3 jit = frac(float3(hsh * 13.7, hsh * 71.3, hsh * 37.1)) * 0.5 + 0.25;
+                    half glint = 1.0h - smoothstep(0.1h, 0.22h, (half)length(frac(q) - jit));
+                    half fleck = step(0.6h, hsh) * glint;
                     half tw = 0.55h + 0.45h * sin(_Time.y * 2.6 + hsh * 40.0);
-                    em *= 0.3h + fleck * tw * 1.7h;
+                    // far away the glints shrink below a pixel: melt them into a soft average glow
+                    half far = saturate((distance(_WorldSpaceCameraPos, i.positionWS) - 25.0) / 60.0);
+                    em *= lerp(0.42h + fleck * tw * 2.4h, 0.5h, far);
                 }
                 col += albedo * em;
+                // (rock and crystals only: a ring of light washing over Pip reads as a glitch)
+                half oreMask = saturate(i.color.a * 4.0h);
+                col += Pulses(i.positionWS, oreMask) * saturate(_RockDetail + oreMask);
+
+                // clean, softly lit rim where the tunnel cut-away opens the rock
+                col = lerp(col, col * 0.6h + half3(0.95h, 0.75h, 0.5h) * 0.35h, cutRim * 0.7h);
 
                 col = MixFog(col, i.fog);
-                return half4(col, _Alpha * _BaseColor.a);
+                col = ApplyDepthFog(col, i.positionWS);
+                // glass: clear where you look straight through, bright at the edges of the bubble
+                half edge = pow(1.0h - saturate(dot(n, v)), 2.2h) * _FresnelAlpha;
+                return half4(col, saturate(_Alpha * _BaseColor.a + edge) * _Fade);
+            }
+            ENDHLSL
+        }
+
+        // Ink outline (inverted hull): back faces pushed out along the normal by a constant number of pixels, thinning
+        // with distance, in a dark shade of the base colour. Off (zero-area) unless _OutlineWidth > 0, which Mats sets
+        // for opaque, non-glowing props and characters.
+        Pass
+        {
+            Name "Outline"
+            Tags { "LightMode"="SRPDefaultUnlit" }
+            Cull Front
+            ZWrite On
+            HLSLPROGRAM
+            #pragma target 3.0
+            #pragma vertex OVert
+            #pragma fragment OFrag
+            #pragma multi_compile_instancing
+            #pragma multi_compile_fog
+            struct A { float4 positionOS : POSITION; float3 normalOS : NORMAL; UNITY_VERTEX_INPUT_INSTANCE_ID };
+            struct V { float4 positionCS : SV_POSITION; float3 positionWS : TEXCOORD0; half fog : TEXCOORD1; UNITY_VERTEX_INPUT_INSTANCE_ID };
+            V OVert (A v)
+            {
+                V o = (V)0;
+                UNITY_SETUP_INSTANCE_ID(v);
+                UNITY_TRANSFER_INSTANCE_ID(v, o);
+                if (_OutlineWidth <= 0.01h || _Fade < 0.999h) { o.positionCS = float4(0, 0, 0, 1); return o; }
+                float3 posWS = TransformObjectToWorld(v.positionOS.xyz);
+                float3 nWS = TransformObjectToWorldNormal(v.normalOS);
+                float4 cs = TransformWorldToHClip(posWS);
+                float2 ncs = mul((float3x3)UNITY_MATRIX_VP, nWS).xy;
+                float len = length(ncs);
+                float2 dir = len > 1e-5 ? ncs / len : float2(0, 0);
+                float dist = distance(posWS, _WorldSpaceCameraPos);
+                float px = _OutlineWidth * saturate(16.0 / max(dist, 0.5));
+                cs.xy += dir * px * 2.0 / _ScreenParams.xy * cs.w;
+                o.positionCS = cs;
+                o.positionWS = posWS;
+                o.fog = ComputeFogFactor(cs.z);
+                return o;
+            }
+            half4 OFrag (V i) : SV_Target
+            {
+                UNITY_SETUP_INSTANCE_ID(i);
+                CutawayClip(i.positionWS, i.positionCS);
+                half3 col = _BaseColor.rgb * half3(0.24h, 0.2h, 0.28h);
+                col = MixFog(col, i.fog);
+                col = ApplyDepthFog(col, i.positionWS);
+                return half4(col, 1);
             }
             ENDHLSL
         }

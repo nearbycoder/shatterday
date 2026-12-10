@@ -1,0 +1,17 @@
+{
+  "days": 5, "seed": 4242, "resolution": "1920x1080", "tier": "2",
+  "bootToTitle": 0.433, "newGameSeconds": 0.166, "landingSeconds": 2.199, "firstHitAfterLanding": 3.102,
+  "frames": 104783, "avgMs": 4.011, "p50Ms": 3.876, "p95Ms": 5.936, "p99Ms": 8.08, "maxMs": 263.031,
+  "shiftAvgMs": 3.996, "shiftP99Ms": 8.057,
+  "hitches": 6, "hitchList": ["0s hub 49ms vo:mossby.greet", "262.769s shift 194ms", "262.963s shift 231ms", "263.194s shift 35ms", "263.229s shift 263ms", "263.492s shift 195ms"],
+  "gcCollections": 2, "heapGrowthMB": -2.207,
+  "playSeconds": 401.57, "hits": 640, "hitsWithFx": 640, "hitsWithSfx": 640, "hitsWithShakeOrFx": 640,
+  "rewards": 202, "rewardGapMedian": 0.817, "rewardGapP90": 4.001, "rewardGapMax": 30.173,
+  "rewardKinds": {"achievement": 8, "popup": 175, "toast:NEW ORE!": 4, "toast:REQUEST DONE!": 2, "toast:MILESTONE!": 4, "sale": 4, "purchase": 3, "toast:JACKPOT!": 1, "toast:SHOWER'S OVER": 1},
+  "stuck": 0, "blocked": 27, "blackouts": 0, "camInRockPct": 0,
+  "eventsSeen": ["PebbleShower", "Satellite", "SunSneeze"],
+  "uiIssues": [],
+  "errors": [],
+  "hubs": [{"day": 1, "moneyIn": 0, "affordableChoices": 0, "sold": 0, "boost": "tea", "bought": [], "affordableAfter": 0}, {"day": 2, "moneyIn": 128, "affordableChoices": 5, "sold": 132, "boost": "lunchbox", "bought": ["tool:thumper_hammer", "zip"], "affordableAfter": 0}, {"day": 3, "moneyIn": 107, "affordableChoices": 6, "sold": 388, "boost": "cookie", "bought": ["oomph", "swoosh", "zip", "tanks", "oomph", "swoosh", "tanks", "cargo", "zip"], "affordableAfter": 0}, {"day": 4, "moneyIn": 432, "affordableChoices": 11, "sold": 363, "boost": "tea", "bought": [], "affordableAfter": 11}, {"day": 5, "moneyIn": 886, "affordableChoices": 11, "sold": 216, "boost": "map", "bought": ["tanks"], "affordableAfter": 11}],
+  "shifts": [{"day": 1, "seconds": 100.328, "hits": 176, "stuck": 0, "blocked": 0, "rewards": 34, "blackout": false, "dugByHand": 76.023, "earned": 28, "curios": 1, "bankTrips": 0, "firstHit": 3.102, "destroyedPct": 0.01}, {"day": 2, "seconds": 50.94, "hits": 110, "stuck": 0, "blocked": 3, "rewards": 57, "blackout": false, "dugByHand": 118.424, "earned": 32, "curios": 1, "bankTrips": 0, "firstHit": 0.008, "destroyedPct": 0.037}, {"day": 3, "seconds": 88.833, "hits": 162, "stuck": 0, "blocked": 0, "rewards": 59, "blackout": false, "dugByHand": 225.608, "earned": 76, "curios": 2, "bankTrips": 2, "firstHit": 5.187, "destroyedPct": 0.071}, {"day": 4, "seconds": 62.15, "hits": 81, "stuck": 0, "blocked": 9, "rewards": 20, "blackout": false, "dugByHand": 114.22, "earned": 41, "curios": 0, "bankTrips": 0, "firstHit": 2.213, "destroyedPct": 0.087}, {"day": 5, "seconds": 111.326, "hits": 111, "stuck": 0, "blocked": 15, "rewards": 22, "blackout": false, "dugByHand": 125.455, "earned": 45, "curios": 1, "bankTrips": 1, "firstHit": 2.907, "destroyedPct": 0.131}]
+}

@@ -50,11 +50,11 @@ namespace Shatterday.Voxel
             for (int i = 0; i < MaxMaterials; i++)
                 _infos[i] = new VoxelMaterialInfo { id = "unused" + i, displayName = "?", color = new Color32(255, 0, 255, 0), hardness = 1, digSpeed = 1 };
             Set(Air, "air", "Nothing", new Color32(0, 0, 0, 0), 0, 1, false);
-            Set(Fluffstone, "fluffstone", "Fluffstone", new Color32(156, 142, 178, 0), 1, 1.35f, false);
-            Set(Grumblestone, "grumblestone", "Grumblestone", new Color32(124, 112, 148, 0), 1, 1.0f, false);
-            Set(Bramblerock, "bramblerock", "Bramblerock", new Color32(116, 92, 122, 0), 2, 0.8f, false);
-            Set(Sulkstone, "sulkstone", "Sulkstone", new Color32(80, 82, 116, 0), 3, 0.6f, false);
-            Set(Heartshell, "heartshell", "Heartshell", new Color32(126, 54, 72, 30), 4, 0.5f, false);
+            Set(Fluffstone, "fluffstone", "Fluffstone", new Color32(186, 158, 174, 0), 1, 1.35f, false);
+            Set(Grumblestone, "grumblestone", "Grumblestone", new Color32(120, 110, 152, 0), 1, 1.0f, false);
+            Set(Bramblerock, "bramblerock", "Bramblerock", new Color32(104, 76, 112, 0), 2, 0.8f, false);
+            Set(Sulkstone, "sulkstone", "Sulkstone", new Color32(60, 70, 106, 0), 3, 0.6f, false);
+            Set(Heartshell, "heartshell", "Heartshell", new Color32(146, 48, 68, 30), 4, 0.5f, false);
             Set(Padstone, "padstone", "Landing Pad", new Color32(236, 224, 200, 0), 99, 0f, false);
             Set(Frostcandy, "frostcandy", "Frostcandy", new Color32(150, 222, 255, 90), 1, 1.2f, true);
             Set(Pebblite, "pebblite", "Pebblite", new Color32(214, 206, 190, 40), 1, 1.0f, true);

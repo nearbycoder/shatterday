@@ -1,0 +1,200 @@
+using System.Collections.Generic;
+using Shatterday.Core;
+using Shatterday.Voxel;
+using UnityEngine;
+using UnityEngine.Rendering;
+
+namespace Shatterday.Visual
+{
+    /// <summary>
+    /// Progress you can see from the hub: glowing fissures spread across the Big Grumble's face as the dig
+    /// goes on. Each threshold of rock dug away opens one more crack (14 in all, the first within a couple of
+    /// days), so the morning view through the Turnip changes long before the percentage looks big.
+    /// </summary>
+    public class GrumbleCracks : MonoBehaviour
+    {
+        /// <summary>Fraction of the Grumble dug away at which each crack opens.</summary>
+        public static readonly float[] Thresholds = { 0.00006f, 0.0003f, 0.0008f, 0.0016f, 0.003f, 0.006f, 0.012f, 0.025f, 0.05f, 0.1f, 0.2f, 0.35f, 0.55f, 0.75f };
+
+        public static int StageFor(float destroyed01)
+        {
+            int n = 0;
+            while (n < Thresholds.Length && destroyed01 >= Thresholds[n]) n++;
+            return n;
+        }
+
+        VoxelWorld _world;
+        MeshFilter _mf;
+        Mesh _mesh;
+        int _built = -1;
+
+        public static GrumbleCracks Create(Transform parent, VoxelWorld world)
+        {
+            var go = new GameObject("GrumbleCracks");
+            go.transform.SetParent(parent, false);
+            var c = go.AddComponent<GrumbleCracks>();
+            c._world = world;
+            c._mf = go.AddComponent<MeshFilter>();
+            var mr = go.AddComponent<MeshRenderer>();
+            // the dark lip has no ink outline: outlined segments read as black stripes ("hazard tape"), not a crack
+            var lip = new Material(Mats.Toon(new Color(0.24f, 0.12f, 0.16f))) { name = "Crack Lip" };
+            lip.SetFloat("_OutlineWidth", 0f);
+            lip.SetFloat("_Bands", 1f);
+            mr.sharedMaterials = new[]
+            {
+                lip,                                                                          // the dark lip of the crack
+                Mats.Toon(new Color(1f, 0.6f, 0.28f), new Color(1f, 0.42f, 0.12f) * 2.8f),   // the molten glow inside
+            };
+            mr.shadowCastingMode = ShadowCastingMode.Off;
+            c._mesh = new Mesh { name = "Cracks" };
+            c._mf.sharedMesh = c._mesh;
+            return c;
+        }
+
+        /// <summary>Show as many cracks as the dig has earned (cheap; only rebuilds when the count changes).</summary>
+        public void Sync(float destroyed01, bool force = false)
+        {
+            int n = StageFor(destroyed01);
+            if (n == _built && !force) return;
+            _built = n;
+            Build(n);
+        }
+
+        readonly List<Vector3> _v = new List<Vector3>();
+        readonly List<int> _dark = new List<int>(), _glow = new List<int>();
+
+        void Build(int count)
+        {
+            _v.Clear(); _dark.Clear(); _glow.Clear();
+            if (_world && _world.IsReady)
+                for (int i = 0; i < count; i++)
+                {
+                    var rng = new System.Random(1009 + i * 7919);
+                    float R(float a, float b) => a + (float)rng.NextDouble() * (b - a);
+                    // first cracks start right on the face (forehead, cheeks); later ones wander wider
+                    float spread = Mathf.Lerp(1f, 2.2f, i / 12f);
+                    float ax = R(-30f, 30f) * spread, ay = R(-18f, 32f) * Mathf.Min(spread, 1.6f);
+                    float heading = R(0f, 360f);
+                    int steps = 10 + (int)R(0f, 7f) + i;
+                    // wide enough to read from the hub (2-3 m fissures were a hairline on a 70 m face)
+                    float width = Mathf.Lerp(4.2f, 5.6f, i / 12f);
+                    Walk(ax, ay, heading, steps, width, rng);
+                }
+            _mesh.Clear();
+            _mesh.SetVertices(_v);
+            _mesh.subMeshCount = 2;
+            _mesh.SetTriangles(_dark, 0);
+            _mesh.SetTriangles(_glow, 1);
+            _mesh.RecalculateNormals();
+            _mesh.RecalculateBounds();
+            Shed(count);
+        }
+
+        // ── the Grumble sheds: every crack knocks a few chunks loose that drift beside it ──
+        readonly List<Transform> _chunks = new List<Transform>();
+        Material _chunkMat;
+
+        void Shed(int count)
+        {
+            if (!_world || !_world.IsReady) return;
+            int want = Mathf.Min(count * 3, 42);
+            if (_chunkMat == null)
+            {
+                // a plain toon rock (the chip mesh has no vertex colours for the terrain material), dissolving at the
+                // lens like the other loose rocks: in a shift these hang in the sky and the camera can reach them
+                var c = VoxelMaterials.Get(VoxelMaterials.Fluffstone).color;
+                _chunkMat = new Material(Mats.Toon(new Color(c.r / 255f * 0.85f, c.g / 255f * 0.8f, c.b / 255f * 0.85f))) { name = "Shed Chunks" };
+                _chunkMat.SetFloat("_NearFade", 3f);
+            }
+            var radius = _world.Size * _world.voxelSize * 0.5f;
+            while (_chunks.Count < want)
+            {
+                int i = _chunks.Count;
+                var rng = new System.Random(4241 + i * 131);
+                float R(float a, float b) => a + (float)rng.NextDouble() * (b - a);
+                // the first ones drift off the cheeks and brow, where the hub's view of the face can see them
+                // (they used to hang round the back, so five days of digging changed nothing you could see);
+                // later ones go round the rim
+                float side = (i & 1) == 0 ? 1f : -1f;
+                // (above the brow, round the crown: the hub's room wall hides everything lower, and at ±40-60° they
+                // fell outside its view entirely; eval9's day-5 hub showed none)
+                var dir = i < 18
+                    ? Quaternion.Euler(R(-42f, -16f), side * R(10f, 38f), 0f) * GrumbleFace.FaceDir
+                    : Quaternion.Euler(R(-55f, 55f), R(70f, 290f), 0f) * GrumbleFace.FaceDir;
+                var surf = _world.SurfacePoint(dir.normalized);
+                var go = new GameObject("ShedChunk");
+                go.transform.SetParent(transform, false);
+                go.transform.position = surf + dir.normalized * (i < 18 ? R(3f, 10f) : R(6f, radius * 0.35f));
+                go.transform.rotation = Quaternion.Euler(R(0f, 360f), R(0f, 360f), R(0f, 360f));
+                go.transform.localScale = Vector3.one * R(2.5f, 7f);
+                go.AddComponent<MeshFilter>().sharedMesh = FX.SharedRock(i);
+                var r = go.AddComponent<MeshRenderer>();
+                r.sharedMaterial = _chunkMat;
+                _chunks.Add(go.transform);
+                _spin.Add(new Vector3(R(-6f, 6f), R(-6f, 6f), R(-6f, 6f)));
+            }
+            for (int i = 0; i < _chunks.Count; i++) _chunks[i].gameObject.SetActive(i < want);
+        }
+
+        readonly List<Vector3> _spin = new List<Vector3>();
+
+        void Update()
+        {
+            for (int i = 0; i < _chunks.Count; i++)
+                if (_chunks[i].gameObject.activeSelf) _chunks[i].Rotate(_spin[i] * Time.deltaTime, Space.Self);
+        }
+
+        readonly List<Vector3> _pts = new List<Vector3>();
+
+        void Walk(float ax, float ay, float heading, int steps, float width, System.Random rng)
+        {
+            float R(float a, float b) => a + (float)rng.NextDouble() * (b - a);
+            _pts.Clear();
+            var basis = Quaternion.LookRotation(GrumbleFace.FaceDir, Vector3.up);
+            for (int s = 0; s <= steps; s++)
+            {
+                // jagged, like a real fissure: each point kinks a little to one side of the heading
+                float kink = R(-0.7f, 0.7f);
+                float kx = -Mathf.Sin(heading * Mathf.Deg2Rad) * kink, ky = Mathf.Cos(heading * Mathf.Deg2Rad) * kink;
+                var dir = basis * Quaternion.Euler(-(ay + ky), ax + kx, 0f) * Vector3.forward;
+                _pts.Add(_world.SurfacePoint(dir));
+                heading += R(-28f, 28f);
+                ax += Mathf.Cos(heading * Mathf.Deg2Rad) * 2.1f;
+                ay += Mathf.Sin(heading * Mathf.Deg2Rad) * 2.1f;
+                // a side branch now and then
+                if (s > 2 && s < steps - 3 && rng.NextDouble() < 0.12)
+                {
+                    var keep = new List<Vector3>(_pts);
+                    Walk(ax, ay, heading + (rng.NextDouble() < 0.5 ? 60f : -60f), steps / 3, width * 0.55f, rng);
+                    _pts.Clear(); _pts.AddRange(keep);
+                }
+            }
+            Ribbon(_pts, width * 1.25f, 0.3f, _dark);
+            Ribbon(_pts, width * 0.5f, 0.42f, _glow);
+        }
+
+        void Ribbon(List<Vector3> pts, float width, float lift, List<int> tris)
+        {
+            if (pts.Count < 2) return;
+            int start = _v.Count;
+            for (int i = 0; i < pts.Count; i++)
+            {
+                var p = pts[i];
+                var n = (p - _world.Center).normalized;
+                var t = (pts[Mathf.Min(i + 1, pts.Count - 1)] - pts[Mathf.Max(i - 1, 0)]);
+                var side = Vector3.Cross(n, t).normalized;
+                // tapers to a point at both ends, widest a third of the way along
+                float k = (float)i / (pts.Count - 1);
+                float w = width * 0.5f * Mathf.Sin(Mathf.Clamp01(k * 1.25f) * Mathf.PI) * Mathf.Lerp(1f, 0.55f, k);
+                _v.Add(p + n * lift - side * w);
+                _v.Add(p + n * lift + side * w);
+            }
+            for (int i = 0; i < pts.Count - 1; i++)
+            {
+                int a = start + i * 2;
+                tris.Add(a); tris.Add(a + 2); tris.Add(a + 1);
+                tris.Add(a + 1); tris.Add(a + 2); tris.Add(a + 3);
+            }
+        }
+    }
+}

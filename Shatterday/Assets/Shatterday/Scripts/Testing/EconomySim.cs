@@ -67,6 +67,9 @@ namespace Shatterday.Testing
         // rolling measurements the shopper uses (EMA over days)
         float mShiftSec = 60, mHandDug = 30, mAutoDug, mOreUnits = 20, mOreValue = 60, mRubble = 30, mRequest = 50;
         float mCargoFullFrac = 1f;   // fraction of the shift at which cargo filled (1 = never)
+        static readonly string[] RitualPrefNovice = { "cookie", "tea", "lunchbox", "pep", "leaf", "map" };
+        static readonly string[] RitualPrefCargo = { "lunchbox", "pep", "tea", "leaf", "map", "cookie" };
+        static readonly string[] RitualPrefAir = { "tea", "pep", "lunchbox", "leaf", "map", "cookie" };
         float mIncome = 100, mSatLoss;
         float lastLost;
 
@@ -97,6 +100,7 @@ namespace Shatterday.Testing
                 s.S.pads.Add(p + dir.normalized * 0.5f);
                 s.S.padUps.Add(dir.normalized);
             }
+            Geodes.Stamp(w, s.S);
             w.RecountVolume();
             w.SetInitialVolume(w.RemainingVolume);
             s.S.initialVolume = w.RemainingVolume;
@@ -192,7 +196,10 @@ namespace Shatterday.Testing
         // ═════════════════════════════════ hub ═════════════════════════════════
         long Hub()
         {
-            foreach (var r in s.Data.rituals) s.DoRitual(r.id);
+            // one morning boost: nervous players take the cookie, cargo-capped ones the lunchbox, the rest air
+            var offer = s.RitualOffer();
+            var pref = cfg.skill < 0.5f ? RitualPrefNovice : mCargoFullFrac < 0.6f ? RitualPrefCargo : RitualPrefAir;
+            foreach (var id in pref) if (offer.Exists(r => r.id == id)) { s.DoRitual(id); break; }
             long sales = SellOre();
             Shop();
             ChooseRequest();
@@ -223,7 +230,9 @@ namespace Shatterday.Testing
 
         void Shop()
         {
-            for (int guard = 0; guard < 60; guard++)
+            // casual players browse, they don't min-max: a few things a morning, not the whole shop
+            int cap = cfg.skill < 0.65f ? 3 : 60;
+            for (int guard = 0; guard < cap; guard++)
             {
                 var c = PickPurchase();
                 if (c == null) break;
@@ -285,6 +294,8 @@ namespace Shatterday.Testing
 
             float horizon = Mathf.Min(cfg.strategy == "toolrush" ? 6f : 12f, daysLeft * 0.5f);
             if (!s.Diff.deadline) horizon = cfg.strategy == "toolrush" ? 6f : 12f;
+            // nobody sits on a fortune: once the purse holds many days of income, slower paybacks look fine too
+            horizon *= 1f + Mathf.Clamp(money / Mathf.Max(1f, mIncome * 10f), 0f, 4f);
             Cand best = null; float bestScore = 0;
             foreach (var c in cands)
             {
@@ -560,8 +571,10 @@ namespace Shatterday.Testing
             Vector3? target = null;
             bool targetIsOre = false;
             exploring = false;
-            bool returning = false, bungee = false;
+            bool returning = false, bungee = false, banking = false;
             float bungeeHold = 0;
+            // the pouch-full callout tells everyone to walk it back; better players keep making round trips
+            int bankBudget = cfg.skill < 0.65f ? 1 : 99;
             cargoFullAt = -1;
             tMine = tMove = tIdle = tReturn = 0;
             float margin = Mathf.Lerp(9f, 2.5f, cfg.skill);   // seconds of air a player keeps in reserve
@@ -584,8 +597,24 @@ namespace Shatterday.Testing
                     float eta = distHome / Mathf.Max(1f, s.BungeeSpeed) + 0.6f;
                     float air = sh.air + (sh.cookieAvailable && !sh.cookieUsed && cfg.skill < 0.5f ? 15f : 0f);
                     if (air <= eta + margin) returning = true;
-                    // a casual player heads home once the pouch is full and the request is done
-                    if (cfg.skill < 0.65f && cargoFullAt >= 0 && (req == null || req.complete)) returning = true;
+                    bool full = s.CargoUsed() >= s.CargoCapacity - 0.5f;
+                    float walk = distHome * 1.3f / speed;
+                    if (!returning && !banking && full && sh.bankTrips < bankBudget && air > walk + eta + margin + 15f) { banking = true; exploring = false; target = null; }
+                    // a casual player heads home once the pouch is full (no trips left) and the request is done
+                    if (!banking && cfg.skill < 0.65f && cargoFullAt >= 0 && (req == null || req.complete)) returning = true;
+                }
+
+                if (banking && !returning)
+                {
+                    // walking a full pouch back across the surface to the Teacup
+                    float stepB = speed * dt / 1.3f;
+                    tMove += dt;
+                    if (distHome <= stepB + 1.5f) { s.BankCargo(); banking = false; cargoFullAt = -1; target = null; }
+                    else pos += (board - pos).normalized * stepB;
+                    s.UpdateGroove(false, dt);
+                    swAuto.Start(); auto.Tick(dt); swAuto.Stop();
+                    travelled += Vector3.Distance(prevPos, pos); prevPos = pos; sh.distance = travelled;
+                    continue;
                 }
 
                 if (returning)
@@ -686,6 +715,7 @@ namespace Shatterday.Testing
                 sh.distance = travelled;
                 float depth = Vector3.Dot(padPos - pos, padUp);
                 sh.maxDepth = Mathf.Max(sh.maxDepth, depth);
+                s.PipDepth = Mathf.Max(0f, depth);
                 s.UpdateRequestProgress();
                 if (t > 1800f) break; // safety
             }
@@ -902,7 +932,8 @@ namespace Shatterday.Testing
             if (_r.totalRemoved <= 0) return;
             if (crit) s.Shift.crits++;
             CurioDrops.Roll(s, _r);
-            s.ApplyDig(_r, true, s.Shift.groove);
+            s.ApplyDig(_r, true, s.Shift.groove * s.DeepMul);
+            Geodes.TryCrack(s, point, _r, out _);
             if (_r.removedByMaterial[VoxelMaterials.Moonmilk] > 0.05f && _simTime - _lastPop > MiningTool.MoonmilkPopCooldown)
             {
                 _lastPop = _simTime;

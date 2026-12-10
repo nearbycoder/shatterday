@@ -104,13 +104,13 @@ namespace Shatterday.Game
             => Quaternion.AngleAxis(arcMetres / Mathf.Max(1f, radius) * Mathf.Rad2Deg, Vector3.Cross(up, tangent)) * up;
 
         /// <summary>Drops a pickup at an arbitrary spot (event curios such as the falling satellite).</summary>
-        public Pickup Drop(CurioDef c, Vector3 pos, Vector3 up)
+        public Pickup Drop(CurioDef c, Vector3 pos, Vector3 up, float size = VisualSize)
         {
             if (session.S.finds.Contains(c.id)) return null;
-            return Add(c, pos, up, buried: false, floating: false);
+            return Add(c, pos, up, buried: false, floating: false, size);
         }
 
-        Pickup Add(CurioDef c, Vector3 pos, Vector3 up, bool buried, bool floating)
+        Pickup Add(CurioDef c, Vector3 pos, Vector3 up, bool buried, bool floating, float size = VisualSize)
         {
             var p = new Pickup { def = c, anchor = pos, up = up.normalized, buried = buried, floating = floating, phase = Random.value * 6f };
             var root = new GameObject("Curio_" + c.id).transform;
@@ -119,7 +119,7 @@ namespace Shatterday.Game
             var model = Mats.Spawn(ModelName(c.id), root);
             if (model == null) model = Placeholders.Prim(PrimitiveType.Cube, root, Vector3.zero, Vector3.one * 0.6f, Mats.Toon(new Color(1f, 0.6f, 0.25f)));
             foreach (var col in model.GetComponentsInChildren<Collider>(true)) Destroy(col);
-            PipVisual.FitLongest(model.transform, VisualSize);
+            PipVisual.FitLongest(model.transform, size);
             // centre the model on the anchor so it spins in place
             var rends = model.GetComponentsInChildren<Renderer>();
             if (rends.Length > 0)
@@ -172,6 +172,7 @@ namespace Shatterday.Game
 
         void Update()
         {
+            using var __probe = Shatterday.Core.Telemetry.Watch("CurioField.Update");
             PingAge += Time.deltaTime;
             if (shift == null || shift.State != ShiftController.Phase.Playing || !shift.Pip) return;
             float dt = Time.deltaTime;

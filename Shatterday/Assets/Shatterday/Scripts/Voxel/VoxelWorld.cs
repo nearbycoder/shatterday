@@ -39,6 +39,11 @@ namespace Shatterday.Voxel
         public int Size { get; private set; }
         public NativeArray<byte> Density;
         public NativeArray<byte> Material;
+        /// <summary>
+        /// Fresh-break "wear" per voxel (0 = weathered, 255 = just broken): digs and blasts raise it around
+        /// their hole, and the mesher darkens worn rock, so every crater has a dark, freshly-cut inside.
+        /// </summary>
+        public NativeArray<byte> Wear;
         public double InitialVolume { get; private set; }
         public double RemainingVolume { get; private set; }
         public Vector3 Center => transform.position;
@@ -73,14 +78,33 @@ namespace Shatterday.Voxel
             int n = Size * Size * Size;
             Density = new NativeArray<byte>(n, Allocator.Persistent);
             Material = new NativeArray<byte>(n, Allocator.Persistent);
+            Wear = new NativeArray<byte>(n, Allocator.Persistent);
             _palette = new NativeArray<Color32>(VoxelMaterials.MaxMaterials, Allocator.Persistent);
             RefreshPalette();
         }
 
+        /// <summary>A brand-new asteroid has no fresh breaks.</summary>
+        public void ClearWear()
+        {
+            if (!Wear.IsCreated) return;
+            // a native zero block, not a managed one: a 4 MB new byte[] per new game was pure garbage
+            var zero = new NativeArray<byte>(Wear.Length, Allocator.TempJob, NativeArrayOptions.ClearMemory);
+            Wear.CopyFrom(zero);
+            zero.Dispose();
+        }
+
         public void RefreshPalette()
         {
-            for (int i = 0; i < VoxelMaterials.MaxMaterials; i++) _palette[i] = VoxelMaterials.Get((byte)i).color;
+            for (int i = 0; i < VoxelMaterials.MaxMaterials; i++)
+            {
+                var c = VoxelMaterials.Get((byte)i).color;
+                // ore faces are the vein in the rock (deeper, richer); the crystals on top carry the bright gem colour
+                if (VoxelMaterials.IsOre((byte)i)) c = new Color32((byte)(c.r * 0.72f), (byte)(c.g * 0.72f), (byte)(c.b * 0.72f), c.a);
+                _palette[i] = c;
+            }
         }
+
+        public System.Collections.Generic.IReadOnlyList<VoxelChunk> Chunks => _chunks;
 
         /// <summary>Called after the generator has filled the arrays.</summary>
         public void BuildAll()
@@ -111,6 +135,34 @@ namespace Shatterday.Voxel
             IsReady = true;
         }
 
+        bool _closed;
+
+        /// <summary>
+        /// The ending: re-mesh every chunk as a closed solid piece (cut sides and all), so when the Grumble breaks
+        /// apart the pieces are chunky rock, not hollow shells. Colliders stay as they were (the shatter turns them
+        /// off). <see cref="RebuildSurface"/> puts the normal surface back.
+        /// </summary>
+        public void BuildShatterPieces()
+        {
+            if (_chunks == null || !Density.IsCreated) return;
+            var sw = System.Diagnostics.Stopwatch.StartNew();
+            CompleteBakes();
+            _closed = true;
+            for (int i = 0; i < _chunks.Length; i++) _dirty.Add(i);
+            ProcessDirty(int.MaxValue, false, false);
+            Debug.Log($"[SHATTERDAY] shatter pieces meshed in {sw.ElapsedMilliseconds} ms");
+        }
+
+        /// <summary>Back from the ending: the normal open surface, with colliders.</summary>
+        public void RebuildSurface()
+        {
+            if (_chunks == null || !_closed) return;
+            _closed = false;
+            for (int i = 0; i < _chunks.Length; i++) _dirty.Add(i);
+            while (_dirty.Count > 0) ProcessDirty(int.MaxValue, true);
+            CompleteBakes();
+        }
+
         /// <summary>Restores a previous remaining volume baseline (save games).</summary>
         public void SetInitialVolume(double v) => InitialVolume = v;
 
@@ -128,6 +180,19 @@ namespace Shatterday.Voxel
             var v = WorldToVoxel(world);
             int x = Mathf.RoundToInt(v.x), y = Mathf.RoundToInt(v.y), z = Mathf.RoundToInt(v.z);
             return InBounds(x, y, z) && Density[Index(x, y, z)] >= Iso;
+        }
+
+        /// <summary>Trilinear density (0..255) at a world point: smooth, so it agrees with the meshed surface.</summary>
+        public float SampleDensity(Vector3 world)
+        {
+            var v = WorldToVoxel(world);
+            int x = Mathf.FloorToInt(v.x), y = Mathf.FloorToInt(v.y), z = Mathf.FloorToInt(v.z);
+            if (x < 0 || y < 0 || z < 0 || x + 1 >= Size || y + 1 >= Size || z + 1 >= Size) return 0f;
+            float fx = v.x - x, fy = v.y - y, fz = v.z - z;
+            float D(int i, int j, int k) => Density[Index(x + i, y + j, z + k)];
+            float c00 = Mathf.Lerp(D(0, 0, 0), D(1, 0, 0), fx), c10 = Mathf.Lerp(D(0, 1, 0), D(1, 1, 0), fx);
+            float c01 = Mathf.Lerp(D(0, 0, 1), D(1, 0, 1), fx), c11 = Mathf.Lerp(D(0, 1, 1), D(1, 1, 1), fx);
+            return Mathf.Lerp(Mathf.Lerp(c00, c10, fy), Mathf.Lerp(c01, c11, fy), fz);
         }
 
         public byte MaterialAt(Vector3 world)
@@ -207,8 +272,37 @@ namespace Shatterday.Voxel
             }
             if (!changed) return;
             RemainingVolume -= result.totalRemoved - before;
-            MarkDirtyRange(minX - 1, minY - 1, minZ - 1, maxX + 1, maxY + 1, maxZ + 1);
+            int pad = Scar(c, rv);
+            MarkDirtyRange(minX - pad, minY - pad, minZ - pad, maxX + pad, maxY + pad, maxZ + pad);
             if (raiseEvent) Dug?.Invoke(result, world);
+        }
+
+        /// <summary>
+        /// Marks the rock around a fresh hole as newly broken: full wear inside the dig radius, fading out over
+        /// ScarRim voxels past it. Returns how far (voxels) past the dig box it reached, for the remesh.
+        /// </summary>
+        int Scar(Vector3 c, float rv)
+        {
+            const float ScarRim = 1.6f;
+            float ro = rv + ScarRim;
+            int minX = Mathf.Max(0, Mathf.FloorToInt(c.x - ro)), maxX = Mathf.Min(Size - 1, Mathf.CeilToInt(c.x + ro));
+            int minY = Mathf.Max(0, Mathf.FloorToInt(c.y - ro)), maxY = Mathf.Min(Size - 1, Mathf.CeilToInt(c.y + ro));
+            int minZ = Mathf.Max(0, Mathf.FloorToInt(c.z - ro)), maxZ = Mathf.Min(Size - 1, Mathf.CeilToInt(c.z + ro));
+            float ro2 = ro * ro;
+            for (int z = minZ; z <= maxZ; z++)
+            for (int y = minY; y <= maxY; y++)
+            for (int x = minX; x <= maxX; x++)
+            {
+                float dx = x - c.x, dy = y - c.y, dz = z - c.z;
+                float d2 = dx * dx + dy * dy + dz * dz;
+                if (d2 > ro2) continue;
+                int i = Index(x, y, z);
+                if (Density[i] == 0 || Material[i] == VoxelMaterials.Padstone) continue;
+                float t = Mathf.Clamp01((ro - Mathf.Sqrt(d2)) / ScarRim);
+                byte w = (byte)(t * 255f);
+                if (w > Wear[i]) Wear[i] = w;
+            }
+            return 2;
         }
 
         /// <summary>
@@ -259,23 +353,32 @@ namespace Shatterday.Voxel
 
         void LateUpdate()
         {
+            using var __probe = Shatterday.Core.Telemetry.Watch("VoxelWorld.LateUpdate");
             if (!IsReady) return;
             CompleteBakes();
             if (_dirty.Count > 0) ProcessDirty(maxChunksPerFrame, false);
         }
 
-        void ProcessDirty(int budget, bool immediateCollider)
+        // reused every remesh so digging doesn't feed the garbage collector
+        SurfaceNetsJob[] _jobs;
+        readonly List<VoxelChunk> _bakeList = new List<VoxelChunk>();
+        System.Comparison<int> _byFocus;
+        Vector3 _sortFocus;
+
+        void ProcessDirty(int budget, bool immediateCollider, bool bake = true)
         {
             _dirtyList.Clear();
             _dirtyList.AddRange(_dirty);
             if (_focus != null && _dirtyList.Count > budget)
             {
-                var f = _focus.position;
-                _dirtyList.Sort((a, b) => (_chunks[a].Center - f).sqrMagnitude.CompareTo((_chunks[b].Center - f).sqrMagnitude));
+                _sortFocus = _focus.position;
+                _byFocus ??= (a, b) => (_chunks[a].Center - _sortFocus).sqrMagnitude.CompareTo((_chunks[b].Center - _sortFocus).sqrMagnitude);
+                _dirtyList.Sort(_byFocus);
             }
             int count = Mathf.Min(budget, _dirtyList.Count);
             var handles = new NativeArray<JobHandle>(count, Allocator.Temp);
-            var jobs = new SurfaceNetsJob[count];
+            if (_jobs == null || _jobs.Length < count) _jobs = new SurfaceNetsJob[Mathf.Max(count, maxChunksPerFrame)];
+            var jobs = _jobs;
             for (int k = 0; k < count; k++)
             {
                 int ci = _dirtyList[k];
@@ -284,10 +387,11 @@ namespace Shatterday.Voxel
                 ch.EnsureBuffers();
                 jobs[k] = new SurfaceNetsJob
                 {
-                    density = Density, material = Material, palette = _palette, size = Size,
+                    density = Density, material = Material, wear = Wear, palette = _palette, size = Size, closed = _closed ? 1 : 0,
                     chunkMin = ch.Min, voxelSize = voxelSize,
-                    vertices = ch.Verts, normals = ch.Norms, colors = ch.Cols, indices = ch.Idx,
-                    cellVerts = ch.CellVerts, cellValid = ch.CellValid
+                    vertices = ch.Verts, normals = ch.Norms, colors = ch.Cols, indices = ch.Idx, uvs = ch.UVs, bary = ch.Bary,
+                    crystals = ch.Crystals, crystalNormals = ch.CrystalNormals,
+                    cellVerts = ch.CellVerts, cellValid = ch.CellValid, cellAO = ch.CellAO, cellNormals = ch.CellNormals, cellColors = ch.CellColors
                 };
                 handles[k] = jobs[k].Schedule();
             }
@@ -295,13 +399,14 @@ namespace Shatterday.Voxel
             JobHandle.CompleteAll(handles);
             handles.Dispose();
 
-            var bakeList = new List<VoxelChunk>(count);
+            var bakeList = _bakeList;
+            bakeList.Clear();
             for (int k = 0; k < count; k++)
             {
                 var ch = _chunks[_dirtyList[k]];
                 if (ch.ApplyMesh()) bakeList.Add(ch);
             }
-            if (bakeList.Count == 0) return;
+            if (bakeList.Count == 0 || !bake) return;
             _bakeIds = new NativeArray<EntityId>(bakeList.Count, Allocator.Persistent);
             for (int i = 0; i < bakeList.Count; i++) _bakeIds[i] = bakeList[i].Mesh.GetEntityId();
             _bakeChunks.AddRange(bakeList);
@@ -327,6 +432,7 @@ namespace Shatterday.Voxel
             if (_chunks != null) foreach (var c in _chunks) if (c) c.DisposeBuffers();
             if (Density.IsCreated) Density.Dispose();
             if (Material.IsCreated) Material.Dispose();
+            if (Wear.IsCreated) Wear.Dispose();
             if (_palette.IsCreated) _palette.Dispose();
             IsReady = false;
         }

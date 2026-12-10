@@ -1,0 +1,174 @@
+{
+ "total": 58.5,
+ "areas": {
+  "performance": 15.76,
+  "stability": 11.0,
+  "feel": 15.0,
+  "progression": 15.0,
+  "visuals": 0.5,
+  "fun": 1.29
+ },
+ "rows": [
+  {
+   "area": "performance",
+   "check": "Average frame \u2264 8.3 ms (120 fps)",
+   "weight": 6,
+   "points": 6.0,
+   "measured": "2.83 ms"
+  },
+  {
+   "area": "performance",
+   "check": "99th-percentile frame \u2264 16.7 ms",
+   "weight": 5,
+   "points": 5.0,
+   "measured": "5.8 ms"
+  },
+  {
+   "area": "performance",
+   "check": "No hitches over 33 ms",
+   "weight": 4,
+   "points": 1.76,
+   "measured": "1 (2.2 per 10 min)"
+  },
+  {
+   "area": "performance",
+   "check": "\u2264 1 garbage collection per 10 min",
+   "weight": 2,
+   "points": 0.0,
+   "measured": "166 (371.1 per 10 min)"
+  },
+  {
+   "area": "performance",
+   "check": "New game ready in \u2264 1.5 s",
+   "weight": 1.5,
+   "points": 1.5,
+   "measured": "0.30 s"
+  },
+  {
+   "area": "performance",
+   "check": "Landing cinematic \u2264 6 s",
+   "weight": 1.5,
+   "points": 1.5,
+   "measured": "2.2 s"
+  },
+  {
+   "area": "stability",
+   "check": "No errors or exceptions",
+   "weight": 5,
+   "points": 5.0,
+   "measured": "0"
+  },
+  {
+   "area": "stability",
+   "check": "Never stuck",
+   "weight": 3,
+   "points": 3.0,
+   "measured": "0"
+  },
+  {
+   "area": "stability",
+   "check": "No overlapping, clipped or off-screen text",
+   "weight": 4,
+   "points": 0.0,
+   "measured": "31"
+  },
+  {
+   "area": "stability",
+   "check": "Camera never shows the inside of rock (\u2264 0.5%)",
+   "weight": 3,
+   "points": 3.0,
+   "measured": "0.12%"
+  },
+  {
+   "area": "feel",
+   "check": "Every hit has particles and sound (\u2265 98%)",
+   "weight": 4,
+   "points": 4.0,
+   "measured": "fx 100%, sfx 100%"
+  },
+  {
+   "area": "feel",
+   "check": "Median time between rewards \u2264 5 s",
+   "weight": 2,
+   "points": 2.0,
+   "measured": "1.5 s"
+  },
+  {
+   "area": "feel",
+   "check": "90% of reward gaps \u2264 15 s",
+   "weight": 2,
+   "points": 2.0,
+   "measured": "5.0 s"
+  },
+  {
+   "area": "feel",
+   "check": "Something worth buying (1\u20138 choices) on \u2265 75% of mornings",
+   "weight": 3,
+   "points": 3.0,
+   "measured": "4/4 mornings"
+  },
+  {
+   "area": "feel",
+   "check": "Digging within 4 s of touchdown",
+   "weight": 2,
+   "points": 2.0,
+   "measured": "3.8 s"
+  },
+  {
+   "area": "feel",
+   "check": "\u2265 6 different kinds of moments",
+   "weight": 2,
+   "points": 2.0,
+   "measured": "6: achievement, popup, purchase, sale, toast:NEW ORE!, toast:REQUEST DONE!"
+  },
+  {
+   "area": "progression",
+   "check": "Balanced player wins on day 55\u201378",
+   "weight": 3,
+   "points": 3.0,
+   "measured": "won day 58 (99%)"
+  },
+  {
+   "area": "progression",
+   "check": "Casual player wins on day 62\u201388",
+   "weight": 3,
+   "points": 3.0,
+   "measured": "won day 77 (99%)"
+  },
+  {
+   "area": "progression",
+   "check": "Novice player wins",
+   "weight": 3,
+   "points": 3.0,
+   "measured": "won day 70 (100%)"
+  },
+  {
+   "area": "progression",
+   "check": "Advice rescues a greedy player; ignoring it is a near miss (\u2265 85%)",
+   "weight": 3,
+   "points": 3.0,
+   "measured": "coached won day 76 (99%), greedy lost day 90 (91%)"
+  },
+  {
+   "area": "progression",
+   "check": "Tough is winnable but later than Classic",
+   "weight": 3,
+   "points": 3.0,
+   "measured": "won day 77 (99%)"
+  },
+  {
+   "area": "visuals",
+   "check": "visuals critic: mean 3.6/10",
+   "weight": 20,
+   "points": 0.5,
+   "measured": "lighting 4, materials 3, characters 4, vfx 3, ui 5, composition 3, world 3, overall 4"
+  },
+  {
+   "area": "fun",
+   "check": "fun critic: mean 4.1/10",
+   "weight": 15,
+   "points": 1.29,
+   "measured": "clarity 5, core_feel 4, rewards 4, progression 3, variety 4, onboarding 6, retention 3"
+  }
+ ]
+}

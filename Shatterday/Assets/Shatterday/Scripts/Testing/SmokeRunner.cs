@@ -35,6 +35,26 @@ namespace Shatterday.Testing
 
         public static void Log(string msg) => Debug.Log("[SHATTERDAY] " + msg);
 
+        /// <summary>Lists every visible renderer whose bounds cross a viewport point: finds stray geometry in a shot.</summary>
+        static void ProbeRenderers(Vector2 viewport)
+        {
+            var cam = Camera.main;
+            if (!cam) return;
+            var ray = cam.ViewportPointToRay(new Vector3(viewport.x, viewport.y, 0f));
+            var hits = new System.Collections.Generic.List<(float d, string what)>();
+            foreach (var r in UnityEngine.Object.FindObjectsByType<Renderer>(FindObjectsSortMode.None))
+            {
+                if (!r.enabled || !r.isVisible || !r.gameObject.activeInHierarchy) continue;
+                if (!r.bounds.IntersectRay(ray, out float d)) continue;
+                var path = r.name; var t = r.transform.parent;
+                for (int i = 0; i < 4 && t != null; i++, t = t.parent) path = t.name + "/" + path;
+                var mat = r.sharedMaterial ? r.sharedMaterial.name : "-";
+                hits.Add((d, $"{path} d={d:0.0} size={r.bounds.size} mat={mat} type={r.GetType().Name}"));
+            }
+            hits.Sort((a, b) => a.d.CompareTo(b.d));
+            for (int i = 0; i < hits.Count && i < 25; i++) Log("probe: " + hits[i].what);
+        }
+
         IEnumerator Start()
         {
             Directory.CreateDirectory(_out);
@@ -53,6 +73,21 @@ namespace Shatterday.Testing
 
             yield return Wait(1.5f);
             yield return Shot("01_title");
+            // sky check: the sun billboard straight on, from just off the Grumble's sunny side
+            {
+                var hc = game.HubCam.enabled; game.HubCam.enabled = false;
+                var sunward = -Shatterday.Visual.SceneDressing.SunDir;
+                var eye = game.World.Center + sunward * 90f + Vector3.Cross(sunward, Vector3.up).normalized * 30f;
+                game.Cam.transform.SetPositionAndRotation(eye, Quaternion.LookRotation(Quaternion.AngleAxis(14f, Vector3.up) * sunward, Vector3.up));
+                // a sky check, not a menu shot: hide the menu so the sun isn't read as sitting on the tagline
+                var ui = UIRoot.Instance.Doc.rootVisualElement;
+                var vis = ui.style.visibility;
+                ui.style.visibility = UnityEngine.UIElements.Visibility.Hidden;
+                yield return Wait(0.3f);
+                yield return Shot("01b_sun");
+                ui.style.visibility = vis;
+                game.HubCam.enabled = hc;
+            }
 
             int seed = 4242;
             var args = Environment.GetCommandLineArgs();
@@ -81,8 +116,8 @@ namespace Shatterday.Testing
             game.Hub.CloseModal();
             yield return Wait(0.3f);
 
-            // shift 1 doubles as the Pebble Shower test: it starts 2 s after touchdown (short warning)
-            ShiftEvents.Force = ShiftEvents.Kind.PebbleShower; ShiftEvents.ForceStartAfter = 2f; ShiftEvents.WarningScale = 0.5f;
+            // shift 1 is a calm first day, as in real play (events start on day 2)
+            ShiftEvents.Force = ShiftEvents.Kind.None; ShiftEvents.ForceStartAfter = -1f; ShiftEvents.WarningScale = 1f;
             game.Launch(0);
             yield return Wait(0.6f);
             yield return Shot("03_landing");
@@ -94,6 +129,18 @@ namespace Shatterday.Testing
             var ir = InputReader.Instance;
             ir.source = InputSource.Bot;
             var s = ir.State;
+            // step off the pad first, like a player would: nobody digs from under the Teacup
+            {
+                var pip = game.Shift.Pip;
+                var up0 = pip.Up;
+                var away = Vector3.ProjectOnPlane(pip.transform.position - game.Shift.PadPos, up0);
+                if (away.sqrMagnitude < 0.01f) away = Vector3.ProjectOnPlane(pip.transform.forward, up0);
+                var stand = game.World.SurfacePoint((pip.transform.position + away.normalized * 9f - game.World.Center).normalized);
+                pip.Teleport(stand + up0 * 0.6f, up0);
+                pip.transform.rotation = Quaternion.LookRotation(away.normalized, up0);
+                game.Shift.CamRig.SnapBehind();
+                yield return Wait(0.4f);
+            }
             for (int k = 0; k < 20; k++) { s.ClearFrame(); s.look = new Vector2(0, -0.6f); yield return null; }
             float until = Time.time + 9f;
             int frames = 0; float dtSum = 0;
@@ -114,11 +161,13 @@ namespace Shatterday.Testing
             bool blasted = false;
             System.Action<Vector3, float> onBlast = (p, r) => blasted = true;
             Shatterday.Visual.FX.Blasted += onBlast;
-            s.ClearFrame(); s.popperPressed = true; yield return null; s.ClearFrame();
+            // aim a little higher so the popper lands out in front of the lens, not at Pip's feet
+            s.ClearFrame(); s.look = new Vector2(0f, 10f); yield return null; s.ClearFrame();
+            s.popperPressed = true; yield return null; s.ClearFrame();
             float pt = Time.time;
             while (!blasted && Time.time - pt < 4f) yield return null;
             Shatterday.Visual.FX.Blasted -= onBlast;
-            if (blasted) { yield return Wait(0.12f); yield return Shot("07a_popper_blast"); }
+            if (blasted) { yield return Wait(0.2f); yield return Shot("07a_popper_blast"); }
             yield return Wait(0.6f);
             yield return Shot("07_popper");
             s.ClearFrame(); s.look = new Vector2(180f, -20f); yield return null; yield return null; s.ClearFrame();
@@ -154,13 +203,35 @@ namespace Shatterday.Testing
             yield return Shot("12_turnip_deck");
             game.HubCam.enabled = true;
 
-            // shift 2: Sun Sneeze + walk to a surface curio (release every held bot key first!)
+            // shift 2: the Pebble Shower (day 2, like the real schedule): dig while it builds, shoot the sky as it breaks
+            s.ClearFrame(); s.bungee = false; s.mine = false; s.move = Vector2.zero;
+            ShiftEvents.Force = ShiftEvents.Kind.PebbleShower; ShiftEvents.ForceStartAfter = 1f; ShiftEvents.WarningScale = 0.5f;
+            game.Launch(0);
+            while (game.Shift.State != ShiftController.Phase.Playing) yield return null;
+            float pebbleUntil = Time.time + 12f;
+            while (Time.time < pebbleUntil && game.Shift.State == ShiftController.Phase.Playing
+                   && !(game.Shift.Events != null && game.Shift.Events.Phase == ShiftEvents.Stage.Active))
+            {
+                s.ClearFrame(); s.mine = true; yield return null;
+            }
+            s.ClearFrame();
+            yield return Wait(1.1f);
+            yield return Shot("12b_pebble_shower");
+            Log($"smoke: pebble shower phase {game.Shift.Events?.Phase}");
+            game.Shift.ForceBoard();
+            while (game.Current == GameRoot.Mode.Shift) yield return null;
+            yield return Wait(0.5f);
+            game.AfterSummary();
+            yield return Wait(0.5f);
+
+            // shift 3: Sun Sneeze + walk to a surface curio (release every held bot key first!)
             s.ClearFrame(); s.bungee = false; s.mine = false; s.move = Vector2.zero;
             ShiftEvents.Force = ShiftEvents.Kind.SunSneeze; ShiftEvents.ForceStartAfter = 1f; ShiftEvents.WarningScale = 0.25f;
             game.Launch(0);
             while (game.Shift.State != ShiftController.Phase.Playing) yield return null;
             yield return Wait(2.6f);
             yield return Shot("13_sneeze_warning");
+            ProbeRenderers(new Vector2(0.69f, 0.67f));
             yield return Wait(3.2f);
             yield return Shot("14_sneeze_active");
             Log($"smoke: sneeze active, sheltered {game.Shift.Events?.Sheltered}, air {game.Session.Shift?.air:0.0}");
@@ -190,7 +261,7 @@ namespace Shatterday.Testing
             game.AfterSummary();
             yield return Wait(0.5f);
 
-            // shift 3: Falling Satellite
+            // shift 4: Falling Satellite
             ShiftEvents.Force = ShiftEvents.Kind.Satellite; ShiftEvents.ForceStartAfter = 1f; ShiftEvents.WarningScale = 0.5f;
             game.Launch(0);
             while (game.Shift.State != ShiftController.Phase.Playing) yield return null;
@@ -244,6 +315,11 @@ namespace Shatterday.Testing
             int curiosBefore = game.Session.S.finds.Count;
             game.Session.S.won = true;
             game.ShowEnding();
+            yield return Wait(1.9f);
+            yield return Shot("20a_ending_shatter");
+            yield return Wait(1.6f);
+            yield return Shot("20b_ending_pebble");
+            while (game.FinalePlaying) yield return null;
             yield return Wait(1.2f);
             yield return Shot("20_ending_win");
             game.NewGamePlus();

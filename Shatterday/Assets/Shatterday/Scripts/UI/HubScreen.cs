@@ -14,7 +14,8 @@ namespace Shatterday.UI
     /// <summary>The Turnip: top bar, Clover's requests, daily rituals, stations and the big LAUNCH button.</summary>
     public class HubScreen : UIScreen
     {
-        Label _day, _daySub, _odo, _money, _stock;
+        Label _day, _daySub, _odo, _odoSub, _money, _stock;
+        VisualElement[] _crackPips, _crackFill;
         VisualElement _goal, _goalFill; Label _goalName, _goalText;
         VisualElement _requests, _rituals, _stations, _bubble, _left, _right;
         Label _bubbleText; Image _bubblePortrait;
@@ -59,7 +60,16 @@ namespace Shatterday.UI
             _daySub = Text("", "stat-sub", c1);
             var c2 = El("stat", top);
             _odo = Text("", "stat-title", c2, true);
-            Text("of the Big Grumble dug away", "stat-sub", c2);
+            // the headline goal: the Grumble's 14 cracks, one pip each, the next one filling as you dig
+            var pips = El("crack-pips", c2);
+            _crackPips = new VisualElement[Shatterday.Visual.GrumbleCracks.Thresholds.Length];
+            _crackFill = new VisualElement[_crackPips.Length];
+            for (int i = 0; i < _crackPips.Length; i++)
+            {
+                _crackPips[i] = El("crack-pip", pips);
+                _crackFill[i] = El("crack-pip-fill", _crackPips[i]);
+            }
+            _odoSub = Text("of the Big Grumble dug away", "stat-sub", c2);
             var c3 = El("stat", top);
             _money = Text("", "stat-title gold", c3, true);
             _stock = Text("", "stat-sub", c3);
@@ -78,8 +88,8 @@ namespace Shatterday.UI
             Text("Pick one for today's bonus", "side-hint", _left);
             _requests = El("col", _left);
             _right = El("hub-side right", root);
-            Text("DAILY RITUALS", "side-title", _right, true);
-            Text("Free little boosts for today's shift", "side-hint", _right);
+            Text("MORNING BOOST", "side-title", _right, true);
+            Text("Pick one for today's shift", "side-hint", _right);
             _rituals = El("col", _right);
 
             // ── Clover's speech: a dialogue box above the dock ──
@@ -121,7 +131,9 @@ namespace Shatterday.UI
             if (_coachTimer <= 0f)
             {
                 _coachTimer = 0.25f;
-                var tip = _modal == null ? Coach.HubTip(S) : null;
+                // one voice at a time: the tip waits until Clover's speech bubble has gone
+                bool talking = _bubble != null && _bubble.resolvedStyle.display == DisplayStyle.Flex && Time.unscaledTime < _bubbleUntil;
+                var tip = _modal == null && !talking ? Coach.HubTip(S) : null;
                 UIKit.Show(_coach, tip != null);
                 if (tip != null) _coachText.text = tip.text;
                 _coachStation = tip?.station;
@@ -181,13 +193,37 @@ namespace Shatterday.UI
             if (_modal != null) RenderStation();
         }
 
+        static string Pct(float p) => (p >= 10f ? p.ToString("0") : p >= 1f ? p.ToString("0.0") : p >= 0.1f ? p.ToString("0.00") : p.ToString("0.000")) + "%";
+
         void RefreshTop()
         {
             var s = S.S;
             _day.text = (S.Diff.deadline ? $"Day {s.day} of {S.Data.days}" : $"Day {s.day}") + (s.ngPlus > 0 ? $"  ·  NG+{s.ngPlus}" : "");
             _daySub.text = S.Diff.deadline ? $"{Mathf.Max(0, S.DaysLeft)} days until Shatterday" : "no deadline · dig at your own pace";
             _daySub.EnableInClassList("bad", S.Diff.deadline && S.DaysLeft <= 10);
-            _odo.text = $"{S.Destroyed01 * 100f:0.000}%";
+            var th = Shatterday.Visual.GrumbleCracks.Thresholds;
+            float dd = S.Destroyed01;
+            int stage = Shatterday.Visual.GrumbleCracks.StageFor(dd);
+            _odo.text = stage >= th.Length ? "All 14 cracks!" : $"{stage} of {th.Length} cracks";
+            for (int i = 0; i < _crackPips.Length; i++)
+            {
+                float lo = i == 0 ? 0f : th[i - 1];
+                float f = i < stage ? 1f : i == stage ? Mathf.Clamp01((dd - lo) / Mathf.Max(1e-7f, th[i] - lo)) : 0f;
+                _crackPips[i].EnableInClassList("on", i < stage);
+                _crackFill[i].style.width = Length.Percent(i < stage ? 0f : f * 100f);
+            }
+            // in cubic metres, the unit the shift HUD counts in ("next crack at 0.16%" said nothing you could feel)
+            double vol0 = S.S.initialVolume;
+            string nextAt = stage < th.Length ? $"{Math.Max(1.0, (th[stage] - dd) * vol0):N0} m³" : "";
+            // yesterday's dent, right under the total: the number that actually moves day to day
+            var hist = S.S.history;
+            double before = hist.Count >= 2 ? hist[hist.Count - 2].remaining : S.S.initialVolume;
+            double after = hist.Count >= 1 ? hist[hist.Count - 1].remaining : S.S.initialVolume;
+            string total = Pct(dd * 100f);
+            double dentM3 = hist.Count >= 1 && after > 0 && before > 0 ? before - after : 0;
+            _odoSub.text = stage >= th.Length ? $"{total} dug away · let's finish it!"
+                : dentM3 >= 1 ? $"+{dentM3:N0} m³ yesterday · next crack in {nextAt}"
+                : $"next crack in {nextAt}";
             _money.text = Money(s.money);
             long sv = S.StockValue();
             _stock.text = sv > 0 ? $"+ {Money(sv)} of ore to sell" : "no ore in storage";
@@ -213,6 +249,8 @@ namespace Shatterday.UI
             {
                 var r = s.offeredRequests[i];
                 bool active = s.activeRequest == r || (s.activeRequest != null && s.activeRequest.text == r.text && s.activeRequest.kind == r.kind);
+                // once one is picked the others fold away: the room (and the Grumble) gets the screen back
+                if (s.activeRequest != null && !active) continue;
                 var card = El("mini-card" + (active ? " selected" : ""), _requests);
                 var info = El("col grow", card);
                 Text(r.text, "mini-title", info);
@@ -226,22 +264,25 @@ namespace Shatterday.UI
         void RefreshRituals()
         {
             _rituals.Clear();
-            foreach (var r in S.Data.rituals)
+            bool chosen = S.RitualChosenToday;
+            foreach (var r in S.RitualOffer())
             {
                 bool done = S.S.ritualsToday.Contains(r.id);
-                var card = El("mini-card" + (done ? " done" : ""), _rituals);
+                if (chosen && !done) continue;
+                var card = El("mini-card" + (done ? " done" : chosen ? " passed" : ""), _rituals);
                 var info = El("col grow", card);
                 Text(r.name, "mini-title strong", info, true);
                 Text(r.desc, "mini-sub", info);
                 var id = r.id;
-                if (!done) Btn("Do it", () =>
+                var sfx = string.IsNullOrEmpty(r.sfx) ? "upgrade_buy" : r.sfx;
+                if (!chosen) Btn("Pick", () =>
                 {
                     S.DoRitual(id);
-                    Sfx.Play(id == "tea" ? "tea_pour" : id == "cookie" ? "cookie_crunch" : "water_leaf");
+                    Sfx.Play(sfx);
                     if (id == "tea") Sfx.Play("kettle_whistle", 0.5f);
                     RefreshRituals();
                 }, "btn mini-btn", card);
-                else Text("Done", "mini-done", card, true);
+                else if (done) Text("Today", "mini-done", card, true);
             }
         }
 

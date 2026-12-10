@@ -134,7 +134,7 @@ namespace Shatterday.Voxel
                 new OreBand { material = VoxelMaterials.Frostcandy, depthMin = 0.00f, depthMax = 0.42f, frequency = 0.060f, threshold = 0.52f, offset = Off() },
                 new OreBand { material = VoxelMaterials.Pebblite,   depthMin = 0.03f, depthMax = 0.50f, frequency = 0.090f, threshold = 0.62f, offset = Off() },
                 new OreBand { material = VoxelMaterials.Rustroot,   depthMin = 0.02f, depthMax = 0.92f, frequency = 0.085f, threshold = 0.60f, offset = Off() },
-                new OreBand { material = VoxelMaterials.Starjam,    depthMin = 0.14f, depthMax = 0.62f, frequency = 0.110f, threshold = 0.66f, offset = Off() },
+                new OreBand { material = VoxelMaterials.Starjam,    depthMin = 0.07f, depthMax = 0.62f, frequency = 0.110f, threshold = 0.66f, offset = Off() },
                 new OreBand { material = VoxelMaterials.Glowmoss,   depthMin = 0.34f, depthMax = 0.95f, frequency = 0.095f, threshold = 0.62f, offset = Off() },
                 new OreBand { material = VoxelMaterials.Voidberry,  depthMin = 0.38f, depthMax = 0.92f, frequency = 0.120f, threshold = 0.70f, offset = Off() },
                 new OreBand { material = VoxelMaterials.Moonmilk,   depthMin = 0.46f, depthMax = 1.00f, frequency = 0.140f, threshold = 0.74f, offset = Off() },
