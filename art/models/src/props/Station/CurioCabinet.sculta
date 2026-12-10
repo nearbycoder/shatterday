@@ -1,4 +1,4 @@
-#@ {"budget": 3000, "kind": "ground", "require": ["Frame", "Shelves", "GlassDoor", "BackPanel"],
+#@ {"budget": 3600, "kind": "ground", "require": ["Frame", "Shelves", "GlassDoor", "BackPanel", "Crown"],
 #@  "pivots": {"GlassDoor": [0.67, 0.25, 1.18], "DoorFrame": [0.67, 0.25, 1.18], "Knob": [0.67, 0.25, 1.18]}, "parents": {"GlassDoor": "DoorFrame", "Knob": "DoorFrame"},
 #@  "locators": {
 #@   "Shelf_0": {"at": [0, 0.0, 0.185]},
@@ -9,18 +9,34 @@
 #@   "Shelf_5": {"at": [0, 0.0, 1.635]},
 #@   "Shelf_6": {"at": [0, 0.0, 1.925]},
 #@   "ViewerSpot": {"at": [0, 1.0, 0], "yaw": 180}},
-#@  "notes": "Clover's Curio Cabinet: wooden glass-front cabinet with 7 shelves (one per curio set). Shelf_0..6 empties sit on each shelf top centre for placing curios. DoorFrame (with GlassDoor + Knob as children) is pivoted on its side hinge (rotate about local Y)."}
+#@  "notes": "Clover's Curio Cabinet: wooden glass-front cabinet with 7 shelves (one per curio set). Each shelf has a tangerine front lip with a cream label, and a warm light strip in a brass channel tucked under the lip of the shelf above. Lilac beadboard back, inset side panels, a base drawer, and an arched tangerine crown with a brass medallion (the Grumble's tooth stands on top once found). Shelf_0..6 empties sit on each shelf top centre for placing curios. DoorFrame (with GlassDoor + Knob as children) is pivoted on its side hinge (rotate about local Y)."}
 # Curio cabinet. Front = +Y, up = +Z.
 W = 1.4
 D = 0.5
 H = 2.3
 Frame = m_wood(box(W, D, H, at=(0, 0, H / 2)) | bevel(vertical, 0.04) | cut(box(W - 0.14, D, H - 0.3, at=(0, 0.06, H / 2 + 0.03))))
 BackPanel = m_plum(box(W - 0.16, 0.03, H - 0.3, at=(0, -D / 2 + 0.06, H / 2 + 0.03)))
+Beadboard = m_lilac([box(0.1, 0.02, H - 0.3, at=(-0.55 + 0.157 * i, -D / 2 + 0.08, H / 2 + 0.03)) for i in range(8)])
 Shelves = m_cream([box(W - 0.14, D - 0.1, 0.025, at=(0, 0.0, 0.16 + 0.29 * i + 0.0125)) for i in range(7)])
-Crown = m_tangerine(box(W + 0.1, D + 0.08, 0.1, at=(0, 0, H + 0.05)) | bevel(all, 0.03))
-CrownLeaf = m_leaf(sphere(1, segs=6, rings=3) | scale(0.18, 0.04, 0.1) | move(0, D / 2 + 0.02, H + 0.12))
-Feet = m_tangerine([cyl(0.06, 0.08, segs=6, at=(0.6 * (2 * (i % 2) - 1), 0.18 * (2 * floor(i / 2) - 1), 0.04)) for i in range(4)])
+# tangerine: shelf front lips (hanging a little below each shelf), crown cap with its arch, feet
+_lips = [box(W - 0.14, 0.03, 0.06, at=(0, 0.2, 0.16 + 0.29 * i + 0.005)) for i in range(7)]
+_arch = cyl(0.34, 0.08, segs=12, axis=y, at=(0, D / 2, H + 0.1)) | cut(box(1, 1, 0.5, at=(0, 0, H - 0.15)))
+Crown = m_tangerine(union([box(W + 0.1, D + 0.08, 0.1, at=(0, 0, H + 0.05)) | bevel(all, 0.03), _arch]))
+Trim = m_tangerine(union(_lips) | add([cyl(0.06, 0.08, segs=6, at=(0.6 * (2 * (i % 2) - 1), 0.18 * (2 * floor(i / 2) - 1), 0.04)) for i in range(4)]))
+# brass: light channels under each shelf lip (and under the top), crown medallion, drawer knobs
+_chan = [box(W - 0.3, 0.05, 0.025, at=(0, 0.16, 0.16 + 0.29 * i - 0.0125)) for i in range(1, 7)]
+_chanTop = box(W - 0.3, 0.05, 0.025, at=(0, 0.16, H - 0.12 - 0.0125))
+Brass = m_brass(union([_chanTop, torus(0.12, 0.025, segs=10, rings=4) | rot(90, 0, 0) | move(0, D / 2 + 0.05, H + 0.22)]) | add(_chan) | add([sphere(0.025, segs=6, rings=3, at=(0.3 * (2 * i - 1), D / 2 + 0.01, 0.09)) for i in range(2)]))
+# the warm strips themselves: thin, inside the channels, only visible from below
+_strips = [box(W - 0.34, 0.03, 0.01, at=(0, 0.16, 0.16 + 0.29 * i - 0.029)) for i in range(1, 7)]
+ShelfLights = mat(union([box(W - 0.34, 0.03, 0.01, at=(0, 0.16, H - 0.12 - 0.029))]) | add(_strips), "ShelfGlow", color=(1.0, 0.90, 0.66), emissive=(1.0, 0.80, 0.50), emissive_strength=1.2, roughness=0.6)
+# cream labels on the lips
+Labels = m_cream([box(0.16, 0.012, 0.035, at=(0, 0.217, 0.16 + 0.29 * i + 0.005)) for i in range(7)])
+# dark-brown: inset side panels and the base drawer
+_side = [box(0.03, D - 0.16, 0.9, at=((2 * (i % 2) - 1) * (W / 2 + 0.005), 0, 0.68 + 0.98 * floor(i / 2))) | bevel(all, 0.01) for i in range(4)]
+Panels = m_brown(union(_side) | add(box(W - 0.3, 0.02, 0.1, at=(0, D / 2 + 0.002, 0.09))))
+Medallion = ore(sphere(0.075, segs=8, rings=4) | scale(1, 0.45, 1) | move(0, D / 2 + 0.04, H + 0.22), "Ore_CrownGem", 0.97, 0.63, 0.69, 1.6)
+CrownLeaf = m_leaf(sphere(1, segs=6, rings=3) | scale(0.18, 0.04, 0.1) | move(0.42, D / 2 + 0.02, H + 0.12))
 GlassDoor = m_glass(box(W - 0.12, 0.03, H - 0.26, at=(0, D / 2 - 0.02, H / 2 + 0.03)))
 DoorFrame = m_wood(box(W - 0.06, 0.04, H - 0.2, at=(0, D / 2, H / 2 + 0.03)) | cut(box(W - 0.22, 0.1, H - 0.36, at=(0, D / 2, H / 2 + 0.03))))
 Knob = m_brass(sphere(0.03, segs=6, rings=3, at=(-0.58, D / 2 + 0.04, 1.15)))
-ShelfLights = m_glowwarm([box(W - 0.3, 0.02, 0.015, at=(0, -0.1, 0.16 + 0.29 * i + 0.27)) for i in range(7)])

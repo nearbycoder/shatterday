@@ -215,7 +215,7 @@
 .station-btn.launch .station-name { font-size: 25px; color: #FFFFFF; -unity-font-style: bold; }
 .station-btn.launch .station-sub { color: rgba(255,255,255,0.9); }
 
-.station-panel { position: absolute; top: 98px; bottom: 116px; right: 14px; width: 61%; max-width: 980px; padding: 14px 16px 10px 18px; }
+.station-panel { position: absolute; top: 98px; bottom: 116px; right: 14px; width: 54%; max-width: 980px; padding: 14px 16px 10px 18px; }
 .modal-head { margin-bottom: 4px; }
 .tabs { margin: 2px 0 8px 0; flex-wrap: wrap; }
 .modal-backdrop { position: absolute; left: 0; top: 0; right: 0; bottom: 0; background-color: rgba(10, 6, 20, 0.55); align-items: center; justify-content: center; }

@@ -1,27 +1,45 @@
-#@ {"budget": 3000, "kind": "ground", "require": ["Bench", "BenchTop", "Pegboard", "Vice"],
+#@ {"budget": 3600, "kind": "ground", "require": ["Bench", "BenchTop", "Pegboard", "Vice"],
 #@  "locators": {"UserSpot": {"at": [0, 0.9, 0], "yaw": 180}, "ToolDisplay": {"at": [0.15, -0.05, 1.02]}},
-#@  "notes": "Upgrade workbench: teal frame, wood top, tangerine pegboard with hanging tools, steel vice on the right corner. User stands at +Z."}
+#@  "notes": "Upgrade workbench: chunky bevelled teal frame, wood top with a dark lip, tangerine pegboard in a wood frame with hanging tools, a little shelf of cans and a blueprint, steel vice on the right corner, a clamp lamp, a bolt jar and a mug on the top, a toolbox, paint can and cable coil on the lower shelf. The equipped tool turns on the glowing power core (ToolDisplay). User stands at +Z. Parts are grouped by material."}
 # Workbench. Front = +Y, up = +Z.
-Bench = m_teal([box(0.1, 0.1, 0.92, at=(0.85 * (2 * (i % 2) - 1), 0.3 * (2 * floor(i / 2) - 1), 0.46)) for i in range(4)] | add(box(1.8, 0.66, 0.08, at=(0, 0, 0.2))))
-BenchTop = m_wood(box(1.95, 0.8, 0.09, at=(0, 0, 0.965)) | bevel(all, 0.02))
+_legs = [box(0.11, 0.11, 0.92, at=(0.85 * (2 * (i % 2) - 1), 0.3 * (2 * floor(i / 2) - 1), 0.46)) | bevel(vertical, 0.03) for i in range(4)]
+_rails = [box(1.6, 0.06, 0.08, at=(0, 0.3 * (2 * i - 1), 0.84)) | bevel(all, 0.015) for i in range(2)]
+Bench = m_teal(union(_legs) | add(_rails) | add(box(1.8, 0.66, 0.08, at=(0, 0, 0.2)) | bevel(all, 0.02)))
+_feet = [box(0.15, 0.15, 0.05, at=(0.85 * (2 * (i % 2) - 1), 0.3 * (2 * floor(i / 2) - 1), 0.025)) | bevel(all, 0.015) for i in range(4)]
+BenchTop = m_wood(box(1.95, 0.8, 0.09, at=(0, 0, 0.965)) | bevel(all, 0.02) | add(box(1.6, 0.6, 0.03, at=(0, 0, 0.255))))
+# dark: top lip, feet, drawer lines, peg holes, power core caps, toolbox seam, cable coil, lamp base
+_lip = box(1.97, 0.05, 0.06, at=(0, 0.41, 0.95)) | bevel(all, 0.015)
+_holes = [cyl(0.012, 0.02, segs=4, axis=y, at=(-0.75 + 0.25 * (i % 7), -0.335, 1.2 + 0.2 * floor(i / 7))) for i in range(28)]
+_caps = [cyl(0.1, 0.05, segs=6, axis=x, at=(-0.03 + 0.26 * i, -0.05, 1.12)) for i in range(2)]
+_coil = [torus(0.12, 0.022, segs=10, rings=4, at=(0.6, 0.12, 0.295 + 0.04 * i)) for i in range(2)]
+Ironwork = m_dark(union([_lip, box(0.5, 0.02, 0.015, at=(-0.55, 0.322, 0.61)), box(0.43, 0.33, 0.015, at=(0.0, 0.0, 0.41)), cyl(0.08, 0.03, segs=8, at=(-0.78, -0.25, 1.025))]) | add(_feet) | add(_holes) | add(_caps) | add(_coil))
 Drawers = m_tangerine(box(0.55, 0.6, 0.5, at=(-0.55, 0.02, 0.62)) | bevel(vertical, 0.02))
-DrawerKnobs = m_brass([sphere(0.025, segs=6, rings=3, at=(-0.55, 0.33, 0.5 + 0.22 * i)) for i in range(2)])
-DrawerLines = m_dark([box(0.5, 0.02, 0.015, at=(-0.55, 0.322, 0.61)) for i in range(1)])
+# wood-framed tangerine pegboard with a little shelf
 Pegboard = m_tangerine(box(1.8, 0.06, 1.0, at=(0, -0.37, 1.55)) | bevel(all, 0.02))
-PegHoles = m_dark([cyl(0.012, 0.02, segs=4, axis=y, at=(-0.75 + 0.25 * (i % 7), -0.335, 1.2 + 0.2 * floor(i / 7))) for i in range(28)])
-# hanging tools: wrench, hammer, screwdriver
+_frame = box(1.92, 0.08, 1.1, at=(0, -0.375, 1.55)) | cut(box(1.8, 0.2, 0.98, at=(0, -0.375, 1.55)))
+PegFrame = m_wood(_frame | add(box(0.7, 0.16, 0.035, at=(0.55, -0.27, 1.27)) | bevel(all, 0.01)) | add([box(0.03, 0.12, 0.08, at=(0.25 + 0.6 * i, -0.3, 1.24)) for i in range(2)]))
+# steel: hanging tools, vice, lamp arm, bolt-jar lid, nuts
 _wr = union([box(0.04, 0.02, 0.3, at=(-0.55, -0.32, 1.55)), cyl(0.05, 0.02, segs=6, axis=y, at=(-0.55, -0.32, 1.72)) | cut(box(0.04, 0.1, 0.06, at=(-0.55, -0.32, 1.76)))])
 _hm = union([box(0.035, 0.02, 0.32, at=(-0.2, -0.32, 1.5)), box(0.16, 0.05, 0.06, at=(-0.2, -0.32, 1.68))])
 _sd = union([cyl(0.025, 0.12, segs=6, at=(0.12, -0.32, 1.66)), cyl(0.008, 0.18, segs=4, at=(0.12, -0.32, 1.51))])
-HangingTools = m_steel([_wr, _hm, _sd])
-Blueprint = mat(box(0.5, 0.02, 0.36, at=(0.55, -0.33, 1.6)), "Blueprint", color=(0.25, 0.48, 0.85), emissive=(0.1, 0.2, 0.4), emissive_strength=1.0, roughness=0.8)
-# steel bench vice (right front corner)
-_vbase = box(0.2, 0.18, 0.06, at=(0.7, 0.22, 1.04))
-_vjawA = box(0.22, 0.06, 0.14, at=(0.7, 0.14, 1.14))
-_vjawB = box(0.22, 0.06, 0.14, at=(0.7, 0.32, 1.14))
-_vscrew = cyl(0.015, 0.3, segs=6, axis=y, at=(0.7, 0.42, 1.12))
-_vbar = cyl(0.012, 0.22, segs=6, axis=x, at=(0.7, 0.56, 1.12))
-Vice = m_steel(union([_vbase, _vjawA, _vjawB, _vscrew, _vbar]))
-ViceKnobs = m_tangerine([sphere(0.025, segs=6, rings=3, at=(0.59 + 0.22 * i, 0.56, 1.12)) for i in range(2)])
+_vice = union([box(0.2, 0.18, 0.06, at=(0.7, 0.22, 1.04)), box(0.22, 0.06, 0.14, at=(0.7, 0.14, 1.14)), box(0.22, 0.06, 0.14, at=(0.7, 0.32, 1.14)), cyl(0.015, 0.3, segs=6, axis=y, at=(0.7, 0.42, 1.12)), cyl(0.012, 0.22, segs=6, axis=x, at=(0.7, 0.56, 1.12))])
+_arm = union([tube([(-0.78, -0.25, 1.03), (-0.72, -0.2, 1.45), (-0.5, -0.05, 1.62)], r=0.018), sphere(0.03, segs=6, rings=3, at=(-0.72, -0.2, 1.45))])
+_nuts = [cyl(0.03, 0.02, segs=6, at=(-0.2 + 0.07 * i, 0.3, 1.02)) for i in range(3)]
+Vice = m_steel(union([_vice, _arm, _wr, _hm, _sd, cyl(0.066, 0.03, segs=8, at=(-0.62, 0.22, 1.16))]) | add(_nuts))
+# tangerine bits: vice knobs, lamp shade, toolbox, mug band, spray cans
+_knobs = [sphere(0.025, segs=6, rings=3, at=(0.59 + 0.22 * i, 0.56, 1.12)) for i in range(2)]
+_shade = cone(0.11, 0.05, 0.12, segs=8) | rot(-60, 0, 0) | move(-0.47, 0.0, 1.55)
+_toolbox = box(0.42, 0.32, 0.2, at=(0.0, 0.0, 0.36)) | bevel(all, 0.025)
+_cans = [cyl(0.035, 0.14, segs=8, at=(0.36 + 0.1 * i, -0.27, 1.36)) for i in range(2)]
+Accents = m_tangerine(union([_shade, _toolbox, cyl(0.052, 0.03, segs=8, at=(0.92, 0.28, 1.07))]) | add(_knobs) | add(_cans))
+# brass: drawer knobs, toolbox latch and handle
+_dk = [sphere(0.025, segs=6, rings=3, at=(-0.55, 0.33, 0.5 + 0.22 * i)) for i in range(2)]
+BrassBits = m_brass(union([box(0.06, 0.02, 0.05, at=(0.0, 0.165, 0.42)), arc_tube(center=(0.0, 0.0, 0.47), rx=0.1, rz=0.06, start=-90, end=90, r=0.012, segs=4)]) | add(_dk))
+Blueprint = mat(box(0.5, 0.02, 0.36, at=(0.55, -0.33, 1.68)), "Blueprint", color=(0.25, 0.48, 0.85), emissive=(0.1, 0.2, 0.4), emissive_strength=1.0, roughness=0.8)
+# cream: mug, rolled plans, paint-can label
+_roll = cyl(0.035, 0.5, segs=8, axis=x, at=(-0.2, -0.22, 1.045))
+CreamBits = m_cream(union([cyl(0.05, 0.1, segs=8, at=(0.92, 0.28, 1.06)), _roll, cyl(0.082, 0.07, segs=8, at=(0.42, -0.12, 0.33))]))
+PaintCan = m_teal(cyl(0.08, 0.16, segs=8, at=(0.42, -0.12, 0.33)) | add(arc_tube(center=(0.42, -0.12, 0.41), rx=0.07, rz=0.05, start=-90, end=90, r=0.008, segs=4)))
+BoltJar = m_glass(cyl(0.06, 0.14, segs=8, at=(-0.62, 0.22, 1.08)))
+LampBulb = m_glowwarm(sphere(0.045, segs=6, rings=4, at=(-0.45, 0.02, 1.52)))
 PowerCore = m_glowteal(cyl(0.08, 0.22, segs=6, axis=x, at=(0.1, -0.05, 1.12)))
-PowerCoreCaps = m_dark([cyl(0.1, 0.05, segs=6, axis=x, at=(-0.03 + 0.26 * i, -0.05, 1.12)) for i in range(2)])
