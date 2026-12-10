@@ -491,7 +491,7 @@ Six passes, run in parallel: one child thread and git worktree each, taking turn
 | 77 | Labels that keep their distance: world labels placed one by one around a safe zone for Pip, floating text on dark chips, one callout per milestone, banners that clear on pickup |
 | 78 | Rock that reads as rock: strata, crevices and tunnel light instead of haze; no dither blocks |
 | 79 | The ending holds together, and Pip has a face |
-| 80 | Every find is an upgrade: ore prices in order, the drill-to-laser gap bridged, new events in the first five days |
+| 80 | A new ore is a step up, a step to save for, somewhere new each day: Frostcandy above Pebblite, a Trade Post price board, a one-page Workbench with a NEXT STEP card, a first-week request plan and event schedule |
 | 81 | A station you can see: dressed props, a new Buddy Hutch and logbook lectern, and every station camera framing its own prop beside a narrower panel |
 
 ## Plan for 72–75 (from eval15)
