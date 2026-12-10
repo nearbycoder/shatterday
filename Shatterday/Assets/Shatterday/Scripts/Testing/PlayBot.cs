@@ -53,6 +53,7 @@ namespace Shatterday.Testing
         float _playClock;            // seconds spent in shift Playing
         int _hits, _hitsWithFx, _hitsWithSfx, _hitsWithShakeOrFx;
         int _stuck, _blocked, _camInRockFrames, _camFrames, _blackouts, _banks;
+        int _pipHidden, _pipOff, _beatFrames, _beatLost;   // frames where Pip is not in the picture (and during camera beats)
         float _firstHitAfterLaunch = -1f, _landingSeconds = -1f;
         float _bootToTitle, _newGameSeconds;
         long _gcStart; int _gcCollectStart;
@@ -286,6 +287,15 @@ namespace Shatterday.Testing
                 _camFrames++;
                 var camPos = game.Cam.transform.position;
                 if (game.World.SampleDensity(camPos) > VoxelWorld.Iso + 12 && !sc.CamRig.CutawayActive) _camInRockFrames++;
+                // Pip in the picture? Chest inside the frame and above the air bar; hidden = the rig hid Pip because
+                // the lens came too close
+                {
+                    var vp = game.Cam.WorldToViewportPoint(p + up * 0.8f);
+                    bool hidden = sc.CamRig.TooClose;
+                    bool off = vp.z <= 0f || vp.x < 0.03f || vp.x > 0.97f || vp.y < 0.12f || vp.y > 0.97f;
+                    if (hidden) _pipHidden++; else if (off) _pipOff++;
+                    if (sc.CamRig.InBeat) { _beatFrames++; if (hidden || off) _beatLost++; }
+                }
 
                 // ── go home? ──
                 var sh = S.Shift;
@@ -590,6 +600,9 @@ namespace Shatterday.Testing
                 }
             }
             jpg.Dispose();
+            var shc = game != null ? game.Shift : null;
+            if (shc != null && shc.State == ShiftController.Phase.Playing && shc.CamRig)
+                Debug.Log($"[SHATTERDAY] bot: film {name} {shc.CamRig.Describe()}");
             yield return null;
             yield return null;
             _shotPause--;
@@ -634,6 +647,8 @@ namespace Shatterday.Testing
             sb.Append($"  \"stuck\": {_stuck}, \"blocked\": {_blocked}, \"blackouts\": {_blackouts}, \"camInRockPct\": {F(_camFrames > 0 ? 100f * _camInRockFrames / _camFrames : 0)},\n");
             var rig = game.Shift != null ? game.Shift.CamRig : null;
             if (rig) sb.Append($"  \"camGuard\": {{\"cine\": {rig.GuardCine}, \"lens\": {rig.GuardLens}, \"offset\": {rig.GuardOffset}, \"fixed\": {rig.GuardFixed}}},\n");
+            if (rig) sb.Append($"  \"camClose\": {{\"pull\": {rig.ClosePull}, \"rock\": {rig.CloseRock}, \"ridge\": {rig.CloseRidge}, \"stoneLift\": {rig.StoneLift}}},\n");
+            sb.Append($"  \"pipView\": {{\"frames\": {_camFrames}, \"hiddenPct\": {F(_camFrames > 0 ? 100f * _pipHidden / _camFrames : 0)}, \"offscreenPct\": {F(_camFrames > 0 ? 100f * _pipOff / _camFrames : 0)}, \"beatFrames\": {_beatFrames}, \"beatLostPct\": {F(_beatFrames > 0 ? 100f * _beatLost / _beatFrames : 0)}}},\n");
             sb.Append($"  \"eventsSeen\": [{string.Join(", ", _eventsSeen.Select(e => $"\"{e}\""))}],\n");
             sb.Append($"  \"uiIssues\": [{string.Join(",\n    ", _uiIssueKeys.Select(k => $"\"{Esc(k)}\""))}],\n");
             sb.Append($"  \"errors\": [{string.Join(",\n    ", _errors.Select(e => $"\"{Esc(e)}\""))}],\n");

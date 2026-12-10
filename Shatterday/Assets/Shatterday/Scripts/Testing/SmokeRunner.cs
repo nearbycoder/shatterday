@@ -192,20 +192,28 @@ namespace Shatterday.Testing
                 var side = Vector3.Cross(bup, toPip);
                 float br = Mathf.Max(2f, blastR);
                 // try both sides and three heights; take the first spot in open air with a clear line to the crater
-                // (one fixed spot looked straight into a hillside: a frame of flat yellow rock)
+                // (one fixed spot looked straight into a hillside: a frame of flat yellow rock) and to Pip: a
+                // two-shot of Pip and the blast, side by side (aimed at the crater alone, the fireball or a ridge
+                // hid Pip: eval17 07a_popper_blast)
+                var pipChest = game.Shift.Pip.transform.position + bup * 0.8f;
                 var lookAt = blastAt + bup * br * 0.5f;
+                var mid = Vector3.Lerp(lookAt, pipChest, 0.42f);
+                float span = Vector3.Distance(pipChest, lookAt);
                 var eye = blastAt + bup * br * 6f - toPip * br * 2f;
                 bool clear = false;
-                foreach (float h in new[] { 2.0f, 3.2f, 4.6f })
+                foreach (float h in new[] { 1.4f, 2.4f, 3.6f })
                     foreach (float sd in new[] { 1f, -1f })
                     {
                         if (clear) break;
-                        var e = blastAt + side * sd * br * 4.2f + bup * br * h - toPip * br * 1.2f;
+                        var e = mid + side * sd * (span * 0.95f + br * 2.4f) + bup * br * h;
                         if (game.World.SampleDensity(e) > VoxelWorld.Iso - 8) continue;
                         var d = lookAt - e; float dl = d.magnitude;
                         if (game.World.RaycastVoxels(e, d / dl, Mathf.Max(0.5f, dl - br * 0.8f), out _, out _)) continue;
+                        var dp = pipChest - e; float dpl = dp.magnitude;
+                        if (game.World.RaycastVoxels(e, dp / dpl, Mathf.Max(0.5f, dpl - 0.6f), out _, out _)) continue;
                         eye = e; clear = true;
                     }
+                if (clear) lookAt = mid;
                 Log($"smoke: blast vantage {(clear ? "clear" : "fallback overhead")}, radius {blastR:0.0}");
                 rig.SetCinematic(eye, lookAt, bup);
                 yield return Wait(0.12f);
@@ -434,7 +442,8 @@ namespace Shatterday.Testing
             a.Apply();
             File.WriteAllBytes(Path.Combine(_out, name + ".png"), a.EncodeToPNG());
             Destroy(a); Destroy(b);
-            Log("smoke: shot " + name);
+            var sc = GameRoot.I.Shift;
+            Log("smoke: shot " + name + (sc != null && sc.State == ShiftController.Phase.Playing && sc.CamRig ? " " + sc.CamRig.Describe() : ""));
         }
 
         static Texture2D Read(RenderTexture rt)
