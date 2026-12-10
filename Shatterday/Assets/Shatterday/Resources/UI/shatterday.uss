@@ -116,7 +116,8 @@
 .hud-shift { font-size: 18px; color: var(--teal); text-shadow: 1px 1px 0 rgba(0,0,0,0.6); }
 .hud-request { position: absolute; top: 12px; left: 12px; width: 300px; }
 .hud-toasts { position: absolute; top: 12px; right: 12px; width: 320px; align-items: flex-end; }
-.hud-toasts.hub-center { top: 98px; right: auto; left: 50%; translate: -50% 0; width: 400px; align-items: center; }
+/* the open room: under the top bar's right end, off the Grumble's face and the Turnip (the TODAY pill has the left) */
+.hud-toasts.hub-center { top: 98px; right: 14px; width: 340px; align-items: flex-end; }
 .hud-toasts.hub-left { top: 98px; right: auto; left: 14px; width: 340px; align-items: flex-start; }
 .toast { flex-direction: row; align-items: center; background-color: var(--panel); border-radius: 14px; padding: 6px 16px 6px 12px; margin-bottom: 6px; border-left-width: 6px; border-color: var(--teal); }
 .toast-title { font-size: 19px; color: var(--cream); margin: 0 10px 0 0; }
@@ -127,10 +128,16 @@
 .toast.warn { border-color: var(--bad); }
 .hud-bottom-center { position: absolute; bottom: 14px; left: 0; right: 0; align-items: center; }
 .air-bar { width: 420px; height: 24px; border-radius: 12px; }
-.air-text { font-size: 30px; text-shadow: 2px 2px 0 rgba(0,0,0,0.5); }
+/* on a plate, like the other HUD cards: bare white "AIR 54" vanished over bright ground (eval16 d1_s019) */
+.air-text { font-size: 30px; text-shadow: 2px 2px 0 rgba(0,0,0,0.5); background-color: rgba(24, 18, 40, 0.74); border-radius: 14px; padding: 0 16px; margin-bottom: 5px; }
 .jet-bar { width: 260px; height: 10px; margin-top: 4px; }
+/* the jetpack bar says what it is; the row's right padding matches the tag so the bar stays centred */
+.jet-row { margin-top: 4px; padding-right: 42px; align-items: center; }
+.jet-row .jet-bar { margin-top: 0; }
+.jet-tag { width: 36px; margin-right: 6px; padding: 0; font-size: 12px; color: var(--tangerine); -unity-text-align: middle-center; background-color: rgba(24, 18, 40, 0.74); border-radius: 6px; }
 .hud-cargo { position: absolute; bottom: 14px; right: 14px; width: 300px; }
-.haul { position: absolute; bottom: 150px; right: 18px; width: 300px; font-size: 24px; -unity-text-align: lower-right; -unity-font-style: bold; -unity-text-outline-width: 1px; -unity-text-outline-color: rgba(22, 14, 38, 0.95); text-shadow: 2px 3px 0 rgba(0,0,0,0.5); transform-origin: right bottom; }
+/* sized to its words on a dark plate: orange "+12 Rustroot" vanished on orange ground (eval16) */
+.haul { position: absolute; bottom: 150px; right: 18px; font-size: 24px; -unity-text-align: middle-right; background-color: rgba(24, 18, 40, 0.8); border-radius: 12px; padding: 1px 14px; -unity-font-style: bold; -unity-text-outline-width: 1px; -unity-text-outline-color: rgba(22, 14, 38, 0.95); text-shadow: 2px 3px 0 rgba(0,0,0,0.5); transform-origin: right bottom; }
 .hud-radar { position: absolute; bottom: 14px; left: 14px; width: 210px; }
 .radar { width: 210px; height: 210px; flex-shrink: 0; border-radius: 105px; background-color: rgba(20, 16, 36, 0.78); border-width: 3px; border-color: rgba(36,198,183,0.5); }
 .crosshair { position: absolute; width: 22px; height: 22px; left: 50%; top: 50%; translate: -11px -11px; }
@@ -138,9 +145,13 @@
 .blip-dot { position: absolute; bottom: -4px; left: -3px; width: 8px; height: 8px; border-radius: 4px; border-width: 1px; border-color: rgba(24, 18, 40, 0.8); }
 .blip-label { font-size: 15px; -unity-font-style: bold; background-color: rgba(24, 18, 40, 0.72); border-radius: 8px; padding: 1px 8px; border-bottom-width: 2px; border-color: rgba(255, 255, 255, 0.35); text-shadow: 1px 1px 0 rgba(0,0,0,0.6); }
 .target-label { position: absolute; left: 50%; top: 50%; translate: -50% 26px; font-size: 18px; -unity-text-align: middle-center; text-shadow: 1px 1px 0 rgba(0,0,0,0.7); background-color: rgba(24, 18, 40, 0.66); border-radius: 10px; padding: 1px 10px; }
-.groove { position: absolute; left: 50%; top: 50%; translate: 26px -30px; font-size: 22px; color: var(--tangerine); text-shadow: 1px 1px 0 rgba(0,0,0,0.7); }
+.groove { position: absolute; left: 50%; top: 50%; translate: 26px -30px; font-size: 22px; color: var(--tangerine); text-shadow: 1px 1px 0 rgba(0,0,0,0.7); background-color: rgba(24, 18, 40, 0.7); border-radius: 10px; padding: 0 9px; }
 .hud-stack { margin-top: 10px; align-items: center; }
-.popup { -unity-font-style: bold; -unity-text-outline-width: 1px; -unity-text-outline-color: rgba(22, 14, 38, 0.95); text-shadow: 2px 3px 0 rgba(0,0,0,0.5); }
+/* floating world text rides a rounded plate (eval16: "give floating text a dark outline or backing plate") */
+.popup { -unity-font-style: bold; -unity-text-outline-width: 1px; -unity-text-outline-color: rgba(22, 14, 38, 0.95); text-shadow: 2px 3px 0 rgba(0,0,0,0.5); background-color: rgba(24, 18, 40, 0.8); border-radius: 14px; padding: 1px 14px; }
+/* HOME / SPROUT-1 world markers: the arrow outlined, the name on a chip */
+.marker-arrow { -unity-text-outline-width: 1px; -unity-text-outline-color: rgba(22, 14, 38, 0.9); }
+.marker-chip { font-size: 15px; -unity-font-style: bold; color: var(--cream); background-color: rgba(24, 18, 40, 0.8); border-radius: 8px; padding: 1px 8px; margin-top: -2px; }
 .callout { font-size: 22px; -unity-text-align: middle-center; background-color: rgba(24, 18, 40, 0.84); border-radius: 12px; padding: 4px 18px; margin-bottom: 6px; text-shadow: 1px 1px 0 rgba(0,0,0,0.5); }
 .alert { margin-bottom: 6px; background-color: rgba(200, 40, 70, 0.92); border-radius: 16px; padding: 10px 22px; font-size: 24px; -unity-text-align: middle-center; }
 .prompt { position: absolute; bottom: 120px; left: 50%; translate: -50% 0; background-color: var(--panel); border-radius: 14px; padding: 8px 18px; font-size: 22px; }

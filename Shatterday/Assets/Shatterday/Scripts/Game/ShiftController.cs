@@ -547,7 +547,9 @@ namespace Shatterday.Game
                 bool time = WorthBankTrip;
                 // Clover's line says "go sell": only true when there's no time left for a trip to the Teacup
                 if (!time) Sfx.Say("clover.cargo_full");
-                Callout?.Invoke(time ? "POUCH FULL! Walk it back to the Teacup to bank it" : "POUCH FULL! Time to head home", new Color(1f, 0.42f, 0.48f));
+                // "full" only once the counter reads full: at 39/40 it said FULL beside a pouch that wasn't (eval16)
+                string what = session.CargoUsed() >= session.CargoCapacity - 0.5f ? "POUCH FULL!" : "POUCH NEARLY FULL!";
+                Callout?.Invoke(time ? what + " Walk it back to the Teacup to bank it" : what + " Time to head home", new Color(1f, 0.42f, 0.48f));
             }
         }
 
@@ -819,6 +821,8 @@ namespace Shatterday.Game
             Sfx.Play("ore_pickup_rare", 1f, 0.85f, 0f);
             int ore = session.OreIndexOf(g.cache);
             string name = ore >= 0 ? session.Data.ores[ore].name : "ore";
+            // the opened geode drops off the scan: its "GEODE 2m down" tag lingered for the rest of the ping (eval16)
+            for (int i = GeodePings.Count - 1; i >= 0; i--) if ((GeodePings[i] - g.pos).sqrMagnitude < 4f) GeodePings.RemoveAt(i);
             Callout?.Invoke("★ GEODE JACKPOT! ★", new Color(1f, 0.82f, 0.3f));
             if (cache >= 0.5f) Popup?.Invoke(g.pos, $"+{Mathf.RoundToInt(cache)} {name}", (Color)gold);
             session.Notify("JACKPOT!", cache >= 0.5f ? $"A geode full of {name}" : "Pouch full - the cache spilled!");

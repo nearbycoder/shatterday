@@ -242,6 +242,7 @@ namespace Shatterday.Game
             shift.Visual?.Celebrate();
             shift.RaisePopup(pos + p.up * 1.2f, $"{p.def.name}!  +${p.def.cash:N0}", new Color(1f, 0.85f, 0.4f));
             CurioDrops.Collect(session, p.def);
+            Pings.Remove(p.anchor);   // its "CURIO 3m" tag and radar ping go with it (they lingered after pickup, eval16)
             Debug.Log($"[SHATTERDAY] curio collected: {p.def.id}");
             Destroy(p.t.gameObject);
             _items.RemoveAt(index);

@@ -634,6 +634,8 @@ namespace Shatterday.Testing
             sb.Append($"  \"stuck\": {_stuck}, \"blocked\": {_blocked}, \"blackouts\": {_blackouts}, \"camInRockPct\": {F(_camFrames > 0 ? 100f * _camInRockFrames / _camFrames : 0)},\n");
             var rig = game.Shift != null ? game.Shift.CamRig : null;
             if (rig) sb.Append($"  \"camGuard\": {{\"cine\": {rig.GuardCine}, \"lens\": {rig.GuardLens}, \"offset\": {rig.GuardOffset}, \"fixed\": {rig.GuardFixed}}},\n");
+            // world labels measured by the HUD itself: frames with a label on Pip, on a panel, on another label (pass 77)
+            sb.Append($"  \"hudLabels\": {{\"frames\": {Telemetry.Get("hudFrames")}, \"onPip\": {Telemetry.Get("hudLabelOnPip")}, \"onPanel\": {Telemetry.Get("hudLabelOnPanel")}, \"overlap\": {Telemetry.Get("hudLabelOverlap")}}},\n");
             sb.Append($"  \"eventsSeen\": [{string.Join(", ", _eventsSeen.Select(e => $"\"{e}\""))}],\n");
             sb.Append($"  \"uiIssues\": [{string.Join(",\n    ", _uiIssueKeys.Select(k => $"\"{Esc(k)}\""))}],\n");
             sb.Append($"  \"errors\": [{string.Join(",\n    ", _errors.Select(e => $"\"{Esc(e)}\""))}],\n");

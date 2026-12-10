@@ -28,9 +28,20 @@ namespace Shatterday.Game
         static bool Active(GameSession s) => s?.S != null && s.S.day <= 5 && !s.S.HasFlag("tut_off") && Settings.Current.coachTips;
 
         // per-shift scratch (reset in BeginShift)
-        static float _noOreSince, _grooveShown;
+        static float _noOreSince, _grooveShown, _homeShown;
 
-        public static void BeginShift() { _noOreSince = 0f; _grooveShown = 0f; }
+        public static void BeginShift() { _noOreSince = 0f; _grooveShown = 0f; _homeShown = 0f; }
+
+        // [air 0 / pouch 3] + [touch 0 / pad 1 / keys 2]: built once (the tip is asked for every frame)
+        static readonly string[] HomeTips =
+        {
+            "Your air is running low! Walk back to the Teacup and tap BOARD, or hold HOME to bungee back.",
+            "Your air is running low! Walk back to the Teacup and press Ⓧ, or hold LB to bungee back.",
+            "Your air is running low! Walk back to the Teacup and press E, or hold R to bungee back.",
+            "Your pouch is nearly full! Walk back to the Teacup and tap BOARD, or hold HOME to bungee back.",
+            "Your pouch is nearly full! Walk back to the Teacup and press Ⓧ, or hold LB to bungee back.",
+            "Your pouch is nearly full! Walk back to the Teacup and press E, or hold R to bungee back.",
+        };
 
         // a tip that has been on screen this long has been read (or ignored): retire it either way
         const float MaxTipSeconds = 25f;
@@ -67,13 +78,14 @@ namespace Shatterday.Game
             }
             float frac = sh.air / UnityEngine.Mathf.Max(1f, sh.airMax);
             bool lowAir = frac < 0.4f, fullPouch = s.CargoUsed() >= s.CargoCapacity * 0.75f;
-            if (!Done(s, "home") && (lowAir || fullPouch))
+            // a bank trip is the lesson learned (the tip used to stay up through it, eval17 d1_s013-s019)
+            if (!Done(s, "home") && sh.bankTrips > 0) Complete(s, "home");
+            // and it's said for 8 s a shift, not every frame the pouch stays three-quarters full
+            if (!Done(s, "home") && (lowAir || fullPouch) && _homeShown < 8f)
             {
+                _homeShown += dt;
                 // say why: a nearly full pouch with plenty of air isn't "air running low"
-                string why = lowAir ? "Your air is running low!" : "Your pouch is nearly full!";
-                return T("home", Touch ? why + " Walk back to the Teacup and tap BOARD, or hold HOME to bungee back."
-                                : Pad ? why + " Walk back to the Teacup and press Ⓧ, or hold LB to bungee back."
-                                : why + " Walk back to the Teacup and press E, or hold R to bungee back.");
+                return T("home", HomeTips[(lowAir ? 0 : 3) + (Touch ? 0 : Pad ? 1 : 2)]);
             }
             if (!Done(s, "ore"))
             {
