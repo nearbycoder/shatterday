@@ -40,6 +40,7 @@ namespace Shatterday.Game
                 // average the surface normal over a few nearby rays so the pad sits level-ish
                 var up = dir.normalized;
                 AsteroidGenerator.StampPad(w, p, up, PadRadius);
+                AsteroidGenerator.ThinOreNear(w, p);
                 s.pads.Add(p + up * 0.5f);
                 s.padUps.Add(up);
             }

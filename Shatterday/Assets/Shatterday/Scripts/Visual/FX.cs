@@ -24,7 +24,7 @@ namespace Shatterday.Visual
             }
         }
 
-        ParticleSystem _debris, _sparks, _puffs, _glow, _gems, _boulders;
+        ParticleSystem _debris, _sparks, _puffs, _glow, _gems, _boulders, _digChunks;
         readonly List<Streak> _streaks = new List<Streak>();
         Mesh[] _chips;
         ParticleSystemForceField _pull;
@@ -36,6 +36,9 @@ namespace Shatterday.Visual
         void Awake()
         {
             _i = this;
+            for (int k = 0; k < ScarCount; k++) _scarT[k] = -999f;
+            Shader.SetGlobalVectorArray(DigScarId, _scar);      // fixes the arrays' size for the shader
+            Shader.SetGlobalVectorArray(DigScarSId, _scarS);
             _chips = new[] { RockChip(11), RockChip(23), RockChip(37) };
             // chips flying at the lens dissolve before they turn into frame-filling slabs
             var chipMat = new Material(Mats.ParticleVertex) { name = "Debris (near fade)" };
@@ -72,6 +75,15 @@ namespace Shatterday.Visual
             bsol.size = new ParticleSystem.MinMaxCurve(1f, new AnimationCurve(new Keyframe(0, 1), new Keyframe(0.8f, 1f), new Keyframe(1, 0)));
             var brr = _boulders.GetComponent<ParticleSystemRenderer>();
             brr.shadowCastingMode = ShadowCastingMode.On;
+            // the chunks a hit knocks out: the boulders' look, but no world collision. They fire on nearly every
+            // hit, and colliding particles against chunk colliders that re-bake as you dig stalled whole frames
+            // (eval11: three 2 s bursts of 100-600 ms frames per run, none before pass 46). They burst out,
+            // air-brake, and shrink away in about a second, before gravity brings them back to the ground.
+            _digChunks = MakeSystem("DigChunks", chipMat, true, 60);
+            var dext = _digChunks.externalForces;
+            dext.enabled = true;
+            dext.influenceFilter = ParticleSystemGameObjectFilter.List;
+            dext.AddInfluence(_pull);
             _sparks = MakeSystem("Sparks", Mats.FxGlow, false, 600);
             _glow = MakeSystem("Glow", Mats.FxGlow, false, 200);
             _puffs = MakeSystem("Puffs", Mats.ParticleSoft, false, 300);
@@ -241,6 +253,94 @@ namespace Shatterday.Visual
             => I._blastPulse = new Pulse { c = c, range = range, dur = Mathf.Max(0.1f, dur), col = col, strength = 0.8f, on = true };
 
         /// <summary>The rock glows warm around a fresh bite for a moment (strength ~0.5-1).</summary>
+        // ─────────────────────────── fresh cuts ───────────────────────────
+        // The rock round a recent bite keeps a darker hollow with a pale chipped lip for about half a minute
+        // (Toon: _DigScar / _DigScarS), so every hit leaves a mark on the face instead of vanishing into the
+        // facets (eval10: "new holes vanish into the flat-shaded pastel facets"). Noise hairlines round the rim
+        // were tried and dropped: wherever bites clustered they netted the ground in dark veins.
+        public const int ScarCount = 12;
+        public const float ScarLife = 30f;
+        static readonly int DigScarId = Shader.PropertyToID("_DigScar"), DigScarSId = Shader.PropertyToID("_DigScarS");
+        readonly Vector4[] _scar = new Vector4[ScarCount], _scarS = new Vector4[ScarCount];
+        readonly float[] _scarT = new float[ScarCount];
+        bool _scarsLive;
+
+        /// <summary>Mark a fresh cut of <paramref name="radius"/> at <paramref name="p"/> (merges with a recent one there).</summary>
+        public static void DigScar(Vector3 p, float radius)
+        {
+            var i = I; if (!i) return;
+            int slot = -1; float oldest = float.MaxValue;
+            for (int k = 0; k < ScarCount; k++)
+            {
+                var sc = i._scar[k];
+                if (sc.w > 0f && ((Vector3)sc - p).sqrMagnitude < radius * radius * 0.64f) { slot = k; break; }
+                if (i._scarT[k] < oldest) { oldest = i._scarT[k]; slot = k; }
+            }
+            float r = Mathf.Max(radius, i._scar[slot].w > 0f && ((Vector3)i._scar[slot] - p).sqrMagnitude < radius * radius ? i._scar[slot].w : 0f);
+            i._scar[slot] = new Vector4(p.x, p.y, p.z, Mathf.Min(r * 1.04f, radius * 1.6f));
+            i._scarT[slot] = Time.time;
+            i._scarsLive = true;
+        }
+
+        public static void ClearScars()
+        {
+            var i = I; if (!i) return;
+            for (int k = 0; k < ScarCount; k++) { i._scar[k] = Vector4.zero; i._scarS[k] = Vector4.zero; i._scarT[k] = -999f; }
+            i._scarsLive = false;
+            Shader.SetGlobalVectorArray(DigScarId, i._scar);
+            Shader.SetGlobalVectorArray(DigScarSId, i._scarS);
+        }
+
+        void StepScars()
+        {
+            if (!_scarsLive) return;
+            bool any = false;
+            for (int k = 0; k < ScarCount; k++)
+            {
+                if (_scar[k].w <= 0f) { _scarS[k].x = 0f; continue; }
+                float age = Time.time - _scarT[k];
+                float st = Mathf.Clamp01((ScarLife - age) / (ScarLife * 0.6f));
+                if (st <= 0f) { _scar[k] = Vector4.zero; _scarS[k].x = 0f; continue; }
+                // a fresh bite flares bright for a beat, then settles to the paler inside rock
+                _scarS[k].x = st * st * (3f - 2f * st);
+                _scarS[k].y = Mathf.Clamp01(1f - age / 0.5f);
+                any = true;
+            }
+            Shader.SetGlobalVectorArray(DigScarId, _scar);
+            Shader.SetGlobalVectorArray(DigScarSId, _scarS);
+            _scarsLive = any;
+        }
+
+        float _lastChunks = -10f;
+
+        /// <summary>A few real stones knocked out of the face by a bite: they tumble out, bounce and settle,
+        /// in the rock's own colour (throttled, so a fast drill doesn't flood the ground).</summary>
+        public static void Chunks(Vector3 pos, Vector3 normal, Color32 color, int count, float size)
+        {
+            var i = I; if (!i) return;
+            if (Time.time - i._lastChunks < 0.14f) return;
+            var cam = i.Cam;
+            if (cam && (cam.transform.position - pos).sqrMagnitude < 2.2f * 2.2f) return;
+            i._lastChunks = Time.time;
+            Telemetry.Count("fx");
+            var ps = i._digChunks;
+            count = Mathf.Max(1, Mathf.RoundToInt(count * Core.GraphicsTier.ParticleScale));
+            var ep = new ParticleSystem.EmitParams();
+            color.a = 0;
+            for (int k = 0; k < count; k++)
+            {
+                var dir = (normal * 1.2f + Random.insideUnitSphere * 0.8f).normalized;
+                ep.position = pos + normal * 0.25f + Random.insideUnitSphere * 0.15f;
+                ep.velocity = dir * Random.Range(2.2f, 4.6f);
+                ep.startSize = size * Random.Range(0.7f, 1.25f);
+                ep.startLifetime = Random.Range(0.75f, 1.1f);
+                var c = color; float shade = Random.Range(0.62f, 0.9f);
+                c.r = (byte)(c.r * shade); c.g = (byte)(c.g * shade); c.b = (byte)(c.b * shade);
+                ep.startColor = c;
+                ps.Emit(ep, 1);
+            }
+        }
+
         public static void DigGlow(Vector3 p, Color col, float strength)
         {
             var i = I;
@@ -279,6 +379,10 @@ namespace Shatterday.Visual
             Shader.SetGlobalColor(PulseCol0Id, Color.clear);
             Shader.SetGlobalColor(PulseCol1Id, Color.clear);
             Shader.SetGlobalColor(DigGlowColId, Color.clear);
+            for (int k = 0; k < ScarCount; k++) { _scar[k] = Vector4.zero; _scarS[k] = Vector4.zero; }
+            Shader.SetGlobalVectorArray(DigScarId, _scar);
+            Shader.SetGlobalVectorArray(DigScarSId, _scarS);
+            _scarsLive = false;
         }
 
         // ─────────────────────────── waves ───────────────────────────
@@ -572,6 +676,7 @@ namespace Shatterday.Visual
             }
             if (!Reduced) Flash(pos + up * radius * 0.4f, new Color(1f, 0.62f, 0.25f, Mathf.Lerp(1f, 0.45f, near)), radius * Mathf.Lerp(1.5f, 0.9f, near), 0.16f);
             if (!Reduced) Fireball(pos, up, radius, near);
+            DigScar(pos, radius * 0.9f);       // a blast crater keeps its fresh, cracked rim too
             Blasted?.Invoke(pos, radius);
         }
 
@@ -721,6 +826,7 @@ namespace Shatterday.Visual
             // (its own copy: dissolves at the lens like the other loose rocks, never a flat slab across the view)
             var pm = new Material(Mats.Toon(new Color(0.62f, 0.5f, 0.44f), new Color(1f, 0.45f, 0.18f) * 0.9f)) { name = "Pebble" };
             pm.SetFloat("_NearFade", 4f);
+            pm.SetFloat("_NearShrink", 2f);
             mr.sharedMaterial = pm;
             mr.shadowCastingMode = ShadowCastingMode.On;
             _rocks.Add(go.transform);
@@ -833,6 +939,7 @@ namespace Shatterday.Visual
             for (int i = 0; i < _waves.Count; i++) if (_waves[i].active) StepWave(_waves[i], Time.unscaledDeltaTime);
             for (int i = 0; i < _markers.Count; i++) if (_markers[i].active) StepMarker(_markers[i], dt);
             StepPulses(Time.unscaledDeltaTime);
+            StepScars();
             foreach (var s in _streaks)
             {
                 if (!s.lr.enabled) continue;

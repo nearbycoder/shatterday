@@ -40,11 +40,12 @@ namespace Shatterday.Visual
             var lip = new Material(Mats.Toon(new Color(0.24f, 0.12f, 0.16f))) { name = "Crack Lip" };
             lip.SetFloat("_OutlineWidth", 0f);
             lip.SetFloat("_Bands", 1f);
-            mr.sharedMaterials = new[]
-            {
-                lip,                                                                          // the dark lip of the crack
-                Mats.Toon(new Color(1f, 0.6f, 0.28f), new Color(1f, 0.42f, 0.12f) * 2.8f),   // the molten glow inside
-            };
+            lip.SetFloat("_ViewBias", 1.2f);
+            // the molten line inside: thin, amber, no ink outline (a wide lemon band beside a dark one read as tape)
+            var glow = new Material(Mats.Toon(new Color(1f, 0.46f, 0.18f), new Color(1f, 0.34f, 0.08f) * 2.2f)) { name = "Crack Glow" };
+            glow.SetFloat("_OutlineWidth", 0f);
+            glow.SetFloat("_ViewBias", 1.2f);
+            mr.sharedMaterials = new[] { lip, glow };
             mr.shadowCastingMode = ShadowCastingMode.Off;
             c._mesh = new Mesh { name = "Cracks" };
             c._mf.sharedMesh = c._mesh;
@@ -56,6 +57,7 @@ namespace Shatterday.Visual
         {
             int n = StageFor(destroyed01);
             if (n == _built && !force) return;
+            if (force || n < _built) { _paths.Clear(); _edges.Clear(); }     // a new asteroid (new game, New Game+): walk fresh fissures
             _built = n;
             Build(n);
         }
@@ -63,22 +65,57 @@ namespace Shatterday.Visual
         readonly List<Vector3> _v = new List<Vector3>();
         readonly List<int> _dark = new List<int>(), _glow = new List<int>();
 
+        // each crack's fissure lines (trunk + branches), walked once and kept: the reveal re-ribbons them every frame
+        readonly Dictionary<int, List<(List<Vector3> pts, float width)>> _paths = new Dictionary<int, List<(List<Vector3>, float)>>();
+        int _revealFrom = int.MaxValue;
+        float _revealStart, _revealT = 1f;
+        public const float RevealSeconds = 1.8f;
+
+        /// <summary>Cracks from index <paramref name="from"/> on tear open along their length over a couple of seconds,
+        /// knocking their chunks loose (the morning a new crack shows).</summary>
+        public void Reveal(int from)
+        {
+            if (from >= _built) return;
+            _revealFrom = from; _revealStart = Time.unscaledTime; _revealT = 0f;
+            Build(_built);
+            for (int i = Mathf.Min(from * 3, _chunks.Count); i < _chunks.Count; i++) _chunks[i].localScale = Vector3.one * 0.01f;
+        }
+
+        public bool Revealing => _revealT < 1f;
+
+        List<(List<Vector3> pts, float width)> PathsFor(int i)
+        {
+            if (_paths.TryGetValue(i, out var list)) return list;
+            list = new List<(List<Vector3>, float)>();
+            var rng = new System.Random(1009 + i * 7919);
+            float R(float a, float b) => a + (float)rng.NextDouble() * (b - a);
+            // first cracks start right on the face (forehead, cheeks); later ones wander wider
+            float spread = Mathf.Lerp(1f, 2.2f, i / 12f);
+            float ax = R(-30f, 30f) * spread, ay = R(-18f, 32f) * Mathf.Min(spread, 1.6f);
+            float heading = R(0f, 360f);
+            int steps = 10 + (int)R(0f, 7f) + i;
+            // wide enough to read from the hub (2-3 m fissures were a hairline on a 70 m face)
+            float width = Mathf.Lerp(4.2f, 5.6f, i / 12f);
+            Walk(ax, ay, heading, steps, width, rng, list);
+            _paths[i] = list;
+            return list;
+        }
+
         void Build(int count)
         {
             _v.Clear(); _dark.Clear(); _glow.Clear();
             if (_world && _world.IsReady)
                 for (int i = 0; i < count; i++)
                 {
-                    var rng = new System.Random(1009 + i * 7919);
-                    float R(float a, float b) => a + (float)rng.NextDouble() * (b - a);
-                    // first cracks start right on the face (forehead, cheeks); later ones wander wider
-                    float spread = Mathf.Lerp(1f, 2.2f, i / 12f);
-                    float ax = R(-30f, 30f) * spread, ay = R(-18f, 32f) * Mathf.Min(spread, 1.6f);
-                    float heading = R(0f, 360f);
-                    int steps = 10 + (int)R(0f, 7f) + i;
-                    // wide enough to read from the hub (2-3 m fissures were a hairline on a 70 m face)
-                    float width = Mathf.Lerp(4.2f, 5.6f, i / 12f);
-                    Walk(ax, ay, heading, steps, width, rng);
+                    float grow = i >= _revealFrom ? Mathf.SmoothStep(0f, 1f, _revealT) : 1f;
+                    foreach (var (pts, width) in PathsFor(i))
+                    {
+                        int n = grow >= 1f ? pts.Count : Mathf.Max(0, Mathf.RoundToInt(pts.Count * grow));
+                        if (n < 2) continue;
+                        var e = EdgesFor(pts, width);
+                        Strip(e.dark, 3, n, _dark);
+                        Strip(e.glow, 2, n, _glow);
+                    }
                 }
             _mesh.Clear();
             _mesh.SetVertices(_v);
@@ -105,6 +142,7 @@ namespace Shatterday.Visual
                 var c = VoxelMaterials.Get(VoxelMaterials.Fluffstone).color;
                 _chunkMat = new Material(Mats.Toon(new Color(c.r / 255f * 0.85f, c.g / 255f * 0.8f, c.b / 255f * 0.85f))) { name = "Shed Chunks" };
                 _chunkMat.SetFloat("_NearFade", 3f);
+                _chunkMat.SetFloat("_NearShrink", 2f);
             }
             var radius = _world.Size * _world.voxelSize * 0.5f;
             while (_chunks.Count < want)
@@ -127,6 +165,7 @@ namespace Shatterday.Visual
                 go.transform.position = surf + dir.normalized * (i < 18 ? R(3f, 10f) : R(6f, radius * 0.35f));
                 go.transform.rotation = Quaternion.Euler(R(0f, 360f), R(0f, 360f), R(0f, 360f));
                 go.transform.localScale = Vector3.one * R(2.5f, 7f);
+                _chunkHome.Add(go.transform.position); _chunkSurf.Add(surf); _chunkScale.Add(go.transform.localScale.x);
                 go.AddComponent<MeshFilter>().sharedMesh = FX.SharedRock(i);
                 var r = go.AddComponent<MeshRenderer>();
                 r.sharedMaterial = _chunkMat;
@@ -142,59 +181,111 @@ namespace Shatterday.Visual
         {
             for (int i = 0; i < _chunks.Count; i++)
                 if (_chunks[i].gameObject.activeSelf) _chunks[i].Rotate(_spin[i] * Time.deltaTime, Space.Self);
+            if (_revealT < 1f)
+            {
+                _revealT = Mathf.Clamp01((Time.unscaledTime - _revealStart) / RevealSeconds);
+                Build(_built);
+                // the new crack's chunks burst off the surface as it reaches them, then drift to their spots
+                for (int i = Mathf.Min(_revealFrom * 3, _chunks.Count); i < _chunks.Count && i < _chunkHome.Count; i++)
+                {
+                    if (!_chunks[i].gameObject.activeSelf) continue;
+                    float k = Mathf.Clamp01((_revealT - 0.35f) / 0.65f);
+                    float e = 1f - (1f - k) * (1f - k);
+                    _chunks[i].position = Vector3.Lerp(_chunkSurf[i], _chunkHome[i], e);
+                    _chunks[i].localScale = k > 0f ? Vector3.one * _chunkScale[i] * Mathf.Lerp(0.3f, 1f, Mathf.Clamp01(k * 2f)) : Vector3.one * 0.01f;
+                    if (k > 0f && !_chunkPopped.Contains(i))
+                    {
+                        _chunkPopped.Add(i);
+                        FX.Puff(_chunkSurf[i], new Color(0.92f, 0.84f, 0.8f, 0.7f), 4, 4f, 5f, 3f, 1.6f);
+                        FX.Flash(_chunkSurf[i], new Color(1f, 0.6f, 0.3f, 0.9f), 9f, 0.25f);
+                    }
+                }
+                if (_revealT >= 1f) { _revealFrom = int.MaxValue; _chunkPopped.Clear(); }
+            }
         }
 
-        readonly List<Vector3> _pts = new List<Vector3>();
+        readonly List<Vector3> _chunkHome = new List<Vector3>(), _chunkSurf = new List<Vector3>();
+        readonly List<float> _chunkScale = new List<float>();
+        readonly HashSet<int> _chunkPopped = new HashSet<int>();
 
-        void Walk(float ax, float ay, float heading, int steps, float width, System.Random rng)
+        const int Sub = 4;   // surface samples per step: a straight ribbon between sparse points dipped in and out of
+                             // the faceted rock, so the lip and the glow showed in turns ("hazard tape", eval10)
+
+        void Walk(float ax, float ay, float heading, int steps, float width, System.Random rng, List<(List<Vector3>, float)> into)
         {
             float R(float a, float b) => a + (float)rng.NextDouble() * (b - a);
-            _pts.Clear();
+            var pts = new List<Vector3>();
             var basis = Quaternion.LookRotation(GrumbleFace.FaceDir, Vector3.up);
+            Vector3 prev = Vector3.zero;
             for (int s = 0; s <= steps; s++)
             {
                 // jagged, like a real fissure: each point kinks a little to one side of the heading
                 float kink = R(-0.7f, 0.7f);
                 float kx = -Mathf.Sin(heading * Mathf.Deg2Rad) * kink, ky = Mathf.Cos(heading * Mathf.Deg2Rad) * kink;
                 var dir = basis * Quaternion.Euler(-(ay + ky), ax + kx, 0f) * Vector3.forward;
-                _pts.Add(_world.SurfacePoint(dir));
+                if (s == 0) pts.Add(_world.SurfacePoint(dir));
+                else for (int k = 1; k <= Sub; k++) pts.Add(_world.SurfacePoint(Vector3.Slerp(prev, dir, k / (float)Sub)));
+                prev = dir;
                 heading += R(-28f, 28f);
                 ax += Mathf.Cos(heading * Mathf.Deg2Rad) * 2.1f;
                 ay += Mathf.Sin(heading * Mathf.Deg2Rad) * 2.1f;
                 // a side branch now and then
                 if (s > 2 && s < steps - 3 && rng.NextDouble() < 0.12)
-                {
-                    var keep = new List<Vector3>(_pts);
-                    Walk(ax, ay, heading + (rng.NextDouble() < 0.5 ? 60f : -60f), steps / 3, width * 0.55f, rng);
-                    _pts.Clear(); _pts.AddRange(keep);
-                }
+                    Walk(ax, ay, heading + (rng.NextDouble() < 0.5 ? 60f : -60f), steps / 3, width * 0.55f, rng, into);
             }
-            Ribbon(_pts, width * 1.25f, 0.3f, _dark);
-            Ribbon(_pts, width * 0.5f, 0.42f, _glow);
+            into.Add((pts, width));
         }
 
-        void Ribbon(List<Vector3> pts, float width, float lift, List<int> tris)
+        // each path's ribbon edges, laid onto the rock and kept. A flat ribbon 4-7 m wide lifted off its centre line
+        // was cut by every bump it crossed, so the dark lip and the glow showed in diagonal turns: "hazard tape"
+        // (eval10, still on the title in eval11). Every edge vertex now sits on the surface under it.
+        readonly Dictionary<List<Vector3>, (Vector3[] dark, Vector3[] glow)> _edges = new Dictionary<List<Vector3>, (Vector3[], Vector3[])>();
+
+        (Vector3[] dark, Vector3[] glow) EdgesFor(List<Vector3> pts, float width)
         {
-            if (pts.Count < 2) return;
-            int start = _v.Count;
-            for (int i = 0; i < pts.Count; i++)
+            if (_edges.TryGetValue(pts, out var e)) return e;
+            int c = pts.Count;
+            var dark = new Vector3[c * 3];
+            var glow = new Vector3[c * 2];
+            for (int i = 0; i < c; i++)
             {
                 var p = pts[i];
                 var n = (p - _world.Center).normalized;
-                var t = (pts[Mathf.Min(i + 1, pts.Count - 1)] - pts[Mathf.Max(i - 1, 0)]);
+                var t = pts[Mathf.Min(i + 1, c - 1)] - pts[Mathf.Max(i - 1, 0)];
                 var side = Vector3.Cross(n, t).normalized;
                 // tapers to a point at both ends, widest a third of the way along
-                float k = (float)i / (pts.Count - 1);
-                float w = width * 0.5f * Mathf.Sin(Mathf.Clamp01(k * 1.25f) * Mathf.PI) * Mathf.Lerp(1f, 0.55f, k);
-                _v.Add(p + n * lift - side * w);
-                _v.Add(p + n * lift + side * w);
+                float k = c > 1 ? (float)i / (c - 1) : 0f;
+                float taper = Mathf.Sin(Mathf.Clamp01(k * 1.25f) * Mathf.PI) * Mathf.Lerp(1f, 0.55f, k);
+                float wd = width * 0.625f * taper, wg = width * 0.13f * taper;
+                dark[i * 3] = OnSurface(p - side * wd, 0.2f);
+                dark[i * 3 + 1] = OnSurface(p, 0.2f);
+                dark[i * 3 + 2] = OnSurface(p + side * wd, 0.2f);
+                glow[i * 2] = OnSurface(p - side * wg, 0.45f);
+                glow[i * 2 + 1] = OnSurface(p + side * wg, 0.45f);
             }
-            for (int i = 0; i < pts.Count - 1; i++)
-            {
-                int a = start + i * 2;
-                tris.Add(a); tris.Add(a + 2); tris.Add(a + 1);
-                tris.Add(a + 1); tris.Add(a + 2); tris.Add(a + 3);
-            }
+            e = (dark, glow);
+            _edges[pts] = e;
+            return e;
+        }
+
+        Vector3 OnSurface(Vector3 q, float lift)
+        {
+            var d = (q - _world.Center).normalized;
+            return _world.SurfacePoint(d) + d * lift;
+        }
+
+        /// <summary>A strip <paramref name="across"/> vertices wide along the first <paramref name="n"/> rows of <paramref name="rows"/>.</summary>
+        void Strip(Vector3[] rows, int across, int n, List<int> tris)
+        {
+            int start = _v.Count;
+            for (int i = 0; i < n * across; i++) _v.Add(rows[i]);
+            for (int i = 0; i < n - 1; i++)
+                for (int a = 0; a < across - 1; a++)
+                {
+                    int v00 = start + i * across + a, v01 = v00 + 1, v10 = v00 + across, v11 = v10 + 1;
+                    tris.Add(v00); tris.Add(v10); tris.Add(v01);
+                    tris.Add(v01); tris.Add(v10); tris.Add(v11);
+                }
         }
     }
 }

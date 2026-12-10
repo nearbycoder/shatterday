@@ -35,6 +35,7 @@ Material:
     - _FogStrength: 1
     - _FresnelAlpha: 0
     - _NearFade: 0
+    - _NearShrink: 0
     - _OreFlecks: 0
     - _OutlineWidth: 0
     - _RimPower: 3
@@ -43,6 +44,7 @@ Material:
     - _SrcBlend: 1
     - _UseVertexColor: 0
     - _VertexEmission: 2.2
+    - _ViewBias: 0
     - _ZWrite: 1
     m_Colors:
     - _BaseColor: {r: 1, g: 1, b: 1, a: 1}

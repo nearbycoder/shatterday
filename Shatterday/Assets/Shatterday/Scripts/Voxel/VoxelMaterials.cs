@@ -58,7 +58,7 @@ namespace Shatterday.Voxel
             Set(Padstone, "padstone", "Landing Pad", new Color32(236, 224, 200, 0), 99, 0f, false);
             Set(Frostcandy, "frostcandy", "Frostcandy", new Color32(150, 222, 255, 90), 1, 1.2f, true);
             Set(Pebblite, "pebblite", "Pebblite", new Color32(214, 206, 190, 40), 1, 1.0f, true);
-            Set(Rustroot, "rustroot", "Rustroot", new Color32(232, 112, 66, 70), 1, 0.95f, true);
+            Set(Rustroot, "rustroot", "Rustroot", new Color32(218, 78, 58, 80), 1, 0.95f, true);   // rust red: an orange vein vanished into the sandy crust (eval11)
             Set(Starjam, "starjam", "Starjam", new Color32(255, 196, 52, 150), 2, 0.8f, true);
             Set(Sugarglass, "sugarglass", "Sugarglass", new Color32(255, 132, 204, 160), 2, 0.85f, true);
             Set(Glowmoss, "glowmoss", "Glowmoss", new Color32(110, 255, 140, 210), 3, 0.75f, true);

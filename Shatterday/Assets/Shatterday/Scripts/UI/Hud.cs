@@ -268,6 +268,8 @@ namespace Shatterday.UI
             _haulLast = -10f; if (_haul != null) UIKit.Show(_haul, false);
             foreach (var c in _liveCallouts) c.el.RemoveFromHierarchy();
             _liveCallouts.Clear();
+            _pendingCallouts.Clear();
+            _grooveAt = -10f;
             _blackout.style.opacity = 0;
             _kOdo = _kDay = _kAir = _kCargo = _kDepth = _kTarget = _kGroove = _kHome = _kHomeMk = _kGadget = _kEventMk = _kCargoList = long.MinValue;
             _kStage = -1;
@@ -409,8 +411,17 @@ namespace Shatterday.UI
             UIKit.Show(_target, _target.text.Length > 0);
             _crosshair.style.opacity = tool && tool.HasTarget ? 1f : 0.45f;
             PlaceReticle(sc);
+            // Groove shows while it builds and for a beat once it tops out, then gets out of the way: pinned to the
+            // crosshair all shift long it stopped meaning anything (eval10)
             long kg = sh.groove > 1.02f ? Mathf.RoundToInt(sh.groove * 10f) : 0;
-            if (kg != _kGroove) { _kGroove = kg; _groove.text = kg > 0 ? $"GROOVE ×{kg / 10f:0.0}" : ""; }
+            if (kg != _kGroove)
+            {
+                if (kg > _kGroove && kg > 0) _grooveAt = Time.time;
+                _kGroove = kg;
+                bool max = sh.groove >= S.GrooveMax - 0.01f;
+                _groove.text = kg > 0 ? (max ? $"GROOVE ×{kg / 10f:0.0}  MAX!" : $"GROOVE ×{kg / 10f:0.0}") : "";
+            }
+            _groove.style.opacity = kg > 0 ? Mathf.Clamp01((2.2f - (Time.time - _grooveAt)) / 0.6f) : 0f;
 
             // alert: blocked / no gadget
             bool showAlert = Time.time - sc.LastBlockedTime < 2.2f;
@@ -843,8 +854,10 @@ namespace Shatterday.UI
                 _labelled.Clear();
                 foreach (var b in sc.Blips)
                 {
-                    if (n >= 3) break;
+                    if (n >= 2) break;
                     if (_labelled.Contains(b.material)) continue;
+                    float bd = sc.Pip ? Vector3.Distance(sc.Pip.transform.position, b.pos) : 0f;
+                    if (bd > 32f) continue;   // far veins keep their radar dot; a name over the horizon points at nothing
                     if (!ToPanel(b.pos, out var p, out bool behind) || behind) continue;
                     if (HiddenByHill(b.pos)) continue;
                     _labelled.Add(b.material);
@@ -858,7 +871,7 @@ namespace Shatterday.UI
                     l.style.left = btl.x; l.style.top = btl.y;
                     var col = (Color)VoxelMaterials.DisplayColor(b.material);
                     l.style.color = col;
-                    float fade = Mathf.Clamp01((8f - sc.BlipAge) / 1.5f);
+                    float fade = Mathf.Clamp01((8f - sc.BlipAge) / 1.5f) * Mathf.Lerp(1f, 0.55f, Mathf.InverseLerp(12f, 32f, bd));
                     l.style.opacity = fade;
                     UIKit.Show(l, true);
                     var pin = Pin(n);
@@ -940,11 +953,11 @@ namespace Shatterday.UI
             Vector2 p = default; bool behind = true;
             var etl = Vector2.zero;
             bool mark = ev != null && ev.Marker.HasValue && sc.Pip && ToPanel(ev.Marker.Value + sc.Pip.Up * 1.6f, out p, out behind) && !behind
-                        && Place(ref etl, new Vector2(100, 46), p + new Vector2(0, -1));
+                        && Place(ref etl, new Vector2(140, 46), p + new Vector2(0, -1));
             UIKit.Show(_eventMarker, mark);
             if (mark)
             {
-                _eventMarker.style.left = etl.x; _eventMarker.style.top = etl.y; _eventMarker.style.width = 100;
+                _eventMarker.style.left = etl.x; _eventMarker.style.top = etl.y; _eventMarker.style.width = 140;
                 long ke = Mathf.RoundToInt(Vector3.Distance(sc.Pip.transform.position, ev.Marker.Value));
                 if (ke != _kEventMk) { _kEventMk = ke; _eventMarkerText.text = $"SPROUT-1 {ke}m"; }
             }
@@ -962,9 +975,20 @@ namespace Shatterday.UI
                     foreach (var w in f.Pings) _pingTmp.Add((w, Mathf.Clamp01((12f - f.PingAge) / 2f), false, (w - pp).sqrMagnitude));
                 if (sc.BlipAge < 12f)
                     foreach (var w in sc.GeodePings) _pingTmp.Add((w, Mathf.Clamp01((12f - sc.BlipAge) / 2f), true, (w - pp).sqrMagnitude));
-                // every find gets a radar dot, but only the nearest two get a label in the world
+                // every find gets a radar dot, but only the nearest one (within 45 m) gets a label in the world, and
+                // none on top of an event find's own marker (SPROUT-1 and CURIO overlapped in eval10)
                 if (_pingTmp.Count > 1) _pingTmp.Sort((a, b) => a.d.CompareTo(b.d));
-                for (int i = 0; i < _pingTmp.Count; i++) PingMarker(sc, _pingTmp[i].w, _pingTmp[i].alpha, _pingTmp[i].geode, ref n, ref m, i < 2);
+                var evm = sc.Events != null ? sc.Events.Marker : null;
+                int labelled = 0;
+                for (int i = 0; i < _pingTmp.Count; i++)
+                {
+                    var w = _pingTmp[i].w;
+                    bool nearEvent = evm.HasValue && (evm.Value - w).sqrMagnitude < 36f;
+                    bool label = labelled < 1 && _pingTmp[i].d < 45f * 45f && !nearEvent;
+                    int before = m;
+                    PingMarker(sc, w, _pingTmp[i].alpha, _pingTmp[i].geode, ref n, ref m, label);
+                    if (m > before) labelled++;
+                }
             }
             for (int i = n; i < _curioDots.Count; i++) UIKit.Show(_curioDots[i], false);
             for (int i = m; i < _curioLabels.Count; i++) UIKit.Show(_curioLabels[i], false);
@@ -1117,10 +1141,30 @@ namespace Shatterday.UI
             game.Shift.CamRig?.Shake(0.15f);
         }
 
+        // ─────────── centre messages: one at a time, queued behind an event headline ───────────
+        float _grooveAt = -10f;
+        readonly List<(string text, Color c, float at)> _pendingCallouts = new List<(string, Color, float)>();
+
         void OnCallout(string text, Color c)
         {
             for (int i = 0; i < _liveCallouts.Count; i++)
                 if (_liveCallouts[i].el.text == text) { _liveCallouts[i] = (_liveCallouts[i].el, Time.time); return; }
+            // an event headline has the centre, or a fresh line is still being read: wait your turn (eval10 had
+            // chatter, an event card, a banner and three tags up at once)
+            bool busy = _eventBanner.resolvedStyle.display == DisplayStyle.Flex
+                        || (_liveCallouts.Count > 0 && Time.time - _liveCallouts[_liveCallouts.Count - 1].born < 1.4f);
+            if (busy)
+            {
+                for (int i = 0; i < _pendingCallouts.Count; i++) if (_pendingCallouts[i].text == text) return;
+                _pendingCallouts.Add((text, c, Time.time));
+                if (_pendingCallouts.Count > 3) _pendingCallouts.RemoveAt(0);
+                return;
+            }
+            ShowCallout(text, c);
+        }
+
+        void ShowCallout(string text, Color c)
+        {
             var l = Text(text, "callout", _callouts, true);
             l.style.color = c;
             l.pickingMode = PickingMode.Ignore;
@@ -1131,6 +1175,16 @@ namespace Shatterday.UI
 
         void UpdateCallouts()
         {
+            // the next queued line takes the floor once the headline has moved to the rail and the last line has
+            // been up long enough to read (stale ones are dropped: "POUCH FULL!" 8 s late is noise)
+            for (int i = _pendingCallouts.Count - 1; i >= 0; i--) if (Time.time - _pendingCallouts[i].at > 8f) _pendingCallouts.RemoveAt(i);
+            if (_pendingCallouts.Count > 0 && _eventBanner.resolvedStyle.display != DisplayStyle.Flex
+                && (_liveCallouts.Count == 0 || Time.time - _liveCallouts[_liveCallouts.Count - 1].born > 1.4f))
+            {
+                var (t, c, _) = _pendingCallouts[0];
+                _pendingCallouts.RemoveAt(0);
+                ShowCallout(t, c);
+            }
             for (int i = _liveCallouts.Count - 1; i >= 0; i--)
             {
                 var (el, born) = _liveCallouts[i];

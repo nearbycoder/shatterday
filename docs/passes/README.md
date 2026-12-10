@@ -55,6 +55,10 @@ After v1.0.0 the goal moved up: the game should look, run and feel like a top-ti
 | eval8 | 37 | **65.4** | 16.0* | 13.6 | 15.0 | 15.0 | 1.5 | 4.3 |
 | eval9 | 41 | **70.2** | 20.0 | 14.0 | 14.9 | 15.0 | 2.0 | 4.3 |
 | eval10 | 43 | **71.0** | 20.0 | 14.0 | 15.0 | 15.0 | 1.0 | 6.0 |
+| eval11 | 51 | **67.9** | 16.0† | 15.0 | 14.6 | 15.0 | 3.0 | 4.3 |
+| eval12 | 55 | **69.0** | 16.0‡ | 15.0 | 14.9 | 15.0 | 3.0 | 5.1 |
+
+\* eval8: an outside ffmpeg job at 900% CPU during the bot run. † eval11: hitch bursts that a re-run reproduced (pass 53). ‡ eval12: 27 hitches in five bursts, with an outside Chromium at about 1000% CPU and no memory stalls in vmstat.
 
 ## What the baseline said
 
@@ -214,6 +218,68 @@ Then the brief changed: "Do 10 more rounds of performance and quality optimizing
 - **Nothing is at stake:** being caught in an event "has no visible cost".
 - **Numbers contradict each other:** the hub's "+416 m³ yesterday" against the report's "Rock dug by Pip 161 m³", and 110 units brought home against 55 banked.
 
+## What eval12 said (after pass 55)
+
++1.1. The automated half is 60.9 of 65:
+- **Stability 15/15:** camera inside rock 0.00%, no errors, no UI issues.
+- **Every sim window still passes:** balanced 56, casual 77, novice 82, coached 63, greedy 59, Tough 63.
+- **Performance 16/20 (‡):** 27 hitches, down from 40 and 63. They come in five bursts:
+  - day 1 at 58 s, the first bank-full (up to 701 ms);
+  - day 3 at 42 s (813 ms);
+  - one landing frame where `ShiftController.Update` took 203 ms;
+  - 15 frames of 40–138 ms as the sun sneeze ends;
+  - two frames at a bank.
+  The vmstat log shows no compaction or swap stalls. An outside headless Chromium was using about 1000% CPU on the same machine, so most of the "sync" time is likely contention. The landing frame and the sneeze tail are ours, though.
+- **Feel 14.9:** first hit at 4.5 s after landing (target 4 s).
+- **The bot now buys like a player:** the Pea Shooter on day 4 and the Twirly Drill on day 5.
+
+**Visual critic: 4.75 → 4.8** (lighting 5, materials 4, characters 5, vfx 4, ui 6, composition 4, world 5). The molten shards and the clearer cracks landed. Remaining:
+- **Fading terrain** gives double exposures and ghost rings in dig shots. The sun disc shows through faded rock (d2_s032/s033), and Pip dithers when faded.
+- **A top-down dig camera** that looks at the helmet, not the dig face.
+- **The Grumble** as a melted clay ball with sticker eyes, no mouth or nose.
+- **Flat materials and smeary ore:** the maroon slab in d4_s060, blue smears.
+- **Thin effects:** dithered debris, oversized popper cubes, a flat shower and sun.
+- **World markers clipped at the screen edge** ("URIO 7m", "DE 4m down", "ollite"), and a crowded HUD.
+- **A sparse hub** with primitive props, and Pip's hidden face.
+
+**Fun critic: 5.4 → 5.7** (clarity 6, core_feel 5, rewards 6, progression 5, variety 6, onboarding 7, retention 5). Remaining:
+- **Macro progress you can't see:** 0.23% gone after five days.
+- **Tools that feel the same.**
+- **A 28 s dead stretch before the first ore on day 1.** Pass 50's thinning went too far near the pad.
+- **Pouch shuttling.**
+- **The $1k → $15k wall.**
+- **The Workbench dot is lit when nothing is affordable.**
+- **Numbers that don't match:**
+  - "next crack in 44 m³" against "NEXT First Dent 60 m³";
+  - hub "Next cannon" against summary "Next: Twirly Drill";
+  - a $226 haul popup against $194 sold;
+  - "+1 Rustroot $4" beside a $6 label.
+- **Thin events,** and no difficulty choice on New Game.
+
+## What eval11 said (after pass 51)
+
+−3.1. The automated half is 60.6 of 65:
+- **Stability 15/15:** camera inside rock 0.00% (eval10: 1.9%), no errors, no UI issues.
+- **Every sim window passes:** balanced 56, casual 77, novice 82, coached 63, greedy 59, Tough 63.
+- **Performance 16/20 (†):** 40 hitches over 33 ms, against 0 in eval10. They came in three ~2 s bursts of 100–600 ms frames, at first digs and first events. A re-run of the same build had 63 in three bursts too. That rules out outside load and points at pass 46's chunk debris (see pass 53).
+
+**Visual critic: 4.1 → 4.75** (lighting 5, materials 4, characters 5, vfx 4, ui 6, composition 4, world 5). It singles out the sneeze warning, the look-back and the new shard close-up as "hints at a real look". Remaining:
+- **The underground camera:** "half the screen flat purple void" (d5_s059), dark semicircles (d4_s050), Pip lost behind brown polygons (d5_s063). Pass 44's "cut a window in the open" did that; the camInRock metric skips cut-away frames, so it read 0%.
+- **Rock with no material identity**, the same flat facets everywhere.
+- **The Grumble from orbit** looks like a noisy sponge with blue square blotches, and the cracks still read as tape on the title.
+- **Weak effects:** the shower, the popper blast, the scan pulse, and dithered debris.
+- **Ore that doesn't stand out:** Rustroot is the colour of the sand it sits in.
+- **A crowded HUD and hub**, empty station panels, and primitive props.
+
+**Fun critic: 6.0 → 5.4** (clarity 6, core_feel 5, rewards 6, progression 4, variety 6, onboarding 6, retention 5). Remaining:
+- **Upgrades stop changing play:** the bot never bought a cannon or a helper, so the critic saw "Slot 1 empty" and "0 m³ dug by helpers".
+- **The asteroid doesn't visibly shrink** (0.2% after five days).
+- **Shallow scraping:** depth 0–6 m.
+- **Hitches on the action.**
+- **The full-pouch walk back.**
+- **Noisy haul ticks.**
+- **Daily choices that repeat**, and no difficulty choice on New Game.
+
 ## What eval10 said (after pass 43)
 
 +0.8. The automated half is 64.0 of 65:
@@ -244,6 +310,28 @@ Then the brief changed: "Do 10 more rounds of performance and quality optimizing
 | eval8 | 65.4 (≈69.4 on a quiet machine) | 59.6 | 4.25 | 5.4 |
 | eval9 | 70.2 | 64.2 | 4.5 | 5.4 |
 | eval10 | 71.0 | 64.0 | 4.1 | 6.0 |
+
+## Plan for 52–55 (from eval11)
+
+| Pass | Theme |
+|---|---|
+| 52 | Over the rim, not into the hill: the boom checks the voxels, a lens in rock in the open lifts and slides before it cuts, cross-sections in the rock's own colour |
+| 53 | No stalls, and the buys a player would make: dig chunks without world collision, a bot that follows the goal bar |
+| 54 | A Grumble you can read from orbit: facet jitter that fades with distance, calmer ore from far away, cracks laid on the rock |
+| 55 | Ore you can pick out: rust-red Rustroot on paler sand |
+
+## Plan for 44–51 (from eval10)
+
+| Pass | Theme |
+|---|---|
+| 44 | The lens in tunnels: a pivot that ducks under the ceiling, rock overhead read from the voxels, a cut-away window instead of a helmet close-up, Teacup parts that fade one by one |
+| 45 | No more screen door: crystals, stones, pebbles and shed chunks shrink away from the lens instead of dithering |
+| 46 | Bites you can see: tumbling chunks in the struck colour, fresh-cut scars with a pale lip, a kick when a vein breaks |
+| 47 | One voice at a time: Groove pops then goes, centre messages queue, fewer and nearer world labels |
+| 48 | Solid shards: the ending breaks the Grumble into 13 closed pieces with a hot core where they parted |
+| 49 | A crack you watch open: a hub cinematic for each new crack, and paths that hug the face instead of hazard tape |
+| 50 | Worth the walk: ore thinned round the pad, danger money for close calls (re-checked with the sim) |
+| 51 | The next buy, not the next tool: a goal bar that points at the nearest buy, no second slot while the first is empty |
 
 ## Plan for 42–43 (from eval9)
 
@@ -312,6 +400,18 @@ Evaluations run after passes 4, 8, 12 and 16, then after every 4 passes until th
 | | [41](41.md) | A shift report in two columns that never scrolls, and a hub tilted so the Grumble's face clears the top bar |
 | | [42](42.md) | Clean frames, honest numbers: a gentler low-air vignette, slim pebble streaks, the crosshair claimed before labels, no zero rows, a veined molten core, the report in m³ |
 | | [43](43.md) | Something at stake: pebble hits spill ore, red edges while exposed to the sneeze, chunks round the Grumble's crown |
+| **J: Keep going** | [44](44.md) | The lens in tunnels: a pivot under the ceiling, rock overhead from the voxels, a cut-away window instead of a close-up, a Teacup that fades in parts |
+| | [45](45.md) | No more screen door: near crystals, stones and pebbles shrink toward their anchor instead of dithering |
+| | [46](46.md) | Bites you can see: chunks in the struck colour, fresh-cut scars, a kick on a vein |
+| | [47](47.md) | One voice at a time: a Groove pop, queued callouts, fewer labels |
+| | [48](48.md) | Solid shards: 13 closed pieces with a hot core |
+| | [49](49.md) | A crack you watch open, and cracks that hug the face |
+| | [50](50.md) | Worth the walk: ore thinned by the pad, danger money for close calls (re-checked with the sim) |
+| | [51](51.md) | The next buy, not the next tool: a nearer goal bar, no early second slot |
+| **K: Clear frames** | [52](52.md) | Over the rim, not into the hill: a voxel-aware boom, lift-then-slide before a cut in the open, rock-coloured cross-sections |
+| | [53](53.md) | No stalls: dig chunks without world collision; a bot that buys what the goal bar points at |
+| | [54](54.md) | A Grumble you can read from orbit: facet jitter that fades with distance, calmer far ore, cracks laid on the rock |
+| | [55](55.md) | Ore you can pick out: rust-red Rustroot on paler sand |
 
 ## Pass logs
 

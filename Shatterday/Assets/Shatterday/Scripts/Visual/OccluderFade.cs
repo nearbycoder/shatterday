@@ -102,7 +102,9 @@ namespace Shatterday.Visual
                         }
                     }
                 }
-                it.fade = Mathf.MoveTowards(it.fade, block ? (near ? 0.03f : minFade) : 1f, dt * (block ? 5f : 2.5f));
+                // (near: gone outright, and quickly: a 3% ghost of the Teacup mid-fade still read as a giant
+                // translucent wall across the frame in eval10's day-5 strip)
+                it.fade = Mathf.MoveTowards(it.fade, block ? (near ? 0f : minFade) : 1f, dt * (block ? (near ? 9f : 5f) : 2.5f));
                 if (Mathf.Abs(it.fade - it.applied) > 0.01f || (it.fade >= 1f && it.applied < 1f)) Apply(it, it.fade);
             }
         }

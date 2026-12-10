@@ -17,6 +17,7 @@ namespace Shatterday.Core
         public float banked;           // total units banked this shift
         public float pctStart;         // Destroyed01 when the shift began
         public int bankTrips;
+        public int closeCalls; public float closeCallUnits;   // loads brought home on the last fifth of the air
         public float[] lost;           // ore units lost because everything was full
         public float[] dugByMaterial = new float[VoxelMaterials.MaxMaterials];
         public float dugByHand, dugByAuto;
@@ -304,6 +305,46 @@ namespace Shatterday.Core
 
         public long SlotPrice => S.slots.Count < Data.slots.Length ? Data.slots[S.slots.Count] : -1;
 
+        /// <summary>
+        /// The nearest buy that changes how a day plays (the hub's goal bar, and what the play bot saves for): the
+        /// cheapest of the next tool, the first cannon for a free slot (or the next slot once all are in use) and the
+        /// first helper unlocked. kind is "tool", "cannon", "slot" or "helper"; id names it.
+        /// </summary>
+        public bool NextGoal(out string label, out long price, out string station, out string kind, out string id)
+        {
+            label = null; price = long.MaxValue; station = null; kind = null; id = null;
+            void Offer(string l, long p, string st, string k, string i, ref string lb, ref long pr, ref string sta, ref string kd, ref string idd)
+            {
+                if (p > 0 && p < pr) { lb = l; pr = p; sta = st; kd = k; idd = i; }
+            }
+            var nt = NextTool();
+            if (nt != null) Offer("Next tool: " + nt.name, nt.price, "workbench", "tool", nt.id, ref label, ref price, ref station, ref kind, ref id);
+            if (FreeSlot() >= 0)
+            {
+                foreach (var c in Data.cannons)
+                    if (S.Count(S.cannonCopiesBought, c.id) == 0) { Offer("Next cannon: " + c.name, CannonPrice(c.id), "garden", "cannon", c.id, ref label, ref price, ref station, ref kind, ref id); break; }
+            }
+            else if (SlotPrice > 0) Offer($"Cannon slot {S.slots.Count + 1}", SlotPrice, "garden", "slot", null, ref label, ref price, ref station, ref kind, ref id);
+            foreach (var u in Data.upgrades)
+                if (u.group == "buddies" && u.maxLevel == 1 && Lv(u.id) == 0 && Requirement(u)) { Offer("New helper: " + u.name, Price(u), "buddies", "helper", u.id, ref label, ref price, ref station, ref kind, ref id); break; }
+            return label != null;
+        }
+
+        /// <summary>Buy what <see cref="NextGoal"/> points at.</summary>
+        public BuyResult BuyGoal()
+        {
+            if (!NextGoal(out _, out long price, out _, out string kind, out string id)) return BuyResult.Maxed;
+            if (S.money < price) return BuyResult.TooPoor;
+            switch (kind)
+            {
+                case "tool": return BuyTool(id);
+                case "cannon": return BuyCannon(id);
+                case "slot": return OpenSlot();
+                case "helper": return Buy(id);
+            }
+            return BuyResult.Locked;
+        }
+
         public BuyResult OpenSlot()
         {
             long p = SlotPrice;
@@ -521,11 +562,21 @@ namespace Shatterday.Core
         {
             var sh = Shift;
             if (sh == null) return 0f;
+            float bonus = CloseCallNow ? CloseCallBonus : 0f;
             float n = 0;
-            for (int i = 0; i < OreCount; i++) { n += sh.cargo[i]; sh.stash[i] += sh.cargo[i]; sh.cargo[i] = 0; }
-            if (n > 0.01f) { sh.banked += n; sh.bankTrips++; }
+            for (int i = 0; i < OreCount; i++) { float c = sh.cargo[i] * (1f + bonus); n += c; sh.stash[i] += c; sh.cargo[i] = 0; }
+            if (n > 0.01f)
+            {
+                sh.banked += n; sh.bankTrips++;
+                if (bonus > 0f) { sh.closeCalls++; sh.closeCallUnits += n * bonus / (1f + bonus); }
+            }
             return n;
         }
+
+        /// <summary>Cutting it fine pays: a load brought home on the last fifth of the air earns a fifth more ore
+        /// (Clover's "danger money"), so pushing your luck out in the rich ground is worth the risk.</summary>
+        public const float CloseCallAir = 0.2f, CloseCallBonus = 0.2f;
+        public bool CloseCallNow => Shift != null && Shift.air > 0f && Shift.air < Shift.airMax * CloseCallAir;
 
         /// <summary>Adds dug ore to cargo (overflow → hold → lost). Returns units actually kept.</summary>
         public float CollectOre(int ore, float units, bool fromAutomation)
@@ -642,6 +693,7 @@ namespace Shatterday.Core
             public List<string> finds = new List<string>();
             public long milestoneBonus;
             public int bankTrips; public float bankedUnits;
+            public int closeCalls; public float closeCallUnits;
             public float pctToday, pctPip, pctAuto, pctOther;   // percentage points of the Grumble, and who removed them
             public string requestMissed;
             public long requestPartial;      // half the reward for a request that got at least halfway
@@ -652,6 +704,15 @@ namespace Shatterday.Core
         {
             var sh = Shift;
             var sum = new ShiftSummary { blackout = sh.blackout, dugByHand = sh.dugByHand, dugByAuto = sh.dugByAuto, autoCannon = sh.autoCannon, autoBuddies = sh.autoBuddies, milestoneBonus = sh.milestoneBonus };
+            // boarding on the last of the air is a close call too: the pouch earns its danger money
+            float cc = !sh.blackout && CloseCallNow ? CloseCallBonus : 0f;
+            if (cc > 0f)
+            {
+                float extra = 0f;
+                for (int i = 0; i < OreCount; i++) { extra += sh.cargo[i] * cc; sh.cargo[i] *= 1f + cc; }
+                if (extra > 0.01f) { sh.closeCalls++; sh.closeCallUnits += extra; }
+            }
+            sum.closeCalls = sh.closeCalls; sum.closeCallUnits = sh.closeCallUnits;
             for (int i = 0; i < OreCount; i++)
             {
                 float c = sh.cargo[i];

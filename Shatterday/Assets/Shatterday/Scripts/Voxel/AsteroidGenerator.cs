@@ -198,6 +198,49 @@ namespace Shatterday.Voxel
         }
 
         /// <summary>Stamps an unbreakable landing pad disc into the surface.</summary>
+        /// <summary>
+        /// Ore right round a landing pad is mostly worked out already: thin it (the nearest veins become the rock
+        /// round them), so the rich ground is a walk away and the air on the way back matters. (eval10: the pouch
+        /// filled within 10 m of the lander, home was always 3-10 m away, and the air never ran short.)
+        /// </summary>
+        public static void ThinOreNear(VoxelWorld w, Vector3 padWorld, float inner = 7f, float outer = 17f, float most = 0.8f)
+        {
+            var c = w.WorldToVoxel(padWorld);
+            int r = Mathf.CeilToInt(outer / w.voxelSize);
+            for (int z = (int)c.z - r; z <= (int)c.z + r; z++)
+            for (int y = (int)c.y - r; y <= (int)c.y + r; y++)
+            for (int x = (int)c.x - r; x <= (int)c.x + r; x++)
+            {
+                if (!w.InBounds(x, y, z)) continue;
+                int i = w.Index(x, y, z);
+                byte m = w.Material[i];
+                if (!VoxelMaterials.IsOre(m)) continue;
+                float d = (new Vector3(x, y, z) - c).magnitude * w.voxelSize;
+                float k = most * (1f - Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(inner, outer, d)));
+                if (k <= 0f) continue;
+                // whole veins go together (a coarse 3-voxel cell decides), so what's left is still a vein, not a sieve
+                uint h = (uint)(((x / 3) * 73856093) ^ ((y / 3) * 19349663) ^ ((z / 3) * 83492791));
+                h ^= h >> 13; h *= 0x5bd1e995; h ^= h >> 15;
+                if ((h & 1023u) / 1023f >= k) continue;
+                w.Material[i] = RockAround(w, x, y, z);
+            }
+        }
+
+        static byte RockAround(VoxelWorld w, int x, int y, int z)
+        {
+            for (int rr = 1; rr <= 4; rr++)
+                for (int dz = -rr; dz <= rr; dz += rr)
+                for (int dy = -rr; dy <= rr; dy += rr)
+                for (int dx = -rr; dx <= rr; dx += rr)
+                {
+                    int ax = x + dx, ay = y + dy, az = z + dz;
+                    if (!w.InBounds(ax, ay, az)) continue;
+                    byte m = w.Material[w.Index(ax, ay, az)];
+                    if (VoxelMaterials.IsRock(m)) return m;
+                }
+            return VoxelMaterials.Grumblestone;
+        }
+
         public static void StampPad(VoxelWorld w, Vector3 surfacePointWorld, Vector3 up, float padRadius)
         {
             var c = w.WorldToVoxel(surfacePointWorld);

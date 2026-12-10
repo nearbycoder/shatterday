@@ -25,6 +25,8 @@ Shader "Shatterday/Toon"
         _Fade ("Occluder Fade (alpha, transparent clone)", Range(0,1)) = 1
         _OutlineWidth ("Ink Outline Width (px, 0 = off)", Range(0,4)) = 0
         _NearFade ("Dither away within this distance of the lens (m, 0 = off)", Float) = 0
+        _NearShrink ("Near fade by shrinking: 0 dither, 1 toward the UV2 anchor (xyz, w = radius), 2 toward the object origin", Float) = 0
+        _ViewBias ("Pull toward the camera (m, at most 1% of the distance): decals laid over bumpy rock", Float) = 0
         [Enum(UnityEngine.Rendering.BlendMode)] _SrcBlend ("Src Blend", Float) = 1
         [Enum(UnityEngine.Rendering.BlendMode)] _DstBlend ("Dst Blend", Float) = 0
         [Enum(Off,0,On,1)] _ZWrite ("ZWrite", Float) = 1
@@ -57,7 +59,45 @@ Shader "Shatterday/Toon"
             half _OutlineWidth;
             half _NearFade;
             half _FresnelAlpha;
+            half _NearShrink;
+            float _ViewBias;
         CBUFFER_END
+
+        // Tunnel cut-away (set by ThirdPersonCamera): terrain between the camera and Pip is dissolved
+        // so the camera can stay back in narrow tunnels. _CutCam.xyz = camera, .w = on (0..1 blend);
+        // _CutPip.xyz = Pip's chest, .w = cut radius at the camera end.
+        float4 _CutCam;
+        float4 _CutPip;
+
+        // Loose things the lens can reach (crystal clusters, scatter rocks, pebbles, shed chunks) shrink smoothly into
+        // their own base as it nears them. They used to dissolve in a screen-door dither, which with no TAA read as a
+        // rendering fault (eval10). Every pass calls this, so shadows and depth agree with the colour.
+        float3 NearShrinkWS(float3 posWS, float4 anchor)
+        {
+            // a decal over bumpy rock (the Grumble's cracks) slides toward the lens a little, so the bumps it spans
+            // don't cut it into stripes; every pass calls this, so depth and colour agree
+            if (_ViewBias > 0.0)
+            {
+                float3 toCam = _WorldSpaceCameraPos - posWS;
+                float dcam = length(toCam);
+                posWS += toCam / max(dcam, 1e-3) * min(_ViewBias, dcam * 0.01);
+            }
+            if (_NearShrink < 0.5h || _NearFade <= 0.001h) return posWS;
+            float3 aWS; float rad;
+            if (_NearShrink > 1.5h)
+            {
+                aWS = TransformObjectToWorld(float3(0, 0, 0));
+                rad = length(float3(UNITY_MATRIX_M._m00, UNITY_MATRIX_M._m10, UNITY_MATRIX_M._m20)) * 0.5;
+            }
+            else { aWS = TransformObjectToWorld(anchor.xyz); rad = anchor.w; }
+            float dc = distance(aWS, _WorldSpaceCameraPos) - rad;
+            float k = saturate((dc - _NearFade * 0.3) / (_NearFade * 0.7));
+            // ...and anything that would grow through the hero's helmet (only when it truly overlaps: a vein Pip is
+            // about to dig must stay in full view)
+            if (_CutPip.w > 0.0) k = min(k, saturate((distance(aWS, _CutPip.xyz) - rad - 0.1) / 0.45));
+            k = k * k * (3.0 - 2.0 * k);
+            return aWS + (posWS - aWS) * k;
+        }
 
         // global look settings (SceneDressing): depth fog colour + (start, end, max), asteroid centre for "up"
         half4 _SDFogColor;
@@ -81,6 +121,9 @@ Shader "Shatterday/Toon"
         half4 _PipLampCol;
         // the finale: the inside of the rock glows like a molten core where the Grumble breaks apart
         half4 _CapGlow;
+        // fresh cuts (FX.DigScar): xyz = bite centre, w = radius; S.x = strength (fades over ~30 s), S.y = new-bite flare
+        float4 _DigScar[12];
+        float4 _DigScarS[12];
 
         half Ring(float3 p, float4 pulse, half width, half trail, half trailWeight)
         {
@@ -114,17 +157,12 @@ Shader "Shatterday/Toon"
             return lerp(lerp(lerp(n000, n100, f.x), lerp(n010, n110, f.x), f.y), lerp(lerp(n001, n101, f.x), lerp(n011, n111, f.x), f.y), f.z);
         }
 
-        // Tunnel cut-away (set by ThirdPersonCamera): terrain between the camera and Pip is dissolved
-        // so the camera can stay back in narrow tunnels. _CutCam.xyz = camera, .w = on (0..1 blend);
-        // _CutPip.xyz = Pip's chest, .w = cut radius at the camera end.
-        float4 _CutCam;
-        float4 _CutPip;
         // returns how close this pixel is to the rim of the cut (0..1) so the lit pass can draw a clean edge
         half CutawayClip(float3 posWS, float4 positionCS)
         {
             // props the lens can pass into (crystal clusters, loose rocks, debris) dissolve in a screen-door dither
             // as it nears them, instead of filling the frame with flat slabs (every pass calls this, so depth agrees)
-            if (_NearFade > 0.001h)
+            if (_NearFade > 0.001h && _NearShrink < 0.5h)
             {
                 float dc = distance(posWS, _WorldSpaceCameraPos);
                 float k = saturate((dc - _NearFade * 0.45) / (_NearFade * 0.55));
@@ -178,6 +216,7 @@ Shader "Shatterday/Toon"
                 half4  color      : COLOR;
                 float2 uv         : TEXCOORD0;
                 float2 uv1        : TEXCOORD1;
+                float4 uv2        : TEXCOORD2;   // near-shrink anchor (object space) + radius
                 UNITY_VERTEX_INPUT_INSTANCE_ID
             };
 
@@ -198,9 +237,9 @@ Shader "Shatterday/Toon"
                 Varyings o = (Varyings)0;
                 UNITY_SETUP_INSTANCE_ID(v);
                 UNITY_TRANSFER_INSTANCE_ID(v, o);
-                VertexPositionInputs p = GetVertexPositionInputs(v.positionOS.xyz);
-                o.positionCS = p.positionCS;
-                o.positionWS = p.positionWS;
+                float3 posWS = NearShrinkWS(TransformObjectToWorld(v.positionOS.xyz), v.uv2);
+                o.positionCS = TransformWorldToHClip(posWS);
+                o.positionWS = posWS;
                 o.normalWS = TransformObjectToWorldNormal(v.normalOS);
                 #if defined(_VERTEX_COLOR)
                     // vertex colours are authored in sRGB (Color32 palette); convert for linear lighting
@@ -216,7 +255,7 @@ Shader "Shatterday/Toon"
                     o.aoMat = float2(1, 0);
                     o.bary = float2(1, 1);
                 #endif
-                o.fog = ComputeFogFactor(p.positionCS.z);
+                o.fog = ComputeFogFactor(o.positionCS.z);
                 return o;
             }
 
@@ -252,7 +291,11 @@ Shader "Shatterday/Toon"
                 // through the walls of a cut-away and a lens in a wall sees rock, not the sky behind it
                 if (_Cutaway > 0.5h && !IS_FRONT_VFACE(isFront, true, false))
                 {
-                    half3 capc = lerp(half3(0.085h, 0.06h, 0.075h), half3(0.42h, 0.26h, 0.16h), cutRim);
+                    // the section is the rock's own colour, darker and grained, with a lit rim where the cut ends
+                    // (a flat dark purple read as "half the screen empty void", eval11 d5_s059 / d4_s050)
+                    half grain = 0.8h + 0.32h * (half)VNoise(i.positionWS * 0.9) + 0.1h * (half)VNoise(i.positionWS * 3.1);
+                    half3 rockc = _BaseColor.rgb * i.color.rgb * 0.46h * grain;
+                    half3 capc = lerp(rockc, rockc * 1.7h + half3(0.1h, 0.07h, 0.04h), cutRim);
                     // the finale's molten core: veined and uneven, hottest in the seams (a flat orange read as
                     // "large flat, unlit orange planes")
                     if (_CapGlow.a > 0.001h)
@@ -269,10 +312,18 @@ Shader "Shatterday/Toon"
                 half3 albedo = _BaseColor.rgb * i.color.rgb;
                 half ao = saturate(i.aoMat.x);
                 float3 radialUp = normalize(i.positionWS - _GrumbleCenter.xyz);
-                if (_RockDetail > 0.5h)
+                // the finale's broken faces (material 250) are molten core, not crust: no grit, facets or far-off calming
+                // (calming turned the core peach and left its ore cells orange: "blocky orange camo")
+                half core = step(249.5h, (half)i.aoMat.y) * step(0.5h, _RockDetail);
+                if (_RockDetail > 0.5h && core < 0.5h)
                 {
                     // rock: big soft mottling + fine grit + strata rings around the core, varied per material
-                    float mid = i.aoMat.y;
+                    // uv0.y = material id + the facet's brightness jitter in its fraction (0-0.9 -> x0.91-1.09):
+                    // full strength up close for the chiselled look, gone from far away (the hub window, the title),
+                    // where per-facet jitter on sub-metre facets read as high-frequency noise
+                    float mid = floor(i.aoMat.y + 0.001);
+                    half jit = 0.91h + (half)(frac(i.aoMat.y) / 0.9) * 0.18h;
+                    albedo *= lerp(jit, 1.0h, saturate((distance(i.positionWS, _WorldSpaceCameraPos) - 30.0) / 45.0));
                     float3 pw = i.positionWS;
                     half mott = VNoise(pw * 0.11 + mid * 7.3);
                     half grit = lerp(VNoise(pw * 1.7 + mid * 3.1), 0.5h, far);     // fine grit aliases far away
@@ -283,6 +334,28 @@ Shader "Shatterday/Toon"
                     half speck = step(0.8h, VNoise(pw * 4.7 + mid)) * (1.0h - far);
                     half k = (0.9h + mott * 0.16h) * (0.88h + grit * 0.22h) * (1.0h - strata * 0.18h * (1.0h - isOre)) * (1.0h - speck * 0.06h);
                     albedo *= lerp(k, 1.0h, isOre * 0.6h);
+                    // fresh cuts: a recent bite has a pale, chipped lip round a darker hollow for about half a
+                    // minute, so each hit leaves a mark you can read on the face (the mesher's wear tint already
+                    // darkens broken rock; this gives the hole an edge)
+                    half fresh = 0.0h, lip = 0.0h, flare = 0.0h;
+                    UNITY_LOOP for (int si = 0; si < 12; si++)
+                    {
+                        float4 sc = _DigScar[si];
+                        if (sc.w <= 0.0) continue;
+                        float sd = distance(pw, sc.xyz);
+                        if (sd > sc.w + 0.8) continue;
+                        half str = (half)_DigScarS[si].x;
+                        fresh = max(fresh, (1.0h - smoothstep((half)(sc.w * 0.7), (half)(sc.w * 0.95), (half)sd)) * str);
+                        lip = max(lip, (1.0h - smoothstep(0.0h, 0.2h, (half)abs(sd - sc.w * 1.02))) * str);
+                        flare = max(flare, (1.0h - smoothstep((half)(sc.w * 0.5), (half)(sc.w + 0.1), (half)sd)) * (half)_DigScarS[si].y);
+                    }
+                    if (fresh + lip + flare > 0.001h)
+                    {
+                        half keep = 1.0h - isOre * 0.7h;
+                        albedo = lerp(albedo, albedo * half3(0.84h, 0.8h, 0.86h), fresh * 0.45h * keep);
+                        albedo = lerp(albedo, albedo * 1.3h + half3(0.07h, 0.06h, 0.05h), lip * 0.7h * keep);
+                        albedo += half3(1.0h, 0.72h, 0.42h) * flare * 0.35h;
+                    }
                     // chiselled facets: a crisp light edge along each quad (pixel-width, fades with distance)
                     float e = min(i.bary.x, i.bary.y);
                     float w = fwidth(e) * 1.6;
@@ -306,7 +379,8 @@ Shader "Shatterday/Toon"
                     // seen from space (title, hub window, the face), the many rock hues blur into camouflage:
                     // far away the crust settles toward two clean tones, lilac flanks and peach tops, keeping
                     // its brightness and a third of its own colour, so the asteroid reads as one sculpted rock
-                    half calmK = saturate((distance(pw, _WorldSpaceCameraPos) - 35.0) / 70.0) * 0.6h * (1.0h - isOre) * (1.0h - isPad);
+                    // (ore calms at half strength: from orbit its per-cell colour read as square blotches)
+                    half calmK = saturate((distance(pw, _WorldSpaceCameraPos) - 35.0) / 70.0) * 0.6h * (1.0h - isOre * 0.5h) * (1.0h - isPad);
                     half3 tone = lerp(half3(0.74h, 0.62h, 0.80h), half3(0.98h, 0.78h, 0.64h), smoothstep(0.25h, 0.85h, top));
                     half lum = dot(albedo, half3(0.3h, 0.59h, 0.11h));
                     half3 calm = tone * (lum / dot(tone, half3(0.3h, 0.59h, 0.11h)));
@@ -367,7 +441,13 @@ Shader "Shatterday/Toon"
                 // emission
                 col += _EmissionColor.rgb;
                 half em = i.color.a * _VertexEmission;
-                if (_OreFlecks > 0.5h)
+                if (core > 0.5h)
+                {
+                    // the core glows on its own, brightest along slow veins, so a broken face reads as hot rock
+                    half vein = smoothstep(0.3h, 0.8h, VNoise(i.positionWS * 0.3));
+                    em *= lerp(0.7h, 1.6h, vein);
+                }
+                else if (_OreFlecks > 0.5h)
                 {
                     // ore veins: a soft base glow plus twinkling flecks, so an exposed vein reads as
                     // glittering rock instead of one flat glowing slab
@@ -416,7 +496,7 @@ Shader "Shatterday/Toon"
             #pragma fragment OFrag
             #pragma multi_compile_instancing
             #pragma multi_compile_fog
-            struct A { float4 positionOS : POSITION; float3 normalOS : NORMAL; UNITY_VERTEX_INPUT_INSTANCE_ID };
+            struct A { float4 positionOS : POSITION; float3 normalOS : NORMAL; float4 uv2 : TEXCOORD2; UNITY_VERTEX_INPUT_INSTANCE_ID };
             struct V { float4 positionCS : SV_POSITION; float3 positionWS : TEXCOORD0; half fog : TEXCOORD1; UNITY_VERTEX_INPUT_INSTANCE_ID };
             V OVert (A v)
             {
@@ -424,7 +504,7 @@ Shader "Shatterday/Toon"
                 UNITY_SETUP_INSTANCE_ID(v);
                 UNITY_TRANSFER_INSTANCE_ID(v, o);
                 if (_OutlineWidth <= 0.01h || _Fade < 0.999h) { o.positionCS = float4(0, 0, 0, 1); return o; }
-                float3 posWS = TransformObjectToWorld(v.positionOS.xyz);
+                float3 posWS = NearShrinkWS(TransformObjectToWorld(v.positionOS.xyz), v.uv2);
                 float3 nWS = TransformObjectToWorldNormal(v.normalOS);
                 float4 cs = TransformWorldToHClip(posWS);
                 float2 ncs = mul((float3x3)UNITY_MATRIX_VP, nWS).xy;
@@ -470,13 +550,13 @@ Shader "Shatterday/Toon"
             float3 _LightDirection;
             float3 _LightPosition;
 
-            struct A { float4 positionOS : POSITION; float3 normalOS : NORMAL; };
+            struct A { float4 positionOS : POSITION; float3 normalOS : NORMAL; float4 uv2 : TEXCOORD2; };
             struct V { float4 positionCS : SV_POSITION; };
 
             V ShadowVert (A v)
             {
                 V o;
-                float3 posWS = TransformObjectToWorld(v.positionOS.xyz);
+                float3 posWS = NearShrinkWS(TransformObjectToWorld(v.positionOS.xyz), v.uv2);
                 float3 nWS = TransformObjectToWorldNormal(v.normalOS);
                 #if _CASTING_PUNCTUAL_LIGHT_SHADOW
                     float3 lightDir = normalize(_LightPosition - posWS);
@@ -507,9 +587,9 @@ Shader "Shatterday/Toon"
             #pragma target 3.0
             #pragma vertex DVert
             #pragma fragment DFrag
-            struct A { float4 positionOS : POSITION; };
+            struct A { float4 positionOS : POSITION; float4 uv2 : TEXCOORD2; };
             struct V { float4 positionCS : SV_POSITION; float3 positionWS : TEXCOORD0; };
-            V DVert (A v) { V o; o.positionWS = TransformObjectToWorld(v.positionOS.xyz); o.positionCS = TransformWorldToHClip(o.positionWS); return o; }
+            V DVert (A v) { V o; o.positionWS = NearShrinkWS(TransformObjectToWorld(v.positionOS.xyz), v.uv2); o.positionCS = TransformWorldToHClip(o.positionWS); return o; }
             half DFrag (V i) : SV_Target { CutawayClip(i.positionWS, i.positionCS); return i.positionCS.z; }
             ENDHLSL
         }
@@ -524,9 +604,9 @@ Shader "Shatterday/Toon"
             #pragma target 3.0
             #pragma vertex NVert
             #pragma fragment NFrag
-            struct A { float4 positionOS : POSITION; float3 normalOS : NORMAL; };
+            struct A { float4 positionOS : POSITION; float3 normalOS : NORMAL; float4 uv2 : TEXCOORD2; };
             struct V { float4 positionCS : SV_POSITION; float3 normalWS : TEXCOORD0; float3 positionWS : TEXCOORD1; };
-            V NVert (A v) { V o; o.positionWS = TransformObjectToWorld(v.positionOS.xyz); o.positionCS = TransformWorldToHClip(o.positionWS); o.normalWS = TransformObjectToWorldNormal(v.normalOS); return o; }
+            V NVert (A v) { V o; o.positionWS = NearShrinkWS(TransformObjectToWorld(v.positionOS.xyz), v.uv2); o.positionCS = TransformWorldToHClip(o.positionWS); o.normalWS = TransformObjectToWorldNormal(v.normalOS); return o; }
             half4 NFrag (V i) : SV_Target { CutawayClip(i.positionWS, i.positionCS); return half4(NormalizeNormalPerPixel(i.normalWS), 0); }
             ENDHLSL
         }

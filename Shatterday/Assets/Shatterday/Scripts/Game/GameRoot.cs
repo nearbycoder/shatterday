@@ -223,10 +223,34 @@ namespace Shatterday.Game
             int cracks = GrumbleCracks.StageFor(Session.Destroyed01);
             if (cracks > Session.S.cracksSeen)
             {
+                int was = Session.S.cracksSeen;
                 Session.S.cracksSeen = cracks;
                 Session.Notify("NEW CRACK!", $"The Grumble's face has cracked: {cracks} of {GrumbleCracks.Thresholds.Length}");
-                Sfx.Play("rock_crumble", 0.8f, 0.8f);
+                StartCoroutine(CrackBeat(was));
             }
+        }
+
+        /// <summary>The morning a new crack shows: the view lifts to the face through the roof, the fissure tears open
+        /// with a rumble and knocks its chunks loose, then the room comes back. (A crack that was simply there when the
+        /// hub opened read as nothing happening: "the face looks the same in d1_hub and d5_hub", eval10.)</summary>
+        System.Collections.IEnumerator CrackBeat(int from)
+        {
+            yield return new WaitForSecondsRealtime(0.5f);
+            if (Current != Mode.Hub || !Diorama.Built || !Face) yield break;
+            Diorama.View(null, out var p, out _, out _);
+            var look = Face.transform.position;
+            HubCam.SetRoomGoal(p, Vector3.Lerp(p, look, 0.08f), Vector3.zero, false);
+            Hub.Cinematic(true);
+            yield return new WaitForSecondsRealtime(0.7f);
+            if (Current != Mode.Hub) { Hub.Cinematic(false); yield break; }
+            Cracks.Reveal(from);
+            Sfx.Play("grumble_rumble", 0.9f, 1.1f);
+            Sfx.Play("rock_crumble", 0.8f, 0.8f);
+            yield return new WaitForSecondsRealtime(GrumbleCracks.RevealSeconds * 0.4f);
+            Sfx.Play("rock_crumble", 0.7f, 0.65f);
+            yield return new WaitForSecondsRealtime(GrumbleCracks.RevealSeconds * 0.6f + 1.1f);
+            Hub.Cinematic(false);
+            if (Current == Mode.Hub && Diorama.Built && !Diorama.Focused) FocusStation(null);
         }
 
         /// <summary>Point the hub camera at a station prop (null = whole room) and send Pip over.</summary>
@@ -304,14 +328,12 @@ namespace Shatterday.Game
             for (int k = 0; k < 3; k++) FX.Ring(c, UnityEngine.Random.onUnitSphere, 60f + k * 30f, new Color(1f, 0.9f, 0.75f, 0.7f), 56);
             Sfx.Play("cannon_mortar_boom", 1f, 0.6f);
             Sfx.Play("collection_complete", 0.9f);
-            // the Grumble's own chunks break apart in a wave from its face, with the light of its core pouring out
-            // (under the white flash) every chunk becomes a closed, solid piece of rock
-            // The chunks stay as they are (open, seamless surface) and break apart as a dozen boulders; where a
-            // boulder parts from its neighbour you look into the rock, which the terrain draws as a glowing core.
-            // (Closing every chunk into its own rounded piece showed the chunk grid as seams: "a Rubik's cube".)
-            Mats.Terrain.SetFloat(CullId, 0f);
-            Shader.SetGlobalColor(CapGlowId, new Color(1f, 0.42f, 0.14f) * 0.85f);
-            _shatter = Shatter.Begin(World.transform, Face.transform, c, GrumbleFace.FaceDir);
+            // (under the white flash) the Grumble splits along wandering fracture lines into a dozen solid shards,
+            // each a closed piece of rock whose broken faces glow like a hot core, and they fly apart in a wave from
+            // its face. (Chunk-closed pieces read as "a Rubik's cube"; open shells with lit backs as "paper-thin".)
+            var seeds = Shatter.Seeds(c, R);
+            var shards = World.BuildShards(seeds);
+            _shatter = Shatter.Begin(shards, seeds, World.transform, Face.transform, c, GrumbleFace.FaceDir);
             Cracks.gameObject.SetActive(false);
             FX.Flash(c, new Color(1f, 0.8f, 0.45f, 1f), 150f, 2.8f);
             FX.Flash(c, new Color(1f, 0.95f, 0.8f, 1f), 70f, 3.6f);
@@ -342,6 +364,7 @@ namespace Shatterday.Game
             _hiddenForFinale.Clear();
             if (_shatter) _shatter.Restore();
             _shatter = null;
+            if (World) World.ClearShards();
             Mats.Terrain.SetFloat(CullId, 2f);
             Shader.SetGlobalColor(CapGlowId, Color.clear);
             if (World) World.RebuildSurface();

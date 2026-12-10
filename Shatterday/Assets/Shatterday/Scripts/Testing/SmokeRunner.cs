@@ -319,6 +319,23 @@ namespace Shatterday.Testing
             yield return Shot("20a_ending_shatter");
             yield return Wait(1.6f);
             yield return Shot("20b_ending_pebble");
+            // a close look at the biggest shard in flight, side on, so its broken faces can be judged
+            MeshRenderer big = null;
+            foreach (var r in game.World.GetComponentsInChildren<MeshRenderer>())
+                if (r.name.StartsWith("Shard ") && (!big || r.bounds.size.sqrMagnitude > big.bounds.size.sqrMagnitude)) big = r;
+            if (big)
+            {
+                game.HubCam.enabled = false;
+                var sb = big.bounds;
+                var outDir = (sb.center - game.World.Center).normalized;
+                var side = Vector3.Cross(outDir, Vector3.up);
+                side = side.sqrMagnitude < 0.01f ? Vector3.right : side.normalized;
+                var sp = sb.center + side * sb.extents.magnitude * 1.5f + outDir * sb.extents.magnitude * 0.3f;
+                game.Cam.transform.SetPositionAndRotation(sp, Quaternion.LookRotation(sb.center - sp, Vector3.up));
+                yield return null;
+                yield return Shot("20c_shard_close");
+                game.HubCam.enabled = true;
+            }
             while (game.FinalePlaying) yield return null;
             yield return Wait(1.2f);
             yield return Shot("20_ending_win");

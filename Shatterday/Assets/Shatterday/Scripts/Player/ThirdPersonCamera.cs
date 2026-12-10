@@ -178,8 +178,17 @@ namespace Shatterday.Player
             var look = Quaternion.AngleAxis(vp, right) * _forward;
             var aimDir = Quaternion.AngleAxis(Pitch, right) * _forward;
 
+            // the pivot sits over Pip's head, but in a tunnel lower than that it drops under the ceiling: from inside
+            // rock every cast below starts overlapping and sees nothing, so the rig never knew it was in a tunnel
+            // (eval10: 1,877 frames of the lens parked in rock, all of them in tight tunnels)
+            float ph = pivotHeight;
+            if (world != null && world.IsReady)
+            {
+                var feet = target.transform.position;
+                while (ph > 0.45f && world.SampleDensity(feet + up * ph) > Shatterday.Voxel.VoxelWorld.Iso - 6) ph -= 0.15f;
+            }
             // the pivot trails Pip by a few frames so hops and jetpack bursts read as motion, not a locked frame
-            var pivotGoal = target.transform.position + up * pivotHeight;
+            var pivotGoal = target.transform.position + up * ph;
             if (!_pivotInit || (pivotGoal - _pivot).sqrMagnitude > 9f) { _pivot = pivotGoal; _pivotVel = Vector3.zero; _pivotInit = true; }
             else _pivot = Vector3.SmoothDamp(_pivot, pivotGoal, ref _pivotVel, 0.055f, Mathf.Infinity, Mathf.Max(dt, 1e-4f));
             var pivot = _pivot;
@@ -195,7 +204,7 @@ namespace Shatterday.Player
             // of parking the lens inside the hill: a cut-away there shows the asteroid's hollow underside. Only
             // with rock overhead (a tunnel or cave) does the camera stay back and cut a window.
             // (rock only: the Teacup's rim over Pip is not a tunnel, and can't be cut away)
-            bool covered = TerrainHit(pivotGoal, up, 14f, out _, out _, false);
+            bool covered = TerrainHit(pivotGoal, up, 14f, out _, out _, false) || RockOverhead(pivotGoal, up);
             float wantLift = 0f;
             if (!covered)
             {
@@ -204,7 +213,9 @@ namespace Shatterday.Player
                     wantLift = lift;
                     var tryLook = Quaternion.AngleAxis(Mathf.Min(vp + lift, maxPitch), right) * _forward;
                     var v = pivot + shoulderOffset - tryLook * wantDist - pivot;
-                    if (!TerrainHit(pivot, v / Mathf.Max(v.magnitude, 1e-4f), v.magnitude, out _)) break;
+                    // (the voxels too: colliders bake a frame or two behind a dig, and a pit dug this second
+                    // has no collider yet, so the boom stayed down and parked the lens in the pit wall)
+                    if (!TerrainHit(pivot, v / Mathf.Max(v.magnitude, 1e-4f), v.magnitude, out _) && VoxelClear(pivot, pivot + v)) break;
                 }
             }
             _boomLift = Mathf.Lerp(_boomLift, wantLift, 1f - Mathf.Exp((wantLift > _boomLift ? -10f : -2.5f) * dt));
@@ -249,12 +260,30 @@ namespace Shatterday.Player
                 if (allowCutaway && covered) { cut = true; _cutBlend = Mathf.Max(_cutBlend, 0.5f); }
                 else
                 {
+                    // out in the open (a pit, a hill behind Pip): swing up over the rock first, then slide in toward
+                    // Pip. A cut window here fills the frame with the hill's hollow inside (eval11 d5_s059), so it is
+                    // the last resort, not the second.
+                    bool found = false;
+                    for (float lift = 8f; lift <= MaxBoomLift + 0.1f && !found; lift += 8f)
+                    {
+                        float lp = Mathf.Min(vp + lift, maxPitch);
+                        var lk = Quaternion.AngleAxis(lp, right) * _forward;
+                        var p = pivot + shoulderOffset - lk * _currentDist;
+                        if (world.SampleDensity(p) <= Shatterday.Voxel.VoxelWorld.Iso - 4 && VoxelClear(pivot, p))
+                        {
+                            // keep the lift, so the next frame starts up here instead of back in the wall
+                            _boomLift = Mathf.Min(MaxBoomLift, _boomLift + (lp - vp));
+                            pos = p; look = lk; vp = lp; ViewPitch = vp;
+                            found = true;
+                        }
+                    }
                     var d = dir.normalized;
-                    for (float k = _currentDist; k > minDistance; k -= 0.25f)
+                    for (float k = _currentDist; !found && k > minDistance; k -= 0.25f)
                     {
                         var p = castStart + d * k;
-                        if (world.SampleDensity(p) <= Shatterday.Voxel.VoxelWorld.Iso) { pos = p; _currentDist = k; break; }
+                        if (world.SampleDensity(p) <= Shatterday.Voxel.VoxelWorld.Iso) { pos = p; _currentDist = k; found = true; }
                     }
+                    if (!found && allowCutaway) { cut = true; _cutBlend = Mathf.Max(_cutBlend, 0.5f); }
                 }
             }
             _cutBlend = Mathf.MoveTowards(_cutBlend, cut ? 1f : 0f, dt * (cut ? 5f : 2.5f));
@@ -333,6 +362,31 @@ namespace Shatterday.Player
         public static readonly System.Collections.Generic.HashSet<Collider> Blockers = new System.Collections.Generic.HashSet<Collider>();
 
         bool TerrainHit(Vector3 from, Vector3 dir, float len, out float hitDist) => TerrainHit(from, dir, len, out hitDist, out _, true);
+
+        static readonly float[] OverheadProbe = { 0.35f, 1f, 2f, 3.5f, 6f };
+
+        /// <summary>No rock along a to b by the voxels (0.4 m steps; a sits in air by construction).</summary>
+        bool VoxelClear(Vector3 a, Vector3 b)
+        {
+            if (world == null || !world.IsReady) return true;
+            var ab = b - a;
+            float len = ab.magnitude;
+            if (len < 1e-3f) return true;
+            ab /= len;
+            for (float k = 0.4f; k < len; k += 0.4f)
+                if (world.SampleDensity(a + ab * k) > Shatterday.Voxel.VoxelWorld.Iso) return false;
+            return world.SampleDensity(b) <= Shatterday.Voxel.VoxelWorld.Iso;
+        }
+
+        /// <summary>Rock straight above <paramref name="p"/> by the voxels (a sphere cast misses rock it starts in,
+        /// and colliders lag a fresh dig).</summary>
+        bool RockOverhead(Vector3 p, Vector3 up)
+        {
+            if (world == null || !world.IsReady) return false;
+            foreach (var h in OverheadProbe)
+                if (world.SampleDensity(p + up * h) > Shatterday.Voxel.VoxelWorld.Iso) return true;
+            return false;
+        }
 
         /// <summary>Nearest rock (and, with <paramref name="props"/>, blocker prop) along a sphere cast;
         /// <paramref name="prop"/> says whether the nearest hit was a prop.</summary>

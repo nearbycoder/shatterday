@@ -203,6 +203,9 @@ namespace Shatterday.Testing
             var bought = new List<string>();
             for (int guard = 0; guard < 20; guard++)
             {
+                // a player follows the hub's goal bar: the nearest buy that changes play (a tool, the first cannon,
+                // a helper), so the bot buys what it points at the moment it can afford it
+                if (S.NextGoal(out _, out _, out _, out string gk, out string gid) && S.BuyGoal() == BuyResult.Ok) { bought.Add(gk + ":" + (gid ?? "slot")); continue; }
                 var next = S.NextTool();
                 if (next != null && S.BuyTool(next.id) == BuyResult.Ok) { bought.Add("tool:" + next.id); continue; }
                 // keep saving for the next tool once it's within reach

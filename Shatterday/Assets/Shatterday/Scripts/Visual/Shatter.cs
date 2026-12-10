@@ -23,56 +23,72 @@ namespace Shatterday.Visual
         float _t0;
         Vector3 _centre;
 
-        public static Shatter Begin(Transform worldRoot, Transform face, Vector3 centre, Vector3 faceDir)
+        /// <summary>A dozen fracture centres spread through the rock (the same every time).</summary>
+        public static Vector3[] Seeds(Vector3 centre, float reach, int count = 13)
         {
-            var go = new GameObject("Shatter");
-            var s = go.AddComponent<Shatter>();
-            s._t0 = Time.unscaledTime;
-            s._centre = centre;
             var rng = new System.Random(4242);
             float R() => (float)rng.NextDouble();
-            // moving static mesh colliders every frame is expensive and pointless here
-            foreach (var c in worldRoot.GetComponentsInChildren<Collider>()) if (c.enabled) { c.enabled = false; s._colliders.Add(c); }
-            // The chunks are axis-aligned cubes: flown apart one by one they read as a Rubik's cube. Instead the
-            // asteroid breaks into a dozen irregular boulders (each chunk joins the nearest of a few random seeds,
-            // a coarse Voronoi split), and each boulder tumbles away as one piece.
-            var parts = new List<(Transform t, Vector3 c)>();
-            float reach = 1f;
-            for (int i = 0; i < worldRoot.childCount; i++)
-            {
-                var ch = worldRoot.GetChild(i);
-                var mr = ch.GetComponent<MeshRenderer>();
-                if (!mr || !mr.enabled || mr.bounds.size.sqrMagnitude < 0.01f) continue;
-                parts.Add((ch, mr.bounds.center));
-                reach = Mathf.Max(reach, Vector3.Distance(mr.bounds.center, centre));
-            }
-            const int Seeds = 13;
-            var seeds = new Vector3[Seeds];
-            for (int k = 0; k < Seeds; k++)
+            var seeds = new Vector3[count];
+            for (int k = 0; k < count; k++)
             {
                 var d = new Vector3(R() * 2 - 1, R() * 2 - 1, R() * 2 - 1);
                 if (d.sqrMagnitude < 1e-3f) d = Vector3.up;
                 seeds[k] = centre + d.normalized * reach * Mathf.Lerp(0.35f, 0.8f, R());
             }
-            var groupOf = new int[parts.Count];
-            var sum = new Vector3[Seeds]; var count = new int[Seeds];
-            for (int i = 0; i < parts.Count; i++)
+            return seeds;
+        }
+
+        /// <summary>
+        /// Fly the shards apart (<paramref name="shards"/>[k] is the solid piece round <paramref name="seeds"/>[k],
+        /// built by VoxelWorld.BuildShards), with every crystal and stone riding the shard it grew on.
+        /// </summary>
+        public static Shatter Begin(MeshRenderer[] shards, Vector3[] seeds, Transform worldRoot, Transform face, Vector3 centre, Vector3 faceDir)
+        {
+            var go = new GameObject("Shatter");
+            var s = go.AddComponent<Shatter>();
+            s._t0 = Time.unscaledTime;
+            s._centre = centre;
+            var rng = new System.Random(4243);
+            float R() => (float)rng.NextDouble();
+            // moving static mesh colliders every frame is expensive and pointless here
+            foreach (var c in worldRoot.GetComponentsInChildren<Collider>()) if (c.enabled) { c.enabled = false; s._colliders.Add(c); }
+            float reach = 1f;
+            var motion = new Piece[shards.Length];
+            for (int k = 0; k < shards.Length; k++)
             {
-                int best = 0; float bd = float.MaxValue;
-                for (int k = 0; k < Seeds; k++) { float d = (parts[i].c - seeds[k]).sqrMagnitude; if (d < bd) { bd = d; best = k; } }
-                groupOf[i] = best; sum[best] += parts[i].c; count[best]++;
+                if (!shards[k]) continue;
+                var b = shards[k].bounds;
+                reach = Mathf.Max(reach, Vector3.Distance(b.center, centre) + b.extents.magnitude * 0.5f);
+                motion[k] = s.Motion(b.center, faceDir, R, 1f);
+                s.Add(shards[k].transform, motion[k]);
             }
-            var motion = new Piece[Seeds];
-            for (int k = 0; k < Seeds; k++)
-                if (count[k] > 0) motion[k] = s.Motion(sum[k] / count[k], faceDir, R, 1f);
-            for (int i = 0; i < parts.Count; i++) s.Add(parts[i].t, motion[groupOf[i]]);
+            // crystals and loose stones (children of the hidden chunks) go with the shard they sit on
+            for (int i = 0; i < worldRoot.childCount; i++)
+            {
+                var ch = worldRoot.GetChild(i);
+                if (ch.GetComponent<Shatterday.Voxel.VoxelChunk>() == null) continue;
+                for (int j = 0; j < ch.childCount; j++)
+                {
+                    var t = ch.GetChild(j);
+                    var r = t.GetComponent<Renderer>();
+                    if (!r || !r.enabled || !t.gameObject.activeInHierarchy) continue;
+                    int best = -1; float bd = float.MaxValue;
+                    for (int k = 0; k < seeds.Length; k++)
+                    {
+                        if (motion[k] == null) continue;
+                        float d = (r.bounds.center - seeds[k]).sqrMagnitude;
+                        if (d < bd) { bd = d; best = k; }
+                    }
+                    if (best >= 0) s.Add(t, motion[best]);
+                }
+            }
             if (face)
             {
                 var b = new Bounds(face.position, Vector3.zero);
                 foreach (var r in face.GetComponentsInChildren<Renderer>()) if (r.enabled) b.Encapsulate(r.bounds);
                 s.Add(face, s.Motion(b.center, faceDir, R, 1.25f));
             }
-            // the break itself: a flash and a burst of boulders where the face was
+            // the break itself: a flash where the face was
             FX.Flash(centre + faceDir * reach, new Color(1f, 0.75f, 0.45f, 1f), reach * 0.8f, 0.35f);
             return s;
         }
@@ -116,10 +132,12 @@ namespace Shatterday.Visual
                 // a sharp kick that eases into a slow drift
                 var c = p.c0 + p.v * ((1f - Mathf.Exp(-tt * 0.7f)) / 0.7f);
                 var q = Quaternion.AngleAxis(p.spin * tt, p.axis);
-                p.t.SetPositionAndRotation(c + q * (p.p0 - p.c0), q * p.r0);
-                // then each piece crumbles to dust
+                // then each piece crumbles to dust, shrinking round its own centre (a shard's pivot is the
+                // asteroid's origin, so scaling the transform alone slid it across the sky as it shrank)
                 float k = 1f - Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(3.0f, 5.0f, tt));
-                p.t.localScale = p.s0 * Mathf.Max(0.001f, k);
+                float ks = Mathf.Max(0.001f, k);
+                p.t.SetPositionAndRotation(c + q * ((p.p0 - p.c0) * ks), q * p.r0);
+                p.t.localScale = p.s0 * ks;
                 if (k < 0.98f && k > 0.05f)
                 {
                     p.puff -= dt;

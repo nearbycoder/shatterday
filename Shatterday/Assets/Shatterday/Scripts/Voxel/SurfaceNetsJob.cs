@@ -20,6 +20,8 @@ namespace Shatterday.Voxel
     {
         public const int CS = VoxelWorld.ChunkSize;
         public const int CN = CS + 1; // cells per axis (one extra on the negative side)
+        /// <summary>Material id on a shard's broken face (closed = 2): the Toon shader draws it as molten core.</summary>
+        public const byte CoreMat = 250;
         const float Iso = 127.5f;
 
         [ReadOnly] public NativeArray<byte> density;
@@ -29,10 +31,13 @@ namespace Shatterday.Voxel
         public int size;
         public int3 chunkMin;
         /// <summary>
-        /// 1 = mesh this chunk as a closed solid piece (the shatter): voxels outside it count as air, so its
-        /// cut sides get faces too, coloured as freshly broken inner rock.
+        /// 1 = mesh this chunk as a closed solid piece: voxels outside it count as air, so its cut sides get faces
+        /// too, coloured as freshly broken inner rock. 2 = the finale's shards: only voxels of shard
+        /// <see cref="group"/> (by <see cref="groupMap"/>) count, and the faces where it parted glow like a hot core.
         /// </summary>
         public int closed;
+        [ReadOnly] public NativeArray<byte> groupMap;
+        public int group;
         public float voxelSize;
 
         public NativeList<float3> vertices;
@@ -67,7 +72,8 @@ namespace Shatterday.Voxel
 
         byte D(int x, int y, int z)
         {
-            if (closed != 0 && Outside(x, y, z)) return 0;
+            if (closed == 1 && Outside(x, y, z)) return 0;
+            if (closed == 2 && OtherShard(x, y, z)) return 0;
             return Raw(x, y, z);
         }
 
@@ -75,6 +81,12 @@ namespace Shatterday.Voxel
         {
             if (x < 0 || y < 0 || z < 0 || x >= size || y >= size || z >= size) return 0;
             return density[(z * size + y) * size + x];
+        }
+
+        bool OtherShard(int x, int y, int z)
+        {
+            if (x < 0 || y < 0 || z < 0 || x >= size || y >= size || z >= size) return true;
+            return groupMap[(z * size + y) * size + x] != group;
         }
 
         // a closed piece keeps voxels [min+1, min+CS-1]: the faces on both sides then fall inside its own cells
@@ -169,6 +181,8 @@ namespace Shatterday.Voxel
                     int sx = px, sy = py, sz = pz;
                     if (!s0) { dir = -dir; sx = qx; sy = qy; sz = qz; }
                     byte mat = material[(sz * size + sy) * size + sx];
+                    // the "air" side is solid rock of another shard: this face is where the Grumble broke
+                    if (closed == 2 && (s0 ? Raw(qx, qy, qz) : Raw(px, py, pz)) > Iso) mat = CoreMat;
                     Color32 k00 = cellColors[i00], k10 = cellColors[i10], k11 = cellColors[i11], k01 = cellColors[i01];
 
                     float3 v00 = cellVerts[i00], v10 = cellVerts[i10], v11 = cellVerts[i11], v01 = cellVerts[i01];
@@ -177,9 +191,11 @@ namespace Shatterday.Voxel
                     uint h = math.hash(new int3(sx, sy, sz));
                     // tri 1 (v00 v10 v11): its diagonal v00-v11 is opposite v10, so v10 gets (0,0)
                     float j1 = Jitter(h), j2 = Jitter(h * 747796405u + 2891336453u);
-                    Tri(v00, v10, v11, a00, a10, a11, n00, n10, n11, new float2(1, 0), new float2(0, 0), new float2(0, 1), mat, dir, Shade(k00, j1), Shade(k10, j1), Shade(k11, j1));
+                    // (the facet's brightness jitter rides in the fraction of the material id, not baked into the colour:
+                    // the shader keeps it up close and fades it out far away, where it read as a "sponge" of noise)
+                    Tri(v00, v10, v11, a00, a10, a11, n00, n10, n11, new float2(1, 0), new float2(0, 0), new float2(0, 1), mat, JitFrac(j1), dir, k00, k10, k11);
                     // tri 2 (v00 v11 v01): diagonal v00-v11 is opposite v01
-                    Tri(v00, v11, v01, a00, a11, a01, n00, n11, n01, new float2(1, 0), new float2(0, 1), new float2(0, 0), mat, dir, Shade(k00, j2), Shade(k11, j2), Shade(k01, j2));
+                    Tri(v00, v11, v01, a00, a11, a01, n00, n11, n01, new float2(1, 0), new float2(0, 1), new float2(0, 0), mat, JitFrac(j2), dir, k00, k11, k01);
                     // gems: about one exposed ore face in three grows a crystal cluster
                     if (mat >= VoxelMaterials.FirstOre && mat <= VoxelMaterials.LastOre && (h % 3u) == 0u)
                     {
@@ -228,7 +244,7 @@ namespace Shatterday.Voxel
             float ra = noise.snoise(dir * 1.25f + 3.1f);
             float rb = noise.snoise(dir * 1.4f + 11.7f);
             float3 tint = new float3(1f, 1f, 1f);
-            tint = math.lerp(tint, new float3(1.2f, 1.0f, 0.7f), math.smoothstep(0.12f, 0.45f, ra));    // sandy ochre
+            tint = math.lerp(tint, new float3(1.15f, 1.03f, 0.8f), math.smoothstep(0.12f, 0.45f, ra));  // pale sand (it was ochre, Rustroot's own orange)
             tint = math.lerp(tint, new float3(0.8f, 1.06f, 0.86f), math.smoothstep(0.12f, 0.45f, -ra));   // sage
             tint = math.lerp(tint, new float3(0.78f, 0.88f, 1.16f), math.smoothstep(0.25f, 0.55f, rb));    // slate
             float big = noise.snoise(p * 0.032f);
@@ -242,8 +258,6 @@ namespace Shatterday.Voxel
         // subtle per-facet brightness jitter -> hand-painted faceted feel
         static float Jitter(uint h) => 0.91f + (h & 1023u) / 1023f * 0.18f;
 
-        static Color32 Shade(Color32 c, float j)
-            => new Color32((byte)math.min(255, c.r * j), (byte)math.min(255, c.g * j), (byte)math.min(255, c.b * j), c.a);
 
         /// <summary>
         /// The colour of one surface cell, from the solid voxels at its 8 corners: plain rock takes its province
@@ -271,6 +285,15 @@ namespace Shatterday.Voxel
                     ore += new float3(oc.r, oc.g, oc.b); oreA += oc.a; oreN++;
                 }
                 else rock = m;
+            }
+            if (cut && closed == 2)
+            {
+                // where a shard parted from its neighbour: the Grumble's hot core, glowing, hottest deep inside
+                float depth = math.saturate(1f - math.length(p - size * 0.5f) / (size * 0.42f));
+                uint h = math.hash(new int3(bx, by, bz));
+                float j = 0.95f + (h & 255u) / 255f * 0.1f;
+                float3 hot = math.lerp(new float3(232f, 96f, 52f), new float3(255f, 196f, 110f), depth) * j;
+                return new Color32((byte)math.min(255f, hot.x), (byte)math.min(255f, hot.y), (byte)math.min(255f, hot.z), (byte)math.lerp(70f, 150f, depth));
             }
             if (oreN == 0 || rock != 0)
             {
@@ -302,7 +325,10 @@ namespace Shatterday.Voxel
             return new Color32((byte)col.x, (byte)col.y, (byte)col.z, c.a);
         }
 
-        bool Tri(float3 a, float3 b, float3 c, float aa, float ab, float ac, float3 na, float3 nb, float3 nc, float2 ba, float2 bb, float2 bc, byte mat, float3 dir, Color32 ca, Color32 cb, Color32 cc)
+        /// <summary>A facet jitter (0.91-1.09) as a fraction 0-0.9 to add to the material id (Toon decodes it).</summary>
+        static float JitFrac(float j) => math.saturate((j - 0.91f) / 0.18f) * 0.9f;
+
+        bool Tri(float3 a, float3 b, float3 c, float aa, float ab, float ac, float3 na, float3 nb, float3 nc, float2 ba, float2 bb, float2 bc, byte mat, float jit, float3 dir, Color32 ca, Color32 cb, Color32 cc)
         {
             float3 n = math.cross(b - a, c - a);
             float len = math.length(n);
@@ -314,7 +340,8 @@ namespace Shatterday.Voxel
             vertices.Add(a); vertices.Add(b); vertices.Add(c);
             normals.Add(Lean(n, na)); normals.Add(Lean(n, nb)); normals.Add(Lean(n, nc));
             colors.Add(ca); colors.Add(cb); colors.Add(cc);
-            uvs.Add(new float2(aa, mat)); uvs.Add(new float2(ab, mat)); uvs.Add(new float2(ac, mat));
+            float mj = mat + jit;
+            uvs.Add(new float2(aa, mj)); uvs.Add(new float2(ab, mj)); uvs.Add(new float2(ac, mj));
             bary.Add(ba); bary.Add(bb); bary.Add(bc);
             indices.Add(i); indices.Add(i + 1); indices.Add(i + 2);
             return flip;

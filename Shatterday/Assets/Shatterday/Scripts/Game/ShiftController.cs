@@ -92,6 +92,7 @@ namespace Shatterday.Game
             BuildCamera();
 
             FX.SetGravity(world.Center, 5f);
+            FX.ClearScars();
             FX.Blasted -= OnBlast;
             FX.Blasted += OnBlast;
 
@@ -106,7 +107,10 @@ namespace Shatterday.Game
             Gadgets.Begin();
             foreach (var f in session.S.flags3d) _flagObjects.Add(Gadgets.SpawnFlag(f));
             foreach (var f in _flagObjects) if (f) CamRig.fader.Register(f.transform);
-            CamRig.fader.Register(Teacup);
+            // the lander, its pad ring and the beacon fade one by one: only what actually blocks the shot ghosts
+            // (the whole set used to go at once, so a body in the way turned the pad into a yellow grid and the
+            // beacon into a glass pole)
+            for (int k = 0; k < Teacup.childCount; k++) CamRig.fader.Register(Teacup.GetChild(k));
             PickLandingShot();
 
             Finds = _shiftRoot.AddComponent<CurioField>();
@@ -653,14 +657,19 @@ namespace Shatterday.Game
             if (rockMat != 0)
             {
                 Color32 rc = VoxelMaterials.Get(rockMat).color;
-                float chip = heavy ? 0.24f : kind == "beam" ? 0.09f : 0.16f;
+                float chip = heavy ? 0.27f : kind == "beam" ? 0.11f : 0.2f;
                 FX.Debris(point + n * 0.2f, n, rc, Mathf.Clamp((int)(r.totalRemoved * 6) + (heavy ? 6 : 4), 4, 16), heavy ? 3.6f : 2.9f, chip);
+                // ...and a couple of real stones knocked out of the face that tumble, bounce and settle (chips alone
+                // read as "a few specks" in eval10)
+                FX.Chunks(point + n * 0.15f, n, rc, heavy ? 3 : kind == "beam" ? 1 : 2, heavy ? 0.42f : 0.3f);
                 // a puff of rock dust in the rock's own colour (lifted toward white so it reads as dust)
                 // (thin: thick pale dust drifting over Pip turned the hero into a ghost in stills)
                 var dust = Color.Lerp((Color)rc, new Color(0.95f, 0.9f, 0.88f), 0.3f); dust.a = 0.36f;
                 if (kind != "beam" || UnityEngine.Random.value < 0.35f)
                     FX.Puff(point + n * 0.35f, dust, heavy ? 4 : 2, 0.25f, heavy ? 1.3f : 0.8f, heavy ? 0.75f : 0.5f, 0.7f);
             }
+            // the bite leaves a fresh, paler scar ringed with cracks that lasts half a minute
+            FX.DigScar(point, session.ToolRadius);
             // the rock glows warm round the bite for a moment, so the contact point always reads
             FX.DigGlow(point, kind == "beam" ? new Color(1f, 0.75f, 0.35f) : new Color(1f, 0.6f, 0.3f), heavy ? 0.9f : kind == "beam" ? 0.5f : 0.65f);
             // contact flash at the bite
@@ -686,6 +695,7 @@ namespace Shatterday.Game
             {
                 var oc = (Color)VoxelMaterials.DisplayColor(richOre); oc.a = 0.7f;
                 FX.Flash(point + n * 0.25f, oc, Mathf.Lerp(1.1f, 2f, Mathf.InverseLerp(1.5f, 6f, oreUnits)), 0.12f);
+                CamRig.Kick(-n, 0.05f);
             }
             if (crit)
             {
@@ -728,6 +738,8 @@ namespace Shatterday.Game
         int _hollowHinted = -1;
         float _bankReadyAt;
 
+        Vector3 cup0() => Teacup ? Teacup.position + PadUp * 2.4f : BoardPoint;
+
         void BankAtTeacup(Vector3 pipPos)
         {
             _bankReadyAt = Time.time + 1.5f;
@@ -735,8 +747,15 @@ namespace Shatterday.Game
             var sh = session.Shift;
             int best = -1; float bestV = 0;
             for (int i = 0; i < session.OreCount; i++) { float v = sh.cargo[i] * session.Price(i); if (v > bestV) { bestV = v; best = i; } }
+            bool close = session.CloseCallNow;
             float n = session.BankCargo();
             if (n < 0.5f) return;
+            if (close)
+            {
+                Popup?.Invoke(cup0(), $"CLOSE CALL! +{GameSession.CloseCallBonus * 100f:0}% ore", new Color(1f, 0.62f, 0.3f));
+                Sfx.Play("achievement_fanfare", 0.45f, 1.15f);
+                Shatterday.Core.Telemetry.Count("closeCall");
+            }
             Color gc = best >= 0 ? VoxelMaterials.DisplayColor((byte)(VoxelMaterials.FirstOre + best)) : new Color(1f, 0.82f, 0.35f);
             var cup = Teacup ? Teacup.position + PadUp * 1.4f : BoardPoint;
             FX.Gems(pipPos + Pip.Up * 0.9f, cup, PadUp, gc, Mathf.Clamp(Mathf.RoundToInt(n / 4f), 4, 16));

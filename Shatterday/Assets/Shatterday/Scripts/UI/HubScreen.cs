@@ -79,7 +79,7 @@ namespace Shatterday.UI
             var (gb, gf) = Bar("goal-bar", "orange", _goal);
             _goalFill = gf;
             _goalText = Text("", "stat-sub", _goal);
-            _goal.RegisterCallback<ClickEvent>(_ => OpenStation("workbench"));
+            _goal.RegisterCallback<ClickEvent>(_ => OpenStation(_goalStation ?? "workbench"));
             Btn("Menu", OpenMenu, "menu-btn", top);
 
             // ── left: Clover's requests · right: daily rituals ──
@@ -161,7 +161,17 @@ namespace Shatterday.UI
         public override void Show(bool show)
         {
             base.Show(show);
-            if (!show) CloseModal();
+            if (!show) { CloseModal(); Cinematic(false); }
+        }
+
+        /// <summary>Fold the side panels and the speech box away while the camera looks up at the face
+        /// (a new crack opening), so the panels don't cover the thing you're meant to watch.</summary>
+        public void Cinematic(bool on)
+        {
+            var d = on ? DisplayStyle.None : DisplayStyle.Flex;
+            if (_left != null) _left.style.display = d;
+            if (_right != null) _right.style.display = d;
+            if (_bubble != null) _bubble.style.visibility = on ? Visibility.Hidden : Visibility.Visible;
         }
 
         public void Greet(bool firstDay)
@@ -229,17 +239,23 @@ namespace Shatterday.UI
             _stock.text = sv > 0 ? $"+ {Money(sv)} of ore to sell" : "no ore in storage";
             if (_modalMoney != null) _modalMoney.text = Money(s.money);
             _shownMoney = s.money;
-            var next = S.NextTool();
-            UIKit.Show(_goal, next != null);
-            if (next != null)
+            // the goal bar points at the nearest buy that changes how a day plays (a tool, a cannon or its slot, the
+            // first helper), not always the next tool: after the drill that read "$181 of $15,000" for days (eval10)
+            bool any = PickGoal(out string goal, out long price, out _goalStation);
+            UIKit.Show(_goal, any);
+            if (any)
             {
-                bool ready = s.money >= next.price;
-                _goalName.text = "Next tool: " + next.name;
-                SetFill(_goalFill, next.price <= 0 ? 1f : s.money / (float)next.price);
-                _goalText.text = ready ? "Ready! Tap to buy it" : $"{Money(s.money)} of {Money(next.price)}";
+                bool ready = s.money >= price;
+                _goalName.text = goal;
+                SetFill(_goalFill, price <= 0 ? 1f : s.money / (float)price);
+                _goalText.text = ready ? "Ready! Tap to buy it" : $"{Money(s.money)} of {Money(price)}";
                 _goal.EnableInClassList("affordable", ready);
             }
         }
+
+        string _goalStation;
+
+        bool PickGoal(out string label, out long price, out string station) => S.NextGoal(out label, out price, out station, out _, out _);
 
         void RefreshRequests()
         {
@@ -308,7 +324,7 @@ namespace Shatterday.UI
                 case "teacup": return GroupAffordable("teacup");
                 case "buddies": return GroupAffordable("buddies");
                 case "garden":
-                    return (S.SlotPrice >= 0 && S.S.money >= S.SlotPrice) || (S.FreeSlot() >= 0 && S.Data.cannons.Any(c => S.CannonPrice(c.id) <= S.S.money));
+                    return (S.SlotPrice >= 0 && S.FreeSlot() < 0 && S.S.money >= S.SlotPrice) || (S.FreeSlot() >= 0 && S.Data.cannons.Any(c => S.CannonPrice(c.id) <= S.S.money));
             }
             return false;
         }
@@ -620,7 +636,8 @@ namespace Shatterday.UI
                 int slot = i;
                 if (cdef != null) Btn("Uninstall", () => { S.Uninstall(slot); RenderStation(); }, "btn small-btn ghost", card);
             }
-            if (S.SlotPrice >= 0)
+            // (a second slot for sale while the first stands empty read as a trap: offer it once every slot is in use)
+            if (S.SlotPrice >= 0 && S.FreeSlot() < 0)
                 Btn($"Open slot {S.S.slots.Count + 1}  ·  {Money(S.SlotPrice)}", () => Bought(S.OpenSlot()), "btn", _modalBody);
             if (S.S.cannonStorage.Count > 0)
             {

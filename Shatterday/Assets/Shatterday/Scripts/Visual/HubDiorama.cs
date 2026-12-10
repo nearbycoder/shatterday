@@ -66,6 +66,7 @@ namespace Shatterday.Visual
         Transform _focusProp;
         Vector3 _focusLook;
         bool _focusOn;
+        public bool Focused => _focusOn;
 
         public static HubDiorama Create(Transform parent, Vector3 asteroidCenter, GameSession session)
         {

@@ -23,12 +23,14 @@ namespace Shatterday.Visual
         readonly List<Vector3> _rn = new List<Vector3>();
         readonly List<Color32> _rc = new List<Color32>();
         readonly List<Vector2> _ruv = new List<Vector2>();
+        readonly List<Vector4> _ranc = new List<Vector4>();   // near-shrink anchor (chunk space) + radius, per vertex
         readonly List<int> _rt = new List<int>();
         static Vector3[][] _gemV; static Vector3[][] _gemN; static int[][] _gemT;
         readonly List<Vector3> _v = new List<Vector3>();
         readonly List<Vector3> _n = new List<Vector3>();
         readonly List<Color32> _c = new List<Color32>();
         readonly List<Vector2> _uv = new List<Vector2>();
+        readonly List<Vector4> _anc = new List<Vector4>();
         readonly List<int> _t = new List<int>();
 
         void LateUpdate()
@@ -76,8 +78,8 @@ namespace Shatterday.Visual
             mf.gameObject.SetActive(true);
             EnsureGem();
             EnsureRocks();
-            _v.Clear(); _n.Clear(); _c.Clear(); _uv.Clear(); _t.Clear();
-            _rv.Clear(); _rn.Clear(); _rc.Clear(); _ruv.Clear(); _rt.Clear();
+            _v.Clear(); _n.Clear(); _c.Clear(); _uv.Clear(); _anc.Clear(); _t.Clear();
+            _rv.Clear(); _rn.Clear(); _rc.Clear(); _ruv.Clear(); _ranc.Clear(); _rt.Clear();
             var cr = c.Crystals; var cn = c.CrystalNormals;
             for (int k = 0; k < cr.Length; k++)
             {
@@ -101,12 +103,14 @@ namespace Shatterday.Visual
                 var col = new Color32(info.color.r, info.color.g, info.color.b, glow);
                 int baseIdx = _v.Count;
                 var gv = _gemV[shape]; var gn = _gemN[shape]; var gt = _gemT[shape];
+                var anchor = new Vector4(pos.x - n.x * 0.12f, pos.y - n.y * 0.12f, pos.z - n.z * 0.12f, 0.55f * s);
                 for (int g = 0; g < gv.Length; g++)
                 {
                     _v.Add(m.MultiplyPoint3x4(gv[g]));
                     _n.Add(m.MultiplyVector(gn[g]).normalized);
                     _c.Add(col);
                     _uv.Add(new Vector2(1f, 0f));
+                    _anc.Add(anchor);
                 }
                 for (int g = 0; g < gt.Length; g++) _t.Add(baseIdx + gt[g]);
             }
@@ -117,6 +121,7 @@ namespace Shatterday.Visual
             mesh.SetNormals(_n);
             mesh.SetColors(_c);
             mesh.SetUVs(0, _uv);
+            mesh.SetUVs(2, _anc);
             mesh.SetTriangles(_t, 0);
             mesh.RecalculateBounds();
             BuildRockMesh(i, c);
@@ -146,6 +151,7 @@ namespace Shatterday.Visual
             mesh.SetNormals(_rn);
             mesh.SetColors(_rc);
             mesh.SetUVs(0, _ruv);
+            mesh.SetUVs(2, _ranc);
             mesh.SetTriangles(_rt, 0);
             mesh.RecalculateBounds();
         }
@@ -178,12 +184,14 @@ namespace Shatterday.Visual
                 var vv = _rockV[variant]; var nn = _rockN[variant];
                 int b0 = _rv.Count;
                 var mn = m.inverse.transpose;
+                var anchor = new Vector4(p.x, p.y, p.z, Mathf.Max(scl.x, scl.z) * 0.5f);
                 for (int g = 0; g < vv.Length; g++)
                 {
                     _rv.Add(m.MultiplyPoint3x4(vv[g]));
                     _rn.Add(mn.MultiplyVector(nn[g]).normalized);
                     _rc.Add(col);
                     _ruv.Add(new Vector2(1f, 0f));
+                    _ranc.Add(anchor);
                     _rt.Add(b0 + g);
                 }
             }
@@ -235,7 +243,8 @@ namespace Shatterday.Visual
                 if (_rockMat) return _rockMat;
                 _rockMat = new Material(Mats.Terrain) { name = "Scatter Rocks" };
                 _rockMat.SetFloat("_OreFlecks", 0f);
-                _rockMat.SetFloat("_NearFade", 2.2f);      // the lens dissolves through, never parks inside a slab
+                _rockMat.SetFloat("_NearFade", 2.2f);      // the lens never parks inside a slab: each stone shrinks away
+                _rockMat.SetFloat("_NearShrink", 1f);
                 return _rockMat;
             }
         }
@@ -247,7 +256,8 @@ namespace Shatterday.Visual
                 if (_mat) return _mat;
                 _mat = new Material(Mats.Terrain) { name = "Ore Crystals" };
                 _mat.SetFloat("_OreFlecks", 0f);
-                _mat.SetFloat("_NearFade", 2.4f);          // a cluster at the lens dissolves instead of filling the frame
+                _mat.SetFloat("_NearFade", 2.4f);          // a cluster at the lens shrinks into the rock instead of filling the frame
+                _mat.SetFloat("_NearShrink", 1f);
                 _mat.SetFloat("_RockDetail", 0f);
                 _mat.SetFloat("_BakedAO", 0f);
                 _mat.SetFloat("_VertexEmission", 1.6f);

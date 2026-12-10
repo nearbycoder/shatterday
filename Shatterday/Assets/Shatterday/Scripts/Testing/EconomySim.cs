@@ -97,6 +97,7 @@ namespace Shatterday.Testing
                 var dir = site.Dir;
                 var p = w.SurfacePoint(dir);
                 AsteroidGenerator.StampPad(w, p, dir.normalized, WorldBuilder.PadRadius);
+                AsteroidGenerator.ThinOreNear(w, p);
                 s.S.pads.Add(p + dir.normalized * 0.5f);
                 s.S.padUps.Add(dir.normalized);
             }

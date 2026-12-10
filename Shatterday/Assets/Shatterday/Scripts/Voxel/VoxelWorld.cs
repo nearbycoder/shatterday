@@ -153,6 +153,172 @@ namespace Shatterday.Voxel
             Debug.Log($"[SHATTERDAY] shatter pieces meshed in {sw.ElapsedMilliseconds} ms");
         }
 
+        // ─────────────────────────── the finale's shards ───────────────────────────
+        readonly List<GameObject> _shards = new List<GameObject>();
+        readonly List<MeshRenderer> _hiddenChunks = new List<MeshRenderer>();
+
+        [Unity.Burst.BurstCompile]
+        struct ShardMapJob : IJobParallelFor
+        {
+            [ReadOnly] public NativeArray<float3> seeds;
+            [ReadOnly] public NativeArray<byte> density;
+            [WriteOnly] public NativeArray<byte> groups;
+            public int size; public float jag;
+            public void Execute(int i)
+            {
+                if (density[i] == 0) { groups[i] = 255; return; }
+                int x = i % size, y = (i / size) % size, z = i / (size * size);
+                var p = new float3(x, y, z);
+                // a wobbly Voronoi split: the break lines wander like real fractures instead of slicing flat
+                // (one broad octave: a finer one roughened the broken faces into a speckle of core and crust)
+                var w = p + jag * new float3(noise.snoise(p * 0.045f), noise.snoise(p * 0.045f + 31.7f), noise.snoise(p * 0.045f + 71.3f));
+                int best = 0; float bd = float.MaxValue;
+                for (int k = 0; k < seeds.Length; k++) { float d = math.distancesq(w, seeds[k]); if (d < bd) { bd = d; best = k; } }
+                groups[i] = (byte)best;
+            }
+        }
+
+        [Unity.Burst.BurstCompile]
+        struct ChunkShardsJob : IJobParallelFor
+        {
+            [ReadOnly] public NativeArray<byte> density;
+            [ReadOnly] public NativeArray<byte> groups;
+            [WriteOnly] public NativeArray<int> masks;
+            public int size, cpa;
+            public void Execute(int ci)
+            {
+                int cx = ci % cpa, cy = (ci / cpa) % cpa, cz = ci / (cpa * cpa);
+                int x0 = cx * ChunkSize - 1, y0 = cy * ChunkSize - 1, z0 = cz * ChunkSize - 1;
+                int m = 0;
+                for (int z = math.max(0, z0); z <= math.min(size - 1, z0 + ChunkSize + 1); z++)
+                for (int y = math.max(0, y0); y <= math.min(size - 1, y0 + ChunkSize + 1); y++)
+                for (int x = math.max(0, x0); x <= math.min(size - 1, x0 + ChunkSize + 1); x++)
+                {
+                    int i = (z * size + y) * size + x;
+                    if (density[i] > Iso && groups[i] < 31) m |= 1 << groups[i];
+                }
+                masks[ci] = m;
+            }
+        }
+
+        /// <summary>
+        /// The ending: the Grumble splits into a dozen solid shards along wandering fracture lines (one closed mesh
+        /// each, its broken faces glowing like a hot core), replacing the chunk surface until <see cref="ClearShards"/>.
+        /// Returns one renderer per non-empty shard, index = shard id (null when empty).
+        /// </summary>
+        public MeshRenderer[] BuildShards(Vector3[] seedsWorld, float jag = 6f)
+        {
+            var result = new MeshRenderer[seedsWorld.Length];
+            if (_chunks == null || !Density.IsCreated || seedsWorld.Length > 31) return result;
+            ClearShards();
+            var sw = System.Diagnostics.Stopwatch.StartNew();
+            CompleteBakes();
+            int n = Size * Size * Size, cpa = chunksPerAxis, chunks = cpa * cpa * cpa;
+            var groups = new NativeArray<byte>(n, Allocator.TempJob);
+            var seeds = new NativeArray<float3>(seedsWorld.Length, Allocator.TempJob);
+            for (int k = 0; k < seedsWorld.Length; k++) seeds[k] = (float3)WorldToVoxel(seedsWorld[k]);
+            var masks = new NativeArray<int>(chunks, Allocator.TempJob);
+            var h = new ShardMapJob { seeds = seeds, density = Density, groups = groups, size = Size, jag = jag }.Schedule(n, 8192);
+            new ChunkShardsJob { density = Density, groups = groups, masks = masks, size = Size, cpa = cpa }.Schedule(chunks, 4, h).Complete();
+
+            var work = new List<(int ci, int g)>();
+            for (int ci = 0; ci < chunks; ci++)
+                for (int g = 0; g < seedsWorld.Length; g++)
+                    if ((masks[ci] & (1 << g)) != 0) work.Add((ci, g));
+
+            var V = new List<Vector3>[seedsWorld.Length]; var N = new List<Vector3>[seedsWorld.Length];
+            var C = new List<Color32>[seedsWorld.Length]; var U = new List<Vector2>[seedsWorld.Length];
+            var B = new List<Vector2>[seedsWorld.Length]; var I = new List<int>[seedsWorld.Length];
+            int cells = SurfaceNetsJob.CN * SurfaceNetsJob.CN * SurfaceNetsJob.CN;
+            const int Batch = 48;
+            var jobs = new SurfaceNetsJob[Batch];
+            var handles = new NativeArray<JobHandle>(Batch, Allocator.Temp);
+            for (int start = 0; start < work.Count; start += Batch)
+            {
+                int cnt = Mathf.Min(Batch, work.Count - start);
+                for (int k = 0; k < cnt; k++)
+                {
+                    var (ci, g) = work[start + k];
+                    jobs[k] = new SurfaceNetsJob
+                    {
+                        density = Density, material = Material, wear = Wear, palette = _palette, size = Size, closed = 2,
+                        groupMap = groups, group = g, chunkMin = _chunks[ci].Min, voxelSize = voxelSize,
+                        vertices = new NativeList<float3>(2048, Allocator.TempJob), normals = new NativeList<float3>(2048, Allocator.TempJob),
+                        colors = new NativeList<Color32>(2048, Allocator.TempJob), indices = new NativeList<int>(2048, Allocator.TempJob),
+                        uvs = new NativeList<float2>(2048, Allocator.TempJob), bary = new NativeList<float2>(2048, Allocator.TempJob),
+                        crystals = new NativeList<float4>(16, Allocator.TempJob), crystalNormals = new NativeList<float3>(16, Allocator.TempJob),
+                        cellVerts = new NativeArray<float3>(cells, Allocator.TempJob), cellValid = new NativeArray<byte>(cells, Allocator.TempJob),
+                        cellAO = new NativeArray<float>(cells, Allocator.TempJob), cellNormals = new NativeArray<float3>(cells, Allocator.TempJob),
+                        cellColors = new NativeArray<Color32>(cells, Allocator.TempJob),
+                    };
+                    handles[k] = jobs[k].Schedule();
+                }
+                JobHandle.ScheduleBatchedJobs();
+                JobHandle.CompleteAll(handles.GetSubArray(0, cnt));
+                for (int k = 0; k < cnt; k++)
+                {
+                    var j = jobs[k];
+                    int g = work[start + k].g;
+                    if (j.vertices.Length > 0)
+                    {
+                        V[g] ??= new List<Vector3>(); N[g] ??= new List<Vector3>(); C[g] ??= new List<Color32>();
+                        U[g] ??= new List<Vector2>(); B[g] ??= new List<Vector2>(); I[g] ??= new List<int>();
+                        var off = (Vector3)_chunks[work[start + k].ci].transform.localPosition;
+                        int b0 = V[g].Count;
+                        for (int q = 0; q < j.vertices.Length; q++) { V[g].Add((Vector3)j.vertices[q] + off); N[g].Add(j.normals[q]); C[g].Add(j.colors[q]); U[g].Add(j.uvs[q]); B[g].Add(j.bary[q]); }
+                        for (int q = 0; q < j.indices.Length; q++) I[g].Add(j.indices[q] + b0);
+                    }
+                    j.vertices.Dispose(); j.normals.Dispose(); j.colors.Dispose(); j.indices.Dispose(); j.uvs.Dispose(); j.bary.Dispose();
+                    j.crystals.Dispose(); j.crystalNormals.Dispose();
+                    j.cellVerts.Dispose(); j.cellValid.Dispose(); j.cellAO.Dispose(); j.cellNormals.Dispose(); j.cellColors.Dispose();
+                }
+            }
+            handles.Dispose();
+            groups.Dispose(); seeds.Dispose(); masks.Dispose();
+
+            for (int g = 0; g < seedsWorld.Length; g++)
+            {
+                if (V[g] == null || V[g].Count == 0) continue;
+                var go = new GameObject("Shard " + g);
+                go.layer = gameObject.layer;
+                go.transform.SetParent(transform, false);
+                var mesh = new Mesh { name = go.name, indexFormat = IndexFormat.UInt32 };
+                mesh.SetVertices(V[g]); mesh.SetNormals(N[g]); mesh.SetColors(C[g]); mesh.SetUVs(0, U[g]); mesh.SetUVs(1, B[g]);
+                mesh.SetTriangles(I[g], 0);
+                mesh.RecalculateBounds();
+                go.AddComponent<MeshFilter>().sharedMesh = mesh;
+                var mr = go.AddComponent<MeshRenderer>();
+                mr.sharedMaterial = terrainMaterial;
+                mr.shadowCastingMode = ShadowCastingMode.On;
+                result[g] = mr;
+                _shards.Add(go);
+            }
+            // the open surface goes: the shards are the Grumble now
+            foreach (var ch in _chunks)
+            {
+                if (!ch) continue;
+                var mr = ch.GetComponent<MeshRenderer>();
+                if (mr && mr.enabled) { mr.enabled = false; _hiddenChunks.Add(mr); }
+            }
+            Debug.Log($"[SHATTERDAY] {_shards.Count} shards meshed from {work.Count} chunk pieces in {sw.ElapsedMilliseconds} ms");
+            return result;
+        }
+
+        /// <summary>Back from the ending: the shards go and the chunk surface comes back.</summary>
+        public void ClearShards()
+        {
+            foreach (var go in _shards)
+            {
+                if (!go) continue;
+                var mf = go.GetComponent<MeshFilter>();
+                if (mf && mf.sharedMesh) Destroy(mf.sharedMesh);
+                Destroy(go);
+            }
+            _shards.Clear();
+            foreach (var mr in _hiddenChunks) if (mr) mr.enabled = true;
+            _hiddenChunks.Clear();
+        }
+
         /// <summary>Back from the ending: the normal open surface, with colliders.</summary>
         public void RebuildSurface()
         {
@@ -388,6 +554,7 @@ namespace Shatterday.Voxel
                 jobs[k] = new SurfaceNetsJob
                 {
                     density = Density, material = Material, wear = Wear, palette = _palette, size = Size, closed = _closed ? 1 : 0,
+                    groupMap = Wear, group = 0,
                     chunkMin = ch.Min, voxelSize = voxelSize,
                     vertices = ch.Verts, normals = ch.Norms, colors = ch.Cols, indices = ch.Idx, uvs = ch.UVs, bary = ch.Bary,
                     crystals = ch.Crystals, crystalNormals = ch.CrystalNormals,
