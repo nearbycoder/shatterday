@@ -61,6 +61,7 @@ After v1.0.0 the goal moved up: the game should look, run and feel like a top-ti
 | eval14 | 63 | **73.6** | 20.0 | 15.0 | 15.0 | 15.0 | 3.0 | 5.6 |
 | eval15 | 67 | **74.4** | 20.0 | 15.0 | 15.0 | 15.0 | 2.5 | 6.9 |
 | eval16 | 71 | **70.8** | 20.0 | 15.0 | 15.0 | 15.0 | 1.5 | 4.3 |
+| eval17 | 75 | **74.5** | 20.0 | 15.0 | 15.0 | 15.0 | 3.5 | 6.0 |
 
 \* eval8: an outside ffmpeg job at 900% CPU during the bot run. † eval11: hitch bursts that a re-run reproduced (pass 53). ‡ eval12: 27 hitches in five bursts, with an outside Chromium at about 1000% CPU and no memory stalls in vmstat.
 
@@ -221,6 +222,35 @@ Then the brief changed: "Do 10 more rounds of performance and quality optimizing
 - **There is a cliff after the drill** (the laser costs $15,000).
 - **Nothing is at stake:** being caught in an event "has no visible cost".
 - **Numbers contradict each other:** the hub's "+416 m³ yesterday" against the report's "Rock dug by Pip 161 m³", and 110 units brought home against 55 banked.
+
+## What eval17 said (after pass 75)
+
++3.7, a new best (eval15 had 74.4). **The automated half held at 65 of 65:**
+- **Performance:** 0 hitches, 4.01 ms average frame, 8.1 ms at the 99th percentile, 0 garbage collections.
+- **Stability:** 0 errors, the camera never inside rock, no overlapping text.
+- **Feel:** a median 0.8 s between rewards, and something worth buying on 4 of 4 mornings.
+
+Both critics scored higher.
+
+**Visual critic: 4.25 → 5** (lighting 5, materials 4, characters 5, effects 4, ui 6, composition 5, world 5).
+- **The terrain is washed out:** haze, bloom and flat ambient light, no occlusion in pits, and caves as flat purple as the surface.
+- **The rock is flat facets with blurry tint splotches.** The planet's texture is blocky.
+- **Debris renders as dark dithered blocks** (07_popper, 07a, d2_s028).
+- **Effects are soft blobs:** the popper blast, a sun that reads as a fuzzy sprite, a shatter with no flash.
+- **Scripted cameras still fail:** in rock (08_look_back), Pip hidden (07a, 13, 14, 15c, 16), a ghostly lander (04_on_pad).
+- **The HUD is crowded,** marker text is tiny (SPROUT-1 yellow on yellow), and the minimap has no terrain.
+- **The hub is sparse.** Buddy Hutch, Logbook and Garden Deck frame a plant, a telescope and a console instead of their own props.
+
+**Fun critic: 5.4 → 6** (clarity 7, core_feel 6, rewards 6, progression 5, variety 6, onboarding 7, retention 5).
+- **The fantasy of digging deep never happens:** Pip stays 0–5 m down by the pad, and the pouch fills in 15 s.
+- **The Grumble doesn't visibly shrink,** and every sim profile wins with weeks to spare: the clock has no teeth.
+- **Mornings offer about one small stat bump.**
+- **Dead stretches on worthless rock:** the longest gap between rewards is 21.6 s, and day 3 earned $44.
+- **Events rarely threaten:** the bot is sheltered in almost every event frame.
+- **Numbers disagree:** 230 m³ in the shift report against "+1,906 m³ yesterday" the next morning.
+- **The shift report is a spreadsheet,** with the Grumble hidden behind it.
+
+Passes 76–81 already cover most of this. They ran in parallel, one child thread per pass, and got eval17's points while they worked.
 
 ## What eval16 said (after pass 71)
 
@@ -450,6 +480,19 @@ A first run of this eval was thrown away. Pass 60's first squeezed-text audit me
 | eval8 | 65.4 (≈69.4 on a quiet machine) | 59.6 | 4.25 | 5.4 |
 | eval9 | 70.2 | 64.2 | 4.5 | 5.4 |
 | eval10 | 71.0 | 64.0 | 4.1 | 6.0 |
+
+## Plan for 76–81 (from eval16 and eval17)
+
+Six passes, run in parallel: one child thread and git worktree each, taking turns on the shared GPU through a lock.
+
+| Pass | Theme |
+|---|---|
+| 76 | Event two-shots: Pip and the threat share the frame; the camera never loses Pip |
+| 77 | A HUD you can read: no overlapping labels, nothing on Pip, outlined pickup text |
+| 78 | Rock that reads as rock: strata, crevices and tunnel light instead of haze; no dither blocks |
+| 79 | The ending holds together, and Pip has a face |
+| 80 | Every find is an upgrade: ore prices in order, the drill-to-laser gap bridged, new events in the first five days |
+| 81 | A hub that looks made: dressed station props, and every station camera on its own subject |
 
 ## Plan for 72–75 (from eval15)
 
