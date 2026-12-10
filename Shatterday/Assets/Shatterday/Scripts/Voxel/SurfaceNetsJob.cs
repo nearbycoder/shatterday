@@ -311,15 +311,16 @@ namespace Shatterday.Voxel
         }
 
         /// <summary>
-        /// Freshly broken rock: darker and a little richer than the sun-bleached crust, so a crater reads as a
-        /// hole at a glance. w is 0 (weathered) .. 1 (just dug).
+        /// Freshly broken rock: darker and cooler than the sun-bleached crust, so a crater reads as a hole carved
+        /// into stone at a glance. w is 0 (weathered) .. 1 (just dug). (It used to be "richer": more saturated and
+        /// warm, which on the sandy crust made every crater an orange-brown glow, and from orbit a burn smudge.)
         /// </summary>
         static Color32 Broken(Color32 c, float w)
         {
             if (w <= 0.004f) return c;
             float3 col = new float3(c.r, c.g, c.b);
             float lum = math.dot(col, new float3(0.3f, 0.59f, 0.11f));
-            float3 rich = math.lerp(new float3(lum), col, 1.25f) * new float3(0.6f, 0.56f, 0.62f);
+            float3 rich = math.lerp(new float3(lum), col, 0.85f) * new float3(0.58f, 0.56f, 0.68f);
             col = math.lerp(col, rich, math.smoothstep(0f, 1f, w));
             col = math.clamp(col, 0f, 255f);
             return new Color32((byte)col.x, (byte)col.y, (byte)col.z, c.a);

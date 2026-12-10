@@ -68,7 +68,8 @@ namespace Shatterday.Visual
 
             // depth fog (custom, in the toon shader): far rock sinks into the violet of space
             Shader.SetGlobalColor("_SDFogColor", new Color(0.13f, 0.1f, 0.26f));
-            Shader.SetGlobalVector("_SDFog", new Vector4(60f, 380f, 0.45f, 0f));
+            // (lighter and later than it was, 60-380 m at 45%: from the gameplay lens the far crust read as "pastel fog")
+            Shader.SetGlobalVector("_SDFog", new Vector4(70f, 420f, 0.38f, 0f));
             Shader.SetGlobalVector("_GrumbleCenter", Vector3.zero);
 
             var sky = AssetRegistry.Instance.skybox;
@@ -88,10 +89,13 @@ namespace Shatterday.Visual
             v.isGlobal = true;
             v.priority = 1;
             var p = ScriptableObject.CreateInstance<VolumeProfile>();
+            // bloom is for things that glow (FX, the sun, ore), not for sunlit ground: at threshold 0.9 every lit
+            // pastel facet was over it and the whole frame wore a milky veil ("washed out by heavy haze and bloom",
+            // eval16 and eval17)
             var bloom = p.Add<Bloom>(true);
-            bloom.threshold.Override(0.9f);
-            bloom.intensity.Override(0.85f);
-            bloom.scatter.Override(0.7f);
+            bloom.threshold.Override(1.08f);
+            bloom.intensity.Override(0.6f);
+            bloom.scatter.Override(0.62f);
             var tone = p.Add<Tonemapping>(true);
             tone.mode.Override(TonemappingMode.Neutral);
             var ca = p.Add<ColorAdjustments>(true);
@@ -159,17 +163,25 @@ namespace Shatterday.Visual
             var planet = new GameObject("Planet");
             planet.transform.SetParent(root, false);
             planet.transform.localScale = Vector3.one * radius;
-            planet.AddComponent<MeshFilter>().sharedMesh = PlanetMesh(4);
+            planet.AddComponent<MeshFilter>().sharedMesh = PlanetMesh(5);
             var mr = planet.AddComponent<MeshRenderer>();
-            var m = Mats.VertexToon();
-            m.SetFloat("_Bands", 3);
-            m.SetFloat("_VertexEmission", 2.2f);
+            // its own little shader paints the continents per pixel from the fields in UV0 (crisp coasts); the old
+            // per-facet colours are kept in the mesh as the fallback for the Toon shader
+            var planetShader = Resources.Load<Shader>("Shaders/Planet");
+            Material m;
+            if (planetShader != null && planetShader.isSupported) m = new Material(planetShader);
+            else
+            {
+                m = Mats.VertexToon();
+                m.SetFloat("_Bands", 3);
+                m.SetFloat("_VertexEmission", 2.2f);
+                m.SetFloat("_FogStrength", 0f);   // a backdrop: keep it out of the depth fog so it stays crisp
+            }
             m.SetColor("_RimColor", new Color(0.62f, 0.86f, 1f));
             m.SetFloat("_RimStrength", 0.8f);
             m.SetFloat("_RimPower", 2.2f);
             m.SetColor("_ShadowTint", new Color(0.36f, 0.38f, 0.66f));
-            m.SetFloat("_FogStrength", 0f);   // a backdrop: keep it out of the depth fog so it stays crisp
-            m.name = "Hollyhock (Toon)";
+            m.name = "Hollyhock";
             mr.sharedMaterial = m;
             mr.shadowCastingMode = ShadowCastingMode.Off;
             mr.receiveShadows = false;
@@ -195,7 +207,12 @@ namespace Shatterday.Visual
             return root;
         }
 
-        /// <summary>An icosphere (radius 1), one colour per face so the continents read as crisp low-poly shapes.</summary>
+        /// <summary>
+        /// An icosphere (radius 1) with flat-shaded facets. Each corner carries the continent fields (height, bloom,
+        /// latitude) in UV0 for the Planet shader, which cuts the coasts per pixel; one flat colour per face read as
+        /// "a blocky, pixelated continent texture" (eval16, eval17). Vertex colours keep the old per-face paint as a
+        /// fallback. 5 subdivisions is 20k faces, one mesh drawn once.
+        /// </summary>
         static Mesh PlanetMesh(int subdivisions)
         {
             float t = (1f + Mathf.Sqrt(5f)) / 2f;
@@ -233,31 +250,38 @@ namespace Shatterday.Visual
             }
             var verts = new Vector3[f.Count];
             var cols = new Color[f.Count];
+            var fields = new Vector4[f.Count];
             var tris = new int[f.Count];
+            var corner = new Vector4[v.Count];
+            for (int i = 0; i < v.Count; i++) corner[i] = PlanetFields(v[i]);
             for (int i = 0; i < f.Count; i += 3)
             {
-                var d = (v[f[i]] + v[f[i + 1]] + v[f[i + 2]]).normalized;
-                var c = PlanetColor(d);
+                var c = PlanetColor(PlanetFields((v[f[i]] + v[f[i + 1]] + v[f[i + 2]]).normalized));
                 for (int k = 0; k < 3; k++)
                 {
                     verts[i + k] = v[f[i + k]];
                     cols[i + k] = c;
+                    fields[i + k] = corner[f[i + k]];
                     tris[i + k] = i + k;
                 }
             }
             var mesh = new Mesh { name = "Hollyhock" };
-            mesh.vertices = verts; mesh.colors = cols; mesh.triangles = tris;
+            mesh.vertices = verts; mesh.colors = cols; mesh.SetUVs(0, fields); mesh.triangles = tris;
             mesh.RecalculateNormals();
             mesh.RecalculateBounds();
             return mesh;
         }
 
-        static Color PlanetColor(Vector3 d)
+        /// <summary>The continent fields at a point on the unit sphere: height, flower bloom, latitude.</summary>
+        static Vector4 PlanetFields(Vector3 d)
+            => new Vector4(Fbm(d * 2.1f + new Vector3(3.1f, 7.7f, 1.3f)), Fbm(d * 4.3f + new Vector3(11f, 2f, 5f)), Mathf.Abs(d.y), 0f);
+
+        /// <summary>The same paint as the Planet shader (keep the thresholds in step), for the fallback.</summary>
+        static Color PlanetColor(Vector4 fld)
         {
-            float h = Fbm(d * 2.1f + new Vector3(3.1f, 7.7f, 1.3f));
-            float bloom = Fbm(d * 4.3f + new Vector3(11f, 2f, 5f));
+            float h = fld.x, bloom = fld.y;
             Color c;
-            if (Mathf.Abs(d.y) > 0.88f - (h - 0.5f) * 0.2f) c = new Color(0.95f, 0.97f, 1f);           // ice caps
+            if (fld.z > 0.88f - (h - 0.5f) * 0.2f) c = new Color(0.95f, 0.97f, 1f);                     // ice caps
             else if (h < 0.44f) c = new Color(0.25f, 0.55f, 0.78f);                                     // deep sea
             else if (h < 0.52f) c = new Color(0.38f, 0.74f, 0.82f);                                     // shallows
             else if (h < 0.545f) c = new Color(0.98f, 0.88f, 0.62f);                                    // beaches

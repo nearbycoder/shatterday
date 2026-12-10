@@ -40,9 +40,12 @@ namespace Shatterday.Visual
             Shader.SetGlobalVectorArray(DigScarId, _scar);      // fixes the arrays' size for the shader
             Shader.SetGlobalVectorArray(DigScarSId, _scarS);
             _chips = new[] { RockChip(11), RockChip(23), RockChip(37) };
-            // chips flying at the lens dissolve before they turn into frame-filling slabs
-            var chipMat = new Material(Mats.ParticleVertex) { name = "Debris (near fade)" };
+            // chips flying at the lens shrink into their own centre before they turn into frame-filling slabs (they
+            // used to dissolve in a screen-door dither, which read as "checker quads" and "dark dithered blocks",
+            // eval16/eval17; ShrinkStreams hands the shader each particle's centre and size)
+            var chipMat = new Material(Mats.ParticleVertex) { name = "Debris (near shrink)" };
             chipMat.SetFloat("_NearFade", 1.8f);
+            chipMat.SetFloat("_NearShrink", 1f);
             _debris = MakeSystem("Debris", chipMat, true, 900);
             var pullGo = new GameObject("DebrisPull");
             pullGo.transform.SetParent(transform, false);
@@ -100,14 +103,33 @@ namespace Shatterday.Visual
             // ore gems: little glowing crystals that tumble from the vein into Pip's pouch
             // (they dissolve at the lens: a bank toss from Pip to the Teacup used to sail past the camera as
             // frame-filling flat cream slabs)
-            var gemMat = new Material(Mats.ParticleVertex) { name = "Gems (near fade)" };
+            var gemMat = new Material(Mats.ParticleVertex) { name = "Gems (near shrink)" };
             gemMat.SetFloat("_NearFade", 2.4f);
+            gemMat.SetFloat("_NearShrink", 1f);
             _gems = MakeSystem("Gems", gemMat, true, 400);
+            ShrinkStreams(_debris); ShrinkStreams(_boulders); ShrinkStreams(_digChunks); ShrinkStreams(_gems);
             var gr = _gems.GetComponent<ParticleSystemRenderer>();
             gr.SetMeshes(new[] { GemMesh() });
             var glv = _gems.limitVelocityOverLifetime; glv.enabled = false;
             var gsol = _gems.sizeOverLifetime;
             gsol.size = new ParticleSystem.MinMaxCurve(1f, new AnimationCurve(new Keyframe(0, 0.4f), new Keyframe(0.15f, 1.15f), new Keyframe(0.75f, 1f), new Keyframe(1, 0.15f)));
+        }
+
+        // Mesh particles are baked in world space, so the Toon shader's near-shrink (mode 1) needs each particle's
+        // centre and size per vertex in TEXCOORD2, where props carry their anchor. UV..UV4 fill TEXCOORD0-1 (unused by
+        // these materials) so Center lands in TEXCOORD2.xyz and Size.x in TEXCOORD2.w.
+        static readonly List<ParticleSystemVertexStream> ShrinkStreamList = new List<ParticleSystemVertexStream>
+        {
+            ParticleSystemVertexStream.Position, ParticleSystemVertexStream.Normal, ParticleSystemVertexStream.Color,
+            ParticleSystemVertexStream.UV, ParticleSystemVertexStream.UV2, ParticleSystemVertexStream.UV3, ParticleSystemVertexStream.UV4,
+            ParticleSystemVertexStream.Center, ParticleSystemVertexStream.SizeX,
+        };
+
+        static void ShrinkStreams(ParticleSystem ps)
+        {
+            var r = ps.GetComponent<ParticleSystemRenderer>();
+            r.enableGPUInstancing = false;      // the CPU-baked path is the one that carries custom streams
+            r.SetActiveVertexStreams(ShrinkStreamList);
         }
 
         /// <summary>A long hexagonal bipyramid, about one unit tall: an ore gem.</summary>
@@ -271,6 +293,8 @@ namespace Shatterday.Visual
         public const int ScarCount = 12;
         public const float ScarLife = 30f;
         static readonly int DigScarId = Shader.PropertyToID("_DigScar"), DigScarSId = Shader.PropertyToID("_DigScarS");
+        // the strongest new-bite flare (0 = none): the Toon shader skips its 12-scar loop on every terrain pixel when 0
+        static readonly int DigFlareOnId = Shader.PropertyToID("_DigFlareOn");
         readonly Vector4[] _scar = new Vector4[ScarCount], _scarS = new Vector4[ScarCount];
         readonly float[] _scarT = new float[ScarCount];
         bool _scarsLive;
@@ -299,12 +323,14 @@ namespace Shatterday.Visual
             i._scarsLive = false;
             Shader.SetGlobalVectorArray(DigScarId, i._scar);
             Shader.SetGlobalVectorArray(DigScarSId, i._scarS);
+            Shader.SetGlobalFloat(DigFlareOnId, 0f);
         }
 
         void StepScars()
         {
             if (!_scarsLive) return;
             bool any = false;
+            float flare = 0f;
             for (int k = 0; k < ScarCount; k++)
             {
                 if (_scar[k].w <= 0f) { _scarS[k].x = 0f; continue; }
@@ -314,10 +340,12 @@ namespace Shatterday.Visual
                 // a fresh bite flares bright for a beat, then settles to the paler inside rock
                 _scarS[k].x = st * st * (3f - 2f * st);
                 _scarS[k].y = Mathf.Clamp01(1f - age / 0.5f);
+                flare = Mathf.Max(flare, _scarS[k].y);
                 any = true;
             }
             Shader.SetGlobalVectorArray(DigScarId, _scar);
             Shader.SetGlobalVectorArray(DigScarSId, _scarS);
+            Shader.SetGlobalFloat(DigFlareOnId, flare);
             _scarsLive = any;
         }
 
@@ -392,6 +420,7 @@ namespace Shatterday.Visual
             for (int k = 0; k < ScarCount; k++) { _scar[k] = Vector4.zero; _scarS[k] = Vector4.zero; }
             Shader.SetGlobalVectorArray(DigScarId, _scar);
             Shader.SetGlobalVectorArray(DigScarSId, _scarS);
+            Shader.SetGlobalFloat(DigFlareOnId, 0f);
             _scarsLive = false;
         }
 
