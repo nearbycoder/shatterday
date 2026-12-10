@@ -335,9 +335,11 @@ namespace Shatterday.Game
             // (under the white flash) the Grumble splits along wandering fracture lines into a dozen solid shards,
             // each a closed piece of rock whose broken faces glow like a hot core, and they fly apart in a wave from
             // its face. (Chunk-closed pieces read as "a Rubik's cube"; open shells with lit backs as "paper-thin".)
-            var seeds = Shatter.Seeds(c, R);
+            // The face sits on one big boulder of its own and rides it (pass 79): it used to fly off as a loose group and
+            // an eyeball hung alone in space.
+            var seeds = Shatter.Seeds(c, R, GrumbleFace.FaceDir);
             var shards = World.BuildShards(seeds);
-            _shatter = Shatter.Begin(shards, seeds, World.transform, Face.transform, c, GrumbleFace.FaceDir);
+            _shatter = Shatter.Begin(shards, seeds, World, Face, c, GrumbleFace.FaceDir);
             Cracks.gameObject.SetActive(false);
             FX.Flash(c, new Color(1f, 0.8f, 0.45f, 1f), 150f, 2.8f);
             FX.Flash(c, new Color(1f, 0.95f, 0.8f, 1f), 70f, 3.6f);

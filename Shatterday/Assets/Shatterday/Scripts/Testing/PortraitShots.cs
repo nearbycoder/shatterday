@@ -66,6 +66,8 @@ namespace Shatterday.Testing
             go.transform.SetPositionAndRotation(pos, Quaternion.LookRotation(d, Vector3.up));
             foreach (var c in go.GetComponentsInChildren<Collider>(true)) Destroy(c);
             foreach (var a in go.GetComponentsInChildren<Animator>(true)) a.Update(0f);
+            // Pip in the clear visor glass the game uses (Mats.Spawn alone gives the milky 25% shell that hid the face)
+            if (model == "Pip") PipVisual.HeroMaterials(go.transform);
             yield return null;
             var b = new Bounds(pos, Vector3.zero); bool any = false;
             foreach (var r in go.GetComponentsInChildren<Renderer>(true)) { if (!any) { b = r.bounds; any = true; } else b.Encapsulate(r.bounds); }

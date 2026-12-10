@@ -28,6 +28,8 @@ namespace Shatterday.Visual
         {
             public Transform t;
             public float ax, ay, sink, size;
+            /// <summary>Half the piece's width in metres (the mouth, the brows): it's seated on the highest rock under it.</summary>
+            public float halfWidth;
             public bool placed, radial;
             public Vector3 basePos, dir;
             public float hide;
@@ -77,6 +79,8 @@ namespace Shatterday.Visual
         Quaternion[] _gazeRot = { Quaternion.identity, Quaternion.identity };
 
         public float Worry => _worry;
+        /// <summary>The ending has the pieces riding the shards (<see cref="Shatter"/>): don't sink or move them here.</summary>
+        public bool Shattering { get; set; }
 
         public static GrumbleFace Create(Transform parent, VoxelWorld world, GameSession session)
         {
@@ -98,6 +102,9 @@ namespace Shatterday.Visual
             _browR = MakePiece("GrumbleBrow", 15.5f, 26f, -0.2f, 14f);
             if (_browL?.t) _browL.t.localScale *= 1.35f;
             if (_browR?.t) _browR.t.localScale *= 1.35f;
+            // a brow is 4 model units long (pass 79: seated across its width, see Reproject)
+            if (_browL != null) _browL.halfWidth = 2f * Scale * 1.35f * 0.9f;
+            if (_browR != null) _browR.halfWidth = 2f * Scale * 1.35f * 0.9f;
             // the brow model shares the lids' mauve, so on a pink-and-sage face the glower got lost: ink them darker
             var browMat = Mats.Toon(new Color(0.24f, 0.13f, 0.2f));
             foreach (var b in new[] { _browL, _browR })
@@ -108,6 +115,7 @@ namespace Shatterday.Visual
             if (_mouth?.t)
             {
                 _mouth.t.localScale *= 1.4f;
+                _mouth.halfWidth = 1.75f * Scale * 1.4f * 0.9f;   // the smug smirk spans x -1.7..1.85: ~22 m across
                 foreach (var r in _mouth.t.GetComponentsInChildren<Renderer>(true))
                 {
                     var ms = r.sharedMaterials;
@@ -191,7 +199,7 @@ namespace Shatterday.Visual
 
         static Mesh _crystal;
         /// <summary>Unit crystal: hexagonal prism (radius 0.5, height 0.72) capped by a six-sided point, flat-shaded.</summary>
-        static Mesh CrystalMesh
+        internal static Mesh CrystalMesh
         {
             get
             {
@@ -232,11 +240,35 @@ namespace Shatterday.Visual
                 if (!p.placed) continue;
                 // blend the piece's facing between the face direction and its own radial so it reads as one face
                 var fwd = p.radial ? dir : Vector3.Slerp(FaceDir, dir, 0.5f).normalized;
-                p.basePos = hit - dir * p.sink;
+                p.basePos = hit + dir * (Rise(p, basis, hit, dir) - p.sink);
                 p.dir = dir;
                 holder.SetPositionAndRotation(p.basePos - dir * (p.hide * p.size * 1.1f), Quaternion.LookRotation(fwd, basis * Vector3.up));
             }
             _mood = -1;
+        }
+
+        /// <summary>
+        /// How far a wide piece (the mouth, the brows) has to come out so no bump beside its middle swallows part of it:
+        /// the surface is sampled at half and full width each side and the piece sits on the highest point (pass 79).
+        /// Seated on the centre alone, a bump buried the middle of the 22 m smile, so it read as a dash and a hook on
+        /// the hub view and, once the face rode its boulder in the ending, as a broken stroke.
+        /// </summary>
+        float Rise(Piece p, Quaternion basis, Vector3 hit, Vector3 dir)
+        {
+            if (p.halfWidth <= 0f) return 0f;
+            float r = Mathf.Max(5f, (hit - world.Center).magnitude * Mathf.Cos(p.ay * Mathf.Deg2Rad));
+            float da = p.halfWidth / r * Mathf.Rad2Deg;
+            float rise = 0f;
+            for (int s = -2; s <= 2; s++)
+            {
+                if (s == 0) continue;
+                var d2 = basis * (Quaternion.Euler(-p.ay, p.ax + da * s * 0.5f, 0) * Vector3.forward);
+                var h2 = world.SurfacePoint(d2);
+                if ((h2 - world.Center).sqrMagnitude <= 4f) continue;
+                rise = Mathf.Max(rise, Vector3.Dot(h2 - hit, dir));
+            }
+            // never float off the rock: past a few metres the piece would hang in front of a dip
+            return Mathf.Min(rise, 4f);
         }
 
         static float Sq(float x) => x * x;
@@ -294,7 +326,7 @@ namespace Shatterday.Visual
             Vector3? lt = lookTarget?.Invoke();
             foreach (var p in _all)
             {
-                if (p?.t == null || !p.placed) continue;
+                if (p?.t == null || !p.placed || Shattering) continue;
                 float want = lt.HasValue && (lt.Value - p.basePos).sqrMagnitude < Sq(p.size * 0.5f + ShyDistance) ? 1f : 0f;
                 if (Mathf.Approximately(want, p.hide)) continue;
                 p.hide = Mathf.MoveTowards(p.hide, want, Time.deltaTime * 1.2f);

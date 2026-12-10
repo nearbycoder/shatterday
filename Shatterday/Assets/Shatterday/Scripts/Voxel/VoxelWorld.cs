@@ -304,6 +304,24 @@ namespace Shatterday.Voxel
             return result;
         }
 
+        /// <summary>
+        /// The shard <see cref="BuildShards"/> puts the voxel at this world point in: the same wobbly Voronoi split as
+        /// <c>ShardMapJob</c>, so things stuck on the rock (the Grumble's face) can ride the piece they sit on.
+        /// </summary>
+        public int ShardOf(Vector3 world, Vector3[] seedsWorld, float jag = 6f)
+        {
+            var v = WorldToVoxel(world);
+            var p = new float3(Mathf.Round(v.x), Mathf.Round(v.y), Mathf.Round(v.z));
+            var w = p + jag * new float3(noise.snoise(p * 0.045f), noise.snoise(p * 0.045f + 31.7f), noise.snoise(p * 0.045f + 71.3f));
+            int best = -1; float bd = float.MaxValue;
+            for (int k = 0; k < seedsWorld.Length; k++)
+            {
+                float d = math.distancesq(w, (float3)WorldToVoxel(seedsWorld[k]));
+                if (d < bd) { bd = d; best = k; }
+            }
+            return best;
+        }
+
         /// <summary>Back from the ending: the shards go and the chunk surface comes back.</summary>
         public void ClearShards()
         {
