@@ -248,7 +248,10 @@ namespace Shatterday.UI
             double before = hist.Count >= 2 ? hist[hist.Count - 2].remaining : S.S.initialVolume;
             double after = hist.Count >= 1 ? hist[hist.Count - 1].remaining : S.S.initialVolume;
             string total = Pct(dd * 100f);
-            double dentM3 = hist.Count >= 1 && after > 0 && before > 0 ? before - after : 0;
+            // the shift's own dent (what the report called "Dug away today"); differencing two days' end volumes also
+            // counted the rim bites carved in between (eval17: a 230 m³ report, then "+1,906 m³ yesterday")
+            double dentM3 = hist.Count >= 1 && hist[hist.Count - 1].dent > 0 ? hist[hist.Count - 1].dent
+                : hist.Count >= 1 && after > 0 && before > 0 ? before - after : 0;
             _odoSub.text = stage >= th.Length ? $"{total} dug away · let's finish it!"
                 : dentM3 >= 1 ? $"+{dentM3:N0} m³ yesterday · next crack in {nextAt}"
                 : $"next crack in {nextAt}";
@@ -537,12 +540,16 @@ namespace Shatterday.UI
         // ─────────────────────────── stations ───────────────────────────
         void RenderTrade()
         {
-            Tabs(t => t == "sell" ? S.StockValue() > 0 : GroupAffordable("market"), ("sell", "Sell ore"), ("market", "Market upgrades"));
+            // the market tab waits until something in it unlocks (Polish comes with the drill): a day-1 tab of locked
+            // cards read as clutter (eval16: "hide hub tabs until they unlock")
+            bool market = S.Data.upgrades.Any(u => u.group == "market" && S.Requirement(u));
+            if (market) Tabs(t => t == "sell" ? S.StockValue() > 0 : GroupAffordable("market"), ("sell", "Sell ore"), ("market", "Market upgrades"));
+            else Tabs(("sell", "Sell ore"));
             if (_tab == "market") { Group("market"); return; }
             var top = El("row", _modalBody);
             long all = S.StockValue();
-            var hint = Text("Prices drop as you sell a lot of one ore. They recover overnight.", "small grow", top);
-            hint.style.whiteSpace = WhiteSpace.Normal;
+            var board = Text("Mossby's price board", "h3 gold grow", top, true);
+            board.style.marginLeft = 4;
             var sellAll = Btn(all > 0 ? $"Sell everything  {Money(all)}" : "Nothing to sell", () =>
             {
                 long got = S.SellAll();
@@ -551,13 +558,41 @@ namespace Shatterday.UI
                 RefreshTop(); RenderStation();
             }, "btn teal", top);
             sellAll.SetEnabled(all > 0);
+            // the explanation on its own line under the button: in the row beside it the wrapped text still sized
+            // the row to one long line and pushed the panel into a sideways scroll
+            var hint = Text("Prices drift every day (▲ up, ▼ down) and dip when you sell a lot of one ore. They recover overnight.", "small", _modalBody);
+            hint.style.whiteSpace = WhiteSpace.Normal;
+            hint.style.marginLeft = 4; hint.style.marginBottom = 4;
 
-            for (int i = 0; i < S.OreCount; i++)
+            // Mossby's price board, cheapest first: every ore found so far, then the next few still to find, so the
+            // ladder a new ore climbs is on the wall (eval16: "NEW ORE! Frostcandy pays $2, less than Pebblite")
+            int peb = S.Data.OreIndex("pebblite");
+            float basis = peb >= 0 ? Mathf.Max(0.01f, S.Data.ores[peb].usual) : 1f;
+            int teasers = 0;
+            foreach (int i in Enumerable.Range(0, S.OreCount).OrderBy(k => S.Data.ores[k].usual))
             {
                 var o = S.Data.ores[i];
                 float stock = S.S.oreStock[i];
                 bool seen = S.S.seenOres.Contains(o.id);
-                if (!seen && stock <= 0) continue;
+                string ladder = i == peb ? "" : $" · ×{o.usual / basis:0.#} Pebblite";
+                if (!seen && stock <= 0)
+                {
+                    if (teasers++ >= 3) continue;
+                    var lc = El("card row locked", _modalBody);
+                    var lsw = El(null, lc);
+                    lsw.style.width = 22; lsw.style.height = 22; lsw.style.marginRight = 10;
+                    lsw.style.backgroundColor = new Color(0.45f, 0.42f, 0.52f);
+                    lsw.style.borderTopLeftRadius = lsw.style.borderTopRightRadius = lsw.style.borderBottomLeftRadius = lsw.style.borderBottomRightRadius = 6;
+                    var li = El("col grow", lc);
+                    Text($"{o.name} · not found yet", "h3", li, true);
+                    byte mat = S.MaterialOfOre(i);
+                    int hard = VoxelMaterials.Get(mat).hardness;
+                    var cutter = S.Data.tools.FirstOrDefault(t => t.tier >= hard);
+                    // where to look: the three cheapest ores live in the crust, the rest further down (AsteroidGenerator)
+                    string where = hard > S.ToolTier && cutter != null ? $"cut it with the {cutter.name}" : i < 3 ? "in the crust, near any pad" : "deeper down";
+                    Text($"usually ${o.usual * S.Diff.priceMul:0} each{ladder} · {where}", "tiny", li);
+                    continue;
+                }
                 var card = El("card row", _modalBody);
                 var sw = El(null, card);
                 sw.style.width = 22; sw.style.height = 22; sw.style.marginRight = 10;
@@ -567,7 +602,7 @@ namespace Shatterday.UI
                 Text(o.name, "h3", info, true);
                 var m = S.S.market[i];
                 string trend = m.lastChange > 0.005f ? $"▲ {m.lastChange * 100:0}%" : m.lastChange < -0.005f ? $"▼ {-m.lastChange * 100:0}%" : "steady";
-                var tl = Text($"${S.Price(i):0.0} each today ({trend}) · usual ${o.usual:0}", "tiny", info);
+                var tl = Text($"${S.Price(i):0.0} each today ({trend}) · usual ${o.usual * S.Diff.priceMul:0}{ladder}", "tiny", info);
                 tl.style.color = m.lastChange > 0.005f ? new Color(0.48f, 0.89f, 0.55f) : m.lastChange < -0.005f ? new Color(1f, 0.42f, 0.48f) : new Color(0.96f, 0.94f, 0.89f, 0.65f);
                 Text(Units(stock), "h3", card, true).style.marginRight = 10;
                 int ore = i;
@@ -590,36 +625,104 @@ namespace Shatterday.UI
 
         void RenderWorkbench()
         {
-            Tabs(t => t == "tools" ? (S.NextTool() is ToolDef nt && S.S.money >= nt.price) : t == "upgrades" && GroupAffordable("tools"),
-                ("tools", "Tools"), ("upgrades", "Tool upgrades"), ("poppers", "Poppers"));
-            if (_tab == "upgrades") { Group("tools"); return; }
+            // two tabs: the tool upgrades moved under the tools (eval16 d5_workbench showed the Drill, then a $15,000
+            // Laser against a $619 purse, with the $700-$8,000 steps between them hidden in a second tab)
+            Tabs(t => t == "tools" && ((S.NextTool() is ToolDef nt && S.S.money >= nt.price) || GroupAffordable("tools")),
+                ("tools", "Tools"), ("poppers", "Poppers"));
             if (_tab == "poppers") { RenderPoppers(); return; }
+            var cur = S.CurrentTool;
             var next = S.NextTool();
-            foreach (var t in S.Data.tools)
+            float rateNow = Rate(cur);
+
+            Section("In hand");
+            var hand = El("card row selected", _modalBody);
+            var hi = El("col grow", hand);
+            Text($"{cur.name}  · tier {cur.tier}", "h3", hi, true);
+            Text($"{PerHit(cur):0.#} m³ a hit · {HitsPerSec(cur):0.#} hits/s · reach {cur.reach:0} m · digs {rateNow:0.#} m³/s", "tiny", hi);
+            Text("Equipped", "h3 teal", hand, true);
+
+            if (next != null)
             {
-                bool owned = S.Owns(t.id);
-                bool equipped = S.S.currentTool == t.id;
-                bool isNext = next != null && next.id == t.id;
-                var card = El("card row" + (equipped ? " selected" : owned ? " owned" : isNext && S.S.money >= t.price ? " affordable" : !isNext ? " locked" : ""), _modalBody);
+                bool can = S.S.money >= next.price;
+                Section("Next tool");
+                var card = El("card row" + (can ? " affordable" : ""), _modalBody);
                 var info = El("col grow", card);
-                Text($"{t.name}  · tier {t.tier}", "h3", info, true);
-                var d = Text(t.desc, "small", info); d.style.whiteSpace = WhiteSpace.Normal;
-                Text($"digs ~{DigMath.ToolRate(S, t):0.#} m³/s · {t.rate:0.#} hits/s · reach {t.reach:0} m", "tiny", info);
-                var tid = t.id;
-                if (equipped) Text("Equipped", "h3 teal", card, true);
-                else if (owned) Btn("Equip", () => { S.S.currentTool = tid; Sfx.Play("upgrade_buy"); RenderStation(); }, "btn teal", card);
-                else if (isNext) Btn(Money(t.price), () =>
+                Text($"{next.name}  · tier {next.tier}", "h3", info, true);
+                var d = Text(next.desc, "small", info); d.style.whiteSpace = WhiteSpace.Normal;
+                float rateNext = Rate(next);
+                string reach = Mathf.RoundToInt(next.reach) != Mathf.RoundToInt(cur.reach) ? $" · reach {cur.reach:0} → {next.reach:0} m" : "";
+                Text($"digs {rateNow:0.#} → {rateNext:0.#} m³/s ({rateNext / Mathf.Max(0.01f, rateNow):0.#}× faster){reach}", "tiny teal", info);
+                if (!can) Text($"{Money(S.S.money)} of {Money(next.price)} saved", "tiny", info);
+                var tid = next.id; var tname = next.name;
+                Btn(Money(next.price), () =>
                 {
+                    float before = Rate(S.CurrentTool);
                     var r = S.BuyTool(tid);
                     if (r == BuyResult.Ok)
                     {
                         var key = tid == "thumper_hammer" ? "hammer" : tid == "twirly_drill" ? "drill" : tid == "sunbeam_laser" ? "laser" : null;
                         if (key != null) Sfx.Say("clover.first_tool." + key, true);
                     }
-                    Bought(r, t.name);
+                    Bought(r, $"{tname} · digs {before:0.#} → {Rate(S.CurrentTool):0.#} m³/s");
                 }, "btn", card);
-                else Text("Buy the one before first", "tiny", card);
             }
+
+            // the upgrades every tool shares, with the cheapest one flagged: from the drill to the laser there's
+            // always a step in reach ($700 Lucky, $1,050 Oomph 2 ... $8,094 Swoosh 3)
+            Section("Tool upgrades · for every tool");
+            UpgradeDef step = null;
+            if (next == null || S.S.money < next.price)
+                foreach (var u in S.Data.upgrades.Where(u => u.group == "tools"))
+                {
+                    var st = S.CanBuy(u);
+                    if (st != BuyResult.Ok && st != BuyResult.TooPoor) continue;
+                    if (step == null || S.Price(u) < S.Price(step)) step = u;
+                }
+            // the flagged step leads the section so it sits right under the tools, not below the fold
+            if (step != null) UpgradeCard(step, true);
+            foreach (var u in S.Data.upgrades.Where(u => u.group == "tools" && u != step)) UpgradeCard(u);
+
+            var old = S.Data.tools.Where(t => S.Owns(t.id) && t.id != cur.id).ToList();
+            if (old.Count > 0)
+            {
+                Section("Old tools");
+                foreach (var t in old)
+                {
+                    var row = El("card row owned", _modalBody);
+                    var oi = El("col grow", row);
+                    Text($"{t.name}  · tier {t.tier}", "h3", oi, true);
+                    Text($"digs {Rate(t):0.#} m³/s · reach {t.reach:0} m", "tiny", oi);
+                    var oid = t.id;
+                    Btn("Equip", () => { S.S.currentTool = oid; Sfx.Play("upgrade_buy"); RenderStation(); }, "btn teal small-btn", row);
+                }
+            }
+            int later = next == null ? 0 : S.Data.tools.Count(t => !S.Owns(t.id) && t.id != next.id);
+            if (later > 0) Text(later == 1 ? "One more tool after that." : $"{later} more tools after that.", "tiny", _modalBody).style.marginTop = 6;
+        }
+
+        void Section(string label)
+        {
+            var h = Text(label, "small gold", _modalBody, true);
+            h.style.marginTop = 8;
+            h.style.marginLeft = 4;
+        }
+
+        float HitsPerSec(ToolDef t, string bump = null) => t.rate * (1 + (S.Lv("zip") + (bump == "zip" ? 1 : 0)) * S.Per("zip"));
+
+        /// <summary>m³ one hit takes out of soft rock, with the player's upgrades (one level up for <paramref name="bump"/>).</summary>
+        float PerHit(ToolDef t, string bump = null) => Rate(t, bump) / Mathf.Max(0.01f, HitsPerSec(t, bump));
+
+        /// <summary>Dig speed for the Workbench cards. DigMath's closed form counts whole voxels around a grid-centred
+        /// hit, so a +4.5% Swoosh that happens to cross a voxel shell read as "a hit 0.59 → 1.06 m³" (+80%) on a card
+        /// that promises about +14%; real hits land off-grid and grow with r³, so the cards scale the tool's own radius
+        /// that way. (EconomySim keeps the closed form, so the balance numbers don't move.)</summary>
+        float Rate(ToolDef t, string bump = null)
+        {
+            int L(string id) => S.Lv(id) + (id == bump ? 1 : 0);
+            float dmg = t.damage * (1 + L("oomph") * S.Per("oomph")) * (1 + S.SetBonus("damage"));
+            float grow = 1 + L("swoosh") * S.Per("swoosh");
+            return DigMath.VolumePerHit(dmg * DigMath.DamageToDensity, t.radius) * grow * grow * grow
+                   * HitsPerSec(t, bump) * (t.kind == "swarm" ? 3f : 1f);
         }
 
         void RenderPoppers()
@@ -644,21 +747,32 @@ namespace Shatterday.UI
             foreach (var u in S.Data.upgrades.Where(u => u.group == group)) UpgradeCard(u);
         }
 
-        void UpgradeCard(UpgradeDef u)
+        void UpgradeCard(UpgradeDef u, bool nextStep = false)
         {
             int lv = S.Lv(u.id);
             var state = S.CanBuy(u);
             string cls = state == BuyResult.Maxed ? " owned" : state == BuyResult.Ok ? " affordable" : state == BuyResult.Locked ? " locked" : "";
             var card = El("card row" + cls, _modalBody);
             var info = El("col grow", card);
-            Text(u.name, "h3", info, true);
+            var head = El("row", info);
+            Text(u.name, "h3", head, true);
+            // the cheapest step on the Workbench, so the next thing to save for is never a $15,000 jump
+            if (nextStep)
+            {
+                var tag = Text(state == BuyResult.Ok ? "NEXT STEP" : $"NEXT STEP · {Money(S.Price(u) - S.S.money)} to go", "tiny gold", head, true);
+                tag.style.marginLeft = 10;
+            }
             var d = Text(u.desc, "small", info); d.style.whiteSpace = WhiteSpace.Normal;
             if (u.maxLevel > 1) Pips(lv, Mathf.Min(u.maxLevel, 20), info);
-            // what the next level does, in numbers you feel: dig speed for the tool upgrades, triple-hit odds for Lucky
+            // what the next level does, in numbers you feel: a hit's bite and the dig speed for the tool upgrades,
+            // triple-hit odds for Lucky
+            var tool = S.CurrentTool;
             if (state != BuyResult.Maxed && state != BuyResult.Locked)
             {
-                if (u.id == "oomph" || u.id == "zip" || u.id == "swoosh")
-                    Text($"dig speed {DigMath.ToolRate(S, S.CurrentTool):0.##} → {DigMath.ToolRate(S, S.CurrentTool, u.id):0.##} m³/s", "tiny teal", info);
+                if (u.id == "oomph" || u.id == "swoosh")
+                    Text($"a hit {PerHit(tool):0.##} → {PerHit(tool, u.id):0.##} m³ · digs {Rate(tool):0.#} → {Rate(tool, u.id):0.#} m³/s", "tiny teal", info);
+                else if (u.id == "zip")
+                    Text($"{HitsPerSec(tool):0.##} → {HitsPerSec(tool, u.id):0.##} hits/s · digs {Rate(tool):0.#} → {Rate(tool, u.id):0.#} m³/s", "tiny teal", info);
                 else if (u.id == "lucky")
                     Text($"triple hits {S.CritChance:P0} → {S.CritChance + u.perLevel:P0}", "tiny teal", info);
             }
@@ -669,7 +783,15 @@ namespace Shatterday.UI
                 return;
             }
             var id = u.id;
-            Btn(Money(S.Price(u)), () => Bought(S.Buy(id)), "btn", card);
+            Btn(Money(S.Price(u)), () =>
+            {
+                // the tool upgrades say what they changed, the felt number before and after (eval16: "upgrades are
+                // bought but not felt")
+                bool felt = id == "oomph" || id == "zip" || id == "swoosh";
+                float before = felt ? Rate(S.CurrentTool) : 0f;
+                var r = S.Buy(id);
+                Bought(r, felt && r == BuyResult.Ok ? $"{u.name} {S.Lv(id)} · digs {before:0.#} → {Rate(S.CurrentTool):0.#} m³/s" : null);
+            }, "btn", card);
         }
 
         void RenderGarden()

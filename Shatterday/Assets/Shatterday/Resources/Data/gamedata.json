@@ -15,8 +15,8 @@
     {"id": "tough", "name": "Tough", "desc": "Mossby is stingy: ore is worth 25% less. Same deadline.", "priceMul": 0.75, "deadline": true}
   ],
   "ores": [
-    {"id": "frostcandy", "name": "Frostcandy", "usual": 3, "demand": 3000, "squishGroup": 1, "desc": "Crunchy space ice. Cheap but plentiful."},
-    {"id": "pebblite", "name": "Pebblite", "usual": 4, "demand": 2600, "squishGroup": 1, "desc": "Shiny silver pebbles. Mossby uses them as paperweights."},
+    {"id": "frostcandy", "name": "Frostcandy", "usual": 5, "demand": 3000, "squishGroup": 1, "desc": "Crunchy space ice. Worth more than Pebblite, and it digs fast."},
+    {"id": "pebblite", "name": "Pebblite", "usual": 3, "demand": 2600, "squishGroup": 1, "desc": "Shiny silver pebbles, the commonest ore. Mossby uses them as paperweights."},
     {"id": "rustroot", "name": "Rustroot", "usual": 6, "demand": 2400, "squishGroup": 2, "desc": "Orange iron roots. Found almost everywhere."},
     {"id": "starjam", "name": "Starjam", "usual": 12, "demand": 1500, "squishGroup": 3, "desc": "Gooey gold. Sticks to everything, sells for plenty."},
     {"id": "sugarglass", "name": "Sugarglass", "usual": 16, "demand": 1800, "squishGroup": 0, "desc": "Pink crystal that grows inside hollow geodes."},

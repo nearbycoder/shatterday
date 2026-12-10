@@ -12,7 +12,7 @@ namespace Shatterday.Core
     [Serializable]
     public class RequestState
     {
-        public string kind;      // dig, ore, depth, distance, rock
+        public string kind;      // dig, ore, depth, distance, rock, geode
         public string target;    // ore id / rock id
         public float amount;
         public long reward;
@@ -39,6 +39,7 @@ namespace Shatterday.Core
         public float maxDepth;
         public long moneyEnd;
         public double remaining;
+        public double dent;      // m³ the Grumble lost during this day's shift (0 in older saves)
         public bool blackout;
     }
 

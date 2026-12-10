@@ -16,6 +16,9 @@ namespace Shatterday.Core
         public float[] stash;          // ore banked in the Teacup mid-shift (safe from blackouts)
         public float banked;           // total units banked this shift
         public float pctStart;         // Destroyed01 when the shift began
+        public double remainingStart;  // the Grumble's volume when the shift began (the day's dent is measured from it)
+        public int geodesStart;        // geodes cracked before this shift (Clover's "crack a geode" request)
+        public bool requestHalfSaid;   // the "HALFWAY!" toast for today's request has fired
         public int bankTrips;
         public int closeCalls; public float closeCallUnits;   // loads brought home on the last fifth of the air
         public float[] lost;           // ore units lost because everything was full
@@ -590,6 +593,8 @@ namespace Shatterday.Core
                 hold = new float[OreCount],
                 stash = new float[OreCount],
                 pctStart = Destroyed01,
+                remainingStart = S.remainingVolume,
+                geodesStart = S.geodesCracked,
                 lost = new float[OreCount],
             };
             float air = AirSeconds;
@@ -664,12 +669,35 @@ namespace Shatterday.Core
                 var id = Data.ores[ore].id;
                 if (!S.seenOres.Contains(id))
                 {
+                    string why = DiscoveryLine(ore);
                     S.seenOres.Add(id);
-                    Toast?.Invoke("NEW ORE!", Data.ores[ore].name);
+                    Toast?.Invoke("NEW ORE!", why);
                     if (S.seenOres.Count == Data.ores.Length) Unlock("mineralogist");
                 }
             }
             return kept;
+        }
+
+        /// <summary>
+        /// What the "NEW ORE!" card says about an ore met for the first time (call before adding it to seenOres).
+        /// Its usual price against Pebblite, the cheapest ore and the one the door seam starts everyone on, so a new
+        /// find never reads as a step down (eval16: "the NEW ORE! Frostcandy pays $2, less than plain Pebblite").
+        /// The odd ore that is worth less than one already found says what it's good for instead of claiming more.
+        /// </summary>
+        public string DiscoveryLine(int ore)
+        {
+            var o = Data.ores[ore];
+            int peb = Data.OreIndex("pebblite");
+            float basis = peb >= 0 ? Data.ores[peb].usual : 0f;
+            float best = 0f;
+            foreach (var seen in S.seenOres) { int i = Data.OreIndex(seen); if (i >= 0 && i != ore) best = Mathf.Max(best, Data.ores[i].usual); }
+            string price = $"{o.name} · ${o.usual * Diff.priceMul:0} each";
+            if (ore == peb || basis <= 0f) return best > o.usual ? $"{price} · the commonest ore" : $"{price} · the first of {Data.ores.Length}";
+            string mult = $"×{o.usual / basis:0.#} Pebblite";
+            if (best <= 0f || o.usual > best) return $"{price} · {mult}";
+            byte mat = MaterialOfOre(ore);
+            string perk = VoxelMaterials.Get(mat).digSpeed > 1.05f ? "and it digs fast" : SquishMul(ore) > 1.01f ? "and it squishes small" : "and Mossby always buys it";
+            return $"{price} · {mult} {perk}";
         }
 
         /// <summary>Applies a dig result coming from the player or automation.</summary>
@@ -764,6 +792,7 @@ namespace Shatterday.Core
         public ShiftSummary EndShift()
         {
             var sh = Shift;
+            UpdateRequestProgress();   // a geode cracked by the very last swing still counts
             var sum = new ShiftSummary { blackout = sh.blackout, dugByHand = sh.dugByHand, dugByAuto = sh.dugByAuto, autoCannon = sh.autoCannon, autoBuddies = sh.autoBuddies, milestoneBonus = sh.milestoneBonus };
             // boarding on the last of the air is a close call too: the pouch earns its danger money
             float cc = !sh.blackout && CloseCallNow ? CloseCallBonus : 0f;
@@ -834,6 +863,10 @@ namespace Shatterday.Core
             Shift = null;
             AdvanceDay();
             st.moneyEnd = S.money; st.remaining = S.remainingVolume;
+            // the day's dent, measured across the shift itself: the hub's "+N m³ yesterday" used to difference two
+            // days' end volumes, which also swept up the rim bites carved in between (eval17: the d3 report said
+            // 230 m³ and the d4 hub "+1,906 m³ yesterday")
+            st.dent = Math.Max(0.0, sh.remainingStart - S.remainingVolume);
             return sum;
         }
 
@@ -905,12 +938,15 @@ namespace Shatterday.Core
             float[] mul = { 0.75f, 1.05f, 1.45f };
             float[] rewardMul = { 0.3f, 0.55f, 0.9f };
             var used = new HashSet<string>();
+            string lure = FirstWeekLure();
             for (int k = 0; k < 3; k++)
             {
                 string kind;
                 int guard = 0;
-                do { kind = kinds[rng.Next(kinds.Length)]; guard++; }
-                while ((used.Contains(kind) || (kind == "depth" && S.maxDepthEver > 70) || (kind == "rock" && S.day < 6)) && guard < 20);
+                if (k == 0 && lure != null) kind = lure;
+                else
+                    do { kind = kinds[rng.Next(kinds.Length)]; guard++; }
+                    while ((used.Contains(kind) || (kind == "depth" && S.maxDepthEver > 70) || (kind == "rock" && S.day < 6)) && guard < 20);
                 used.Add(kind);
                 var r = new RequestState { kind = kind, difficulty = diffs[k] };
                 float m = mul[k];
@@ -922,22 +958,32 @@ namespace Shatterday.Core
                         break;
                     case "ore":
                     {
+                        // the first-week lure asks for an ore not found yet (a NEW ORE! moment, priced above Pebblite)
+                        int fresh = k == 0 && lure == "ore" ? UnseenCuttableOre() : -1;
                         var options = new List<int>();
                         for (int i = 0; i < OreCount; i++)
                         {
                             byte mat = MaterialOfOre(i);
                             if (VoxelMaterials.Get(mat).hardness <= ToolTier && (S.seenOres.Contains(Data.ores[i].id) || i < 3)) options.Add(i);
                         }
-                        int ore = options[rng.Next(options.Count)];
+                        int ore = fresh >= 0 ? fresh : options[rng.Next(options.Count)];
                         r.target = Data.ores[ore].id;
                         float share = Mathf.Lerp(0.35f, 0.15f, ore / (float)OreCount);
-                        r.amount = RoundNice(Mathf.Max(10, Mathf.Min(CargoCapacity, S.emaOreUnits) * share * m * 2f));
-                        r.text = $"Bring back {r.amount:N0} {Data.ores[ore].name}";
+                        r.amount = fresh >= 0 ? 10 : RoundNice(Mathf.Max(10, Mathf.Min(CargoCapacity, S.emaOreUnits) * share * m * 2f));
+                        r.text = fresh >= 0 ? $"Bring back {r.amount:N0} {Data.ores[ore].name} (a new ore!)" : $"Bring back {r.amount:N0} {Data.ores[ore].name}";
                         break;
                     }
                     case "depth":
-                        r.amount = Mathf.Round(Mathf.Max(8, S.maxDepthEver + 4 + 6 * k));
+                        // the first week's lure starts just past the 6 m mark where veins pay ×1.25, then a few metres
+                        // deeper than Pip has been (a flat 8 m was missed by the bot on two evals running)
+                        r.amount = k == 0 && lure == "depth"
+                            ? Mathf.Round(Mathf.Max(GameSession.DeepAt, S.maxDepthEver + 2f))
+                            : Mathf.Round(Mathf.Max(8, S.maxDepthEver + 4 + 6 * k));
                         r.text = $"Reach {r.amount:0} m below the pad";
+                        break;
+                    case "geode":
+                        r.amount = 1;
+                        r.text = "Crack open a hollow geode (scan to find one)";
                         break;
                     case "distance":
                         r.amount = RoundNice(S.emaDistance * (0.9f + 0.35f * k));
@@ -958,6 +1004,40 @@ namespace Shatterday.Core
                 r.reward = (long)RoundNice(Mathf.Max(floor[k], dayIncome * rewardMul[k]));
                 S.offeredRequests.Add(r);
             }
+        }
+
+        /// <summary>
+        /// The first five days' first request pulls Pip somewhere new, under that day's event: a hollow geode out
+        /// past the seam (day 1, and day 5 at a new pad), below the 6 m line (day 2, with the pebble shower: dig in),
+        /// a new ore (day 3, with the satellite), deeper again (day 4, with the sun sneeze: 4 m down is shelter).
+        /// The bot played the same few metres by the Teacup for five days (eval16, eval17).
+        /// </summary>
+        string FirstWeekLure()
+        {
+            if (S.ngPlus > 0) return null;
+            // a new game offers its requests before the world (and its geodes) is built: none stamped yet means all fresh
+            bool geode = S.geodes.Count == 0 || S.geodes.Exists(g => !g.cracked);
+            switch (S.day)
+            {
+                case 1: return geode ? "geode" : null;
+                case 2: return S.maxDepthEver <= 60f ? "depth" : null;
+                case 3: return UnseenCuttableOre() >= 0 ? "ore" : geode ? "geode" : null;
+                case 4: return S.maxDepthEver <= 60f ? "depth" : null;
+                case 5: return geode ? "geode" : null;
+            }
+            return null;
+        }
+
+        /// <summary>The cheapest ore the current tool can cut that Pip hasn't found yet, or -1.</summary>
+        int UnseenCuttableOre()
+        {
+            int best = -1;
+            for (int i = 0; i < OreCount; i++)
+            {
+                if (S.seenOres.Contains(Data.ores[i].id) || VoxelMaterials.Get(MaterialOfOre(i)).hardness > ToolTier) continue;
+                if (best < 0 || Data.ores[i].usual < Data.ores[best].usual) best = i;
+            }
+            return best;
         }
 
         /// <summary>Average sales+rubble of the last few days (request rewards excluded so they can't snowball).</summary>
@@ -1013,6 +1093,7 @@ namespace Shatterday.Core
                 }
                 case "depth": r.progress = sh.maxDepth; break;
                 case "distance": r.progress = sh.distance; break;
+                case "geode": r.progress = S.geodesCracked - sh.geodesStart; break;
                 case "rock": r.progress = sh.dugByMaterial[VoxelMaterials.FromKey(r.target)]; break;
             }
             if (r.progress >= r.amount)
@@ -1020,7 +1101,24 @@ namespace Shatterday.Core
                 r.complete = true;
                 Toast?.Invoke("REQUEST DONE!", $"+${r.reward:N0} when you get home");
             }
+            else if (!sh.requestHalfSaid && r.amount > 1f && r.progress >= r.amount * 0.5f)
+            {
+                // the half-pay line is a real milestone (EndShift pays half from here), and on a long dig toward a
+                // depth or a distance it's the only thing that happens between leaving the pad and arriving
+                sh.requestHalfSaid = true;
+                long half = Math.Max(1, r.reward / 2);
+                Toast?.Invoke("HALFWAY!", r.kind == "ore"
+                    ? $"{r.progress:0} of {r.amount:0} {(Data.OreIndex(r.target) is int oi && oi >= 0 ? Data.ores[oi].name : r.target)} · bring them home for ${half:N0} at least"
+                    : $"{RequestSoFar(r)} · ${half:N0} of Clover's ${r.reward:N0} is already yours");
+            }
         }
+
+        static string RequestSoFar(RequestState r) => r.kind switch
+        {
+            "depth" => $"{r.progress:0} of {r.amount:0} m down",
+            "distance" => $"{r.progress:0} of {r.amount:0} m out",
+            _ => $"{r.progress:0} of {r.amount:0} m³",
+        };
 
         // ───────────────────────── achievements ─────────────────────────
         public void Unlock(string id)

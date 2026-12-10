@@ -511,6 +511,7 @@ namespace Shatterday.Testing
                         break;
                     }
                     case "depth": expect = 6f + mShiftSec * 0.35f; break;
+                    case "geode": expect = NearestGeode(s.S.pads[Mathf.Clamp(s.AutoSite(), 0, s.S.pads.Count - 1)], 35f, out _) ? 1f : 0f; break;
                     case "distance": expect = mShiftSec * 1.2f; break;
                     default: expect = (mHandDug + mAutoDug) * 0.35f; break;
                 }
@@ -642,6 +643,7 @@ namespace Shatterday.Testing
                 {
                     bool stillOre = targetIsOre && IsSolidOre(target.Value);
                     if (targetIsOre && !stillOre) target = null;
+                    else if (_reqTarget && req != null && req.complete) { target = null; _reqTarget = false; }
                     else if (!targetIsOre && (target.Value - pos).sqrMagnitude < 0.5f && !IsSolid(target.Value)) target = null;
                 }
                 if (!target.HasValue && scanCd <= 0)
@@ -770,10 +772,18 @@ namespace Shatterday.Testing
             return r;
         }
 
+        bool _reqTarget;   // the current target is the geode a request asked for
+
         Vector3? ChooseTargetInner(Vector3 pos, Vector3 up, Vector3 padPos, Vector3 padUp, RequestState req, out bool isOre)
         {
             isOre = false;
+            _reqTarget = false;
             bool cargoFull = s.CargoUsed() >= s.CargoCapacity - 0.5f && s.HoldCapacity <= 0;
+            if (req != null && !req.complete && req.kind == "geode" && NearestGeode(padPos, 35f, out var top) && !IsBlocked(top))
+            {
+                _reqTarget = true;
+                return top;   // dig in from above, as the bot does: the crack completes the request
+            }
             if (req != null && !req.complete && req.kind == "depth")
             {
                 var side = Vector3.ProjectOnPlane(pos - padPos, padUp);
@@ -832,6 +842,21 @@ namespace Shatterday.Testing
             }
             if (hitRock && VoxelMaterials.Get(m).hardness > s.ToolTier) return Explore(up);
             return p;
+        }
+
+        /// <summary>The top of the crystal lining of the uncracked geode nearest <paramref name="from"/>.</summary>
+        bool NearestGeode(Vector3 from, float range, out Vector3 top)
+        {
+            top = default; float bd = range * range;
+            foreach (var g in s.S.geodes)
+            {
+                if (g.cracked) continue;
+                float d = (g.pos - from).sqrMagnitude;
+                if (d >= bd) continue;
+                bd = d;
+                top = g.pos + (g.pos - w.Center).normalized * (g.radius - 0.5f);
+            }
+            return bd < range * range;
         }
 
         /// <summary>Heads for fresh ground 15–35 m away across the surface.</summary>

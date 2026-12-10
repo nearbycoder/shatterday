@@ -71,8 +71,8 @@ Rubble sells from day 1, never takes cargo space (fixes "my digging doesn't matt
 
 | Ore | Look | Depth | Hardness | Usual $ | Demand depth D |
 |---|---|---|---|---|---|
-| Frostcandy | pale‑blue ice crystals | 0–42% | 1 | 3 | 3000 |
-| Pebblite | silver pebbles | 3–50% | 1 | 4 | 2600 |
+| Pebblite | silver pebbles (the door seam, so everyone's first ore) | 3–50% | 1 | 3 | 2600 |
+| Frostcandy | pale‑blue ice crystals | 0–42% | 1 | 5 | 3000 |
 | Rustroot | orange roots in rock | 2–92% | 1 | 6 | 2400 |
 | Starjam | gooey gold | 14–62% + pockets | 2 | 14 | 1500 |
 | Sugarglass | pink crystal, hollow geodes | geodes 25–62% | 2 | 22 | 1800 |
