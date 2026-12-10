@@ -62,6 +62,7 @@ After v1.0.0 the goal moved up: the game should look, run and feel like a top-ti
 | eval15 | 67 | **74.4** | 20.0 | 15.0 | 15.0 | 15.0 | 2.5 | 6.9 |
 | eval16 | 71 | **70.8** | 20.0 | 15.0 | 15.0 | 15.0 | 1.5 | 4.3 |
 | eval17 | 75 | **74.5** | 20.0 | 15.0 | 15.0 | 15.0 | 3.5 | 6.0 |
+| eval18 | 81 | **75.3** | 20.0 | 15.0 | 15.0 | 15.0 | 3.0 | 7.3 |
 
 \* eval8: an outside ffmpeg job at 900% CPU during the bot run. † eval11: hitch bursts that a re-run reproduced (pass 53). ‡ eval12: 27 hitches in five bursts, with an outside Chromium at about 1000% CPU and no memory stalls in vmstat.
 
@@ -222,6 +223,35 @@ Then the brief changed: "Do 10 more rounds of performance and quality optimizing
 - **There is a cliff after the drill** (the laser costs $15,000).
 - **Nothing is at stake:** being caught in an event "has no visible cost".
 - **Numbers contradict each other:** the hub's "+416 m³ yesterday" against the report's "Rock dug by Pip 161 m³", and 110 units brought home against 55 banked.
+
+## What eval18 said (after pass 81)
+
++0.8, a new best. This is a re-run. The first run, kept as `builds/eval/eval18a`, scored 60.9 because pass 80's depth ramp in the play bot steered by a fixed world heading. As Pip walked round the rock, that heading tipped toward "up", so the bot walked 84 m away, blacked out, and logged 8,696 lines. That run also had 13 hitches, a garbage collection and a 1.5 s stall on day 3. Commit 096e84d anchors the ramp where it starts, adds give-up rules and throttles the log; the stall didn't come back.
+
+**The automated half held at 65 of 65:**
+- **Performance:** 0 hitches, 4.06 ms average frame, 7.4 ms at the 99th percentile, 0 garbage collections.
+- **Stability:** 0 errors, the camera never inside rock, no overlapping text.
+- **Feel:** a median 0.8 s between rewards; Pebble Shower, Satellite and Sun Sneeze all in the run.
+
+**Visual critic: 5 → 4.8** (lighting 5, materials 4, characters 5, effects 4, ui 6, composition 4 (down from 5), world 5).
+- **The dig camera is high, close and top-down into walls:** big triangles, purple murk, no horizon, Pip a white blob (d1_s013–d1_s025, d2_s032, d4_s058).
+- **Clipping:** the cutaway shows flat blue planes and a camouflage smear (d3_s050, d3_s051); the pad pole and lander cut across the lens (12b, 13, 14, d2_s037).
+- **One rock, two styles:** watercolour tint stains on the terrain, a noisy dough texture on the Grumble from orbit.
+- **Debris is near-black and unlit; ore crystals are flat and blown out,** with no facets or glints.
+- **Effects lack punch:** a soft popper blob, thin sparks, no geode burst, a pebble shower you can't see in play, a blurry sun, a small shatter.
+- **The Grumble's face looks pasted on;** its portrait is muddy next to Clover's.
+- **HUD:** 10+ panels and labels clustered round Pip, the dialogue box against the request card, see-through hub panels, a faint curio toast, the Back button over the modal's edge (01c_new_game), oversized empty panels.
+- **Thin sense of place:** the same hills everywhere, uniform purple underground, a bare hub, an unlit curio cabinet.
+
+**Fun critic: 6 → 6.4** (clarity 7, core_feel 6, rewards 7, progression 6, variety 6, onboarding 7, retention 6).
+- **Digging looks soft and samey:** each hit is a tiny spark and two dark chips; only the popper and ore bursts feel punchy.
+- **The Grumble doesn't visibly shrink:** d1_hub and d5_hub differ only in cracks.
+- **Upgrades don't change play:** the hammer digs like the pick, the Pea Shooter never appears, and the sim has an 8-day tool drought (Twirly Drill day 3, Sunbeam Laser day 11).
+- **The deadline has no teeth:** every profile wins 16–38 days early, and Tough (63) beats casual (70) and novice (74).
+- **Too much HUD and too many micro-rewards:** 0.8 s between rewards drowns the real highlights; the minimap is an unlabeled cloud.
+- **The depth request is confusing:** "Depth 0 m" inside a deep tunnel; day 2 failed at 2 m of 6.
+- **Requests repeat** (geode, depth, geode, depth, geode), and shifts end on a full pouch, not on air or drama.
+- **Events are a corner card:** standing exposed in a shower costs nothing, and the satellite isn't worth racing for.
 
 ## What eval17 said (after pass 75)
 
@@ -480,6 +510,20 @@ A first run of this eval was thrown away. Pass 60's first squeezed-text audit me
 | eval8 | 65.4 (≈69.4 on a quiet machine) | 59.6 | 4.25 | 5.4 |
 | eval9 | 70.2 | 64.2 | 4.5 | 5.4 |
 | eval10 | 71.0 | 64.0 | 4.1 | 6.0 |
+
+## Plan for 82–88 (from eval18)
+
+Seven passes, run in parallel as in block Q.
+
+| Pass | Theme |
+|---|---|
+| 82 | Dig camera: lower and further back, sliding along walls, the tunnel mouth or horizon kept in frame, props faded at the lens, a capped cutaway |
+| 83 | Dig feel and effects: lit, rock-tinted debris, dust, a fresh-crater mark, hit-stop on ore, one signature per tool, faceted glinting crystals, layered blasts and a geode burst |
+| 84 | One rock: a single stylized rock look on the terrain and the Grumble, crisp biome borders, depth bands underground, surface landmarks |
+| 85 | A Grumble that shrinks and scowls: your craters shown from the hub, a chunk off at each crack, a before/after silhouette in the report, a carved face and a matching portrait |
+| 86 | A calm HUD: three or four zones, a staggered day 1, the pouch pulsing instead of popups, a depth target in metres to go, opaque panels sized to content, nothing overlapping |
+| 87 | A clock with teeth: slower Classic inside the scored windows, a Tough that digs harder, a mid-tier tool in the day 4–10 gap, pouch upgrades that keep pace |
+| 88 | Requests and events that bite: a request pool with no repeats, curio-hint requests, showers you can see and that cost you, cannon shells landing in play, a satellite worth the race |
 
 ## Plan for 76–81 (from eval16 and eval17)
 

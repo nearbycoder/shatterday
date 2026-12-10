@@ -1,0 +1,22 @@
+{
+  "days": 5, "seed": 4242, "resolution": "1920x1080", "tier": "2",
+  "bootToTitle": 0.544, "newGameSeconds": 0.217, "landingSeconds": 2.201, "firstHitAfterLanding": 0.504,
+  "frames": 103655, "avgMs": 4.056, "p50Ms": 3.967, "p95Ms": 5.501, "p99Ms": 7.416, "maxMs": 19.55,
+  "shiftAvgMs": 4.013, "shiftP99Ms": 7.294,
+  "hitches": 0, "hitchList": [],
+  "gcCollections": 0, "heapGrowthMB": 50.363,
+  "playSeconds": 398.951, "hits": 772, "hitsWithFx": 772, "hitsWithSfx": 772, "hitsWithShakeOrFx": 772,
+  "rewards": 234, "rewardGapMedian": 0.804, "rewardGapP90": 3.334, "rewardGapMax": 45.278,
+  "rewardKinds": {"achievement": 8, "purchase": 5, "toast:NEW ORE!": 4, "haul": 182, "popup": 12, "toast:MILESTONE!": 5, "toast:REQUEST DONE!": 4, "toast:JACKPOT!": 3, "toast:NEW CRACK!": 4, "sale": 4, "toast:SHOWER'S OVER": 2, "toast:HALFWAY!": 1},
+  "stuck": 0, "blocked": 0, "blackouts": 0, "camInRockPct": 0,
+  "camGuard": {"cine": 0, "lens": 0, "offset": 0, "fixed": 0},
+  "hudLabels": {"frames": 108320, "onPip": 67, "onPanel": 21, "overlap": 1},
+  "camClose": {"pull": 1443, "rock": 0, "ridge": 0, "stoneLift": 340},
+  "pipView": {"frames": 99345, "hiddenPct": 1.454, "offscreenPct": 0.133, "beatFrames": 4137, "beatLostPct": 0.919},
+  "eventsSeen": ["PebbleShower", "Satellite", "SunSneeze"],
+  "requestsDone": 4, "requestsTried": 5,
+  "uiIssues": [],
+  "errors": [],
+  "hubs": [{"day": 1, "moneyIn": 60, "affordableChoices": 1, "sold": 0, "boost": "tea", "bought": ["tanks"], "affordableAfter": 0}, {"day": 2, "moneyIn": 220, "affordableChoices": 5, "sold": 256, "boost": "lunchbox", "bought": ["tool:thumper_hammer", "upgrade:oomph", "tanks"], "affordableAfter": 0}, {"day": 3, "moneyIn": 103, "affordableChoices": 2, "sold": 404, "boost": "cookie", "bought": ["upgrade:swoosh", "upgrade:zip", "cargo"], "affordableAfter": 0}, {"day": 4, "moneyIn": 542, "affordableChoices": 4, "sold": 597, "boost": "tea", "bought": ["cannon:pea_shooter"], "affordableAfter": 4}, {"day": 5, "moneyIn": 562, "affordableChoices": 4, "sold": 182, "boost": "map", "bought": ["tanks", "cargo"], "affordableAfter": 4}],
+  "shifts": [{"day": 1, "seconds": 111.929, "hits": 196, "stuck": 0, "blocked": 0, "rewards": 33, "blackout": false, "dugByHand": 107.451, "earned": 40, "curios": 2, "bankTrips": 0, "firstHit": 0.504, "destroyedPct": 0.015, "maxDepth": 3.557, "events": [], "request": "Crack open a hollow geode (scan to find one)", "requestKind": "geode", "requestProgress": 1, "requestAmount": 1, "requestDone": true}, {"day": 2, "seconds": 65.403, "hits": 129, "stuck": 0, "blocked": 0, "rewards": 36, "blackout": false, "dugByHand": 156.435, "earned": 52, "curios": 0, "bankTrips": 1, "firstHit": 0.005, "destroyedPct": 0.069, "maxDepth": 2.028, "events": ["PebbleShower"], "request": "Reach 6 m below the pad", "requestKind": "depth", "requestProgress": 2.028, "requestAmount": 6, "requestDone": false}, {"day": 3, "seconds": 79.736, "hits": 140, "stuck": 0, "blocked": 0, "rewards": 50, "blackout": false, "dugByHand": 215.679, "earned": 70, "curios": 2, "bankTrips": 2, "firstHit": 0.311, "destroyedPct": 0.11, "maxDepth": 0.473, "events": ["Satellite"], "request": "Crack open a hollow geode (scan to find one)", "requestKind": "geode", "requestProgress": 1, "requestAmount": 1, "requestDone": true}, {"day": 4, "seconds": 44.454, "hits": 80, "stuck": 0, "blocked": 0, "rewards": 19, "blackout": false, "dugByHand": 118.624, "earned": 43, "curios": 0, "bankTrips": 0, "firstHit": 2.112, "destroyedPct": 0.126, "maxDepth": 6.293, "events": ["SunSneeze"], "request": "Reach 6 m below the pad", "requestKind": "depth", "requestProgress": 6.003, "requestAmount": 6, "requestDone": true}, {"day": 5, "seconds": 109.44, "hits": 227, "stuck": 0, "blocked": 0, "rewards": 79, "blackout": false, "dugByHand": 348.204, "earned": 119, "curios": 1, "bankTrips": 2, "firstHit": 0.388, "destroyedPct": 0.204, "maxDepth": 5.064, "events": ["PebbleShower"], "request": "Crack open a hollow geode (scan to find one)", "requestKind": "geode", "requestProgress": 1, "requestAmount": 1, "requestDone": true}]
+}
