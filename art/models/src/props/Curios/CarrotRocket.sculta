@@ -1,0 +1,9 @@
+#@ {"budget": 600, "kind": "ground", "notes": "Carrot Rocket Prototype (Hollyhock History curio, ~0.64 m): tangerine carrot-shaped toy rocket, pointy tip up, carrot ridge rings, three teal fins, glowing porthole, carrot-top leaves sprouting out of the bottom like exhaust."}
+# Carrot Rocket Prototype. Front = +Y (porthole), up = +Z, origin at base centre.
+def m_carrotdark(m) = mat(m, "CarrotDark", color=(0.85, 0.36, 0.12), roughness=0.8)
+Body = m_tangerine(revolve([(0, 0.06), (0.075, 0.06), (0.105, 0.12), (0.1, 0.25), (0.08, 0.4), (0.05, 0.52), (0, 0.64)], segs=10))
+Ridges = m_carrotdark([torus(0.102, 0.011, segs=10, rings=3, at=(0, 0, 0.2)), torus(0.074, 0.01, segs=10, rings=3, at=(0, 0, 0.43))])
+Fins = m_teal([extrude2d([(0.07, 0.34), (0.2, 0.1), (0.21, 0.0), (0.09, 0.07)], -0.013, 0.013) | rot(90, 0, 0) | rot(0, 0, -90 + 120 * i) for i in range(3)])
+Window = m_glowteal(cyl(0.036, 0.02, segs=8, axis=y, at=(0, 0.092, 0.31)))
+Rim = m_cream(torus(0.042, 0.012, segs=8, rings=3) | rot(90, 0, 0) | move(0, 0.094, 0.31))
+Leaves = m_leaf([sphere(1, segs=5, rings=3) | scale(0.03, 0.1, 0.012) | rot(-28, 0, 0) | move(0, 0.1, 0.065) | rot(0, 0, 90 + 120 * floor(i / 2) + 20 * (2 * (i % 2) - 1)) for i in range(6)])

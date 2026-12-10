@@ -1,0 +1,11 @@
+#@ {"budget": 750, "kind": "ground", "notes": "Crystal Beetle (From the Deep curio, ~0.55 m): faceted pink sugarglass beetle - translucent glassy wing cases over a deep-pink body, six legs, curly antennae with glassy tips, dark eyes and little sugar crystals growing on its back."}
+# Crystal Beetle. Front = +Y (head), up = +Z, origin at base centre.
+def m_sugar(m) = mat(m, "SugarGlass", color=(0.98, 0.58, 0.75), alpha=0.7, roughness=0.1)
+def m_sugardeep(m) = mat(m, "SugarDeep", color=(0.86, 0.32, 0.56), roughness=0.35)
+def m_sugarglow(m) = mat(m, "SugarGlow", color=(1.0, 0.75, 0.88), emissive=(0.95, 0.45, 0.7), emissive_strength=1.5, roughness=0.2)
+Shell = m_sugar(sphere(1, segs=8, rings=5) | scale(0.16, 0.21, 0.13) | move(0, -0.04, 0.07) | cut(box(1, 1, 0.2, at=(0, 0, -0.07))))
+Body = m_sugardeep(union([sphere(1, segs=7, rings=4) | scale(0.12, 0.16, 0.08) | move(0, -0.03, 0.06), sphere(1, segs=7, rings=4) | scale(0.09, 0.07, 0.07) | move(0, 0.15, 0.08), sphere(1, segs=7, rings=4) | scale(0.07, 0.06, 0.055) | move(0, 0.23, 0.075), sphere(1, segs=8, rings=5) | scale(0.17, 0.22, 0.137) | move(0, -0.04, 0.07) | intersect(box(0.016, 0.6, 0.2, at=(0, -0.04, 0.17)))]) | cut(box(1, 1, 0.2, at=(0, 0, -0.1))))
+Legs = m_sugardeep([tube([(0.08 * (2 * (i % 2) - 1), 0.1 - 0.11 * floor(i / 2), 0.06), (0.17 * (2 * (i % 2) - 1), 0.12 - 0.13 * floor(i / 2), 0.1), (0.23 * (2 * (i % 2) - 1), 0.15 - 0.16 * floor(i / 2), 0.013)], r=0.014, segs=4) for i in range(6)])
+Antennae = m_sugardeep([tube([(0.03 * (2 * i - 1), 0.27, 0.1), (0.07 * (2 * i - 1), 0.33, 0.17), (0.1 * (2 * i - 1), 0.31, 0.22)], r=0.01, segs=4) for i in range(2)])
+Eyes = m_dark([sphere(0.018, segs=5, rings=3, at=(0.045 * (2 * i - 1), 0.27, 0.095)) for i in range(2)])
+Crystals = m_sugarglow([crystal(0.024, 0.04, -0.05, -0.08, 0.1, -20, -15, segs=5), crystal(0.02, 0.03, 0.06, -0.14, 0.09, -30, 20, segs=5), crystal(0.018, 0.025, 0.03, 0.02, 0.15, 5, 15, segs=5)] | add([sphere(0.02, segs=5, rings=3, at=(0.1 * (2 * i - 1), 0.31, 0.22)) for i in range(2)]))

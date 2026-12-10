@@ -1,0 +1,11 @@
+#@ {"budget": 3000, "kind": "ground", "require": ["Tin", "Lid"],
+#@  "pivots": {"Lid": [0, -0.135, 0.12], "LidHeart": [0, -0.135, 0.12]}, "parents": {"LidHeart": "Lid"},
+#@  "notes": "Cookie Tin ritual prop (~0.26 m). Lid is a child pivoted on its back edge: rotate about local X to open. Cookie inside for the reveal."}
+# Cookie tin. Front = +Y, up = +Z.
+Tin = m_teal(cyl(0.13, 0.12, segs=12, z0=0) | cut(cyl(0.115, 0.2, segs=12, z0=0.01)))
+TinBand = m_cream(pipe(0.133, 0.125, 0.035, segs=12) | move(0, 0, 0.06))
+TinDots = m_tangerine([sphere(0.01, segs=4, rings=3, at=(0.134 * cos(2 * pi * i / 8), 0.134 * sin(2 * pi * i / 8), 0.06)) for i in range(8)])
+Cookies = m_wood([cyl(0.05, 0.015, segs=8, at=(0.05 * (2 * i - 1), 0.01, 0.025 + 0.01 * i)) | rot(5 * i, 0, 0) for i in range(2)])
+ChocoChips = m_brown([box(0.012, 0.012, 0.01, at=(-0.05 + 0.02 * (i % 3), 0.0 + 0.02 * floor(i / 3), 0.035)) for i in range(6)])
+Lid = m_tangerine(cyl(0.138, 0.03, segs=12, z0=0.105) | add(cyl(0.12, 0.03, segs=12, z0=0.09)) | add(sphere(0.025, segs=6, rings=4, at=(0, 0, 0.14))))
+LidHeart = m_cream(extrude2d([(0.0, -0.045), (0.04, -0.005), (0.04, 0.02), (0.02, 0.035), (0.0, 0.02), (-0.02, 0.035), (-0.04, 0.02), (-0.04, -0.005)], 0.134, 0.14) | move(0, 0.06, 0))

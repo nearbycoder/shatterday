@@ -1,0 +1,149 @@
+using System.Linq;
+using Shatterday.Core;
+using Shatterday.Player;
+
+namespace Shatterday.Game
+{
+    /// <summary>
+    /// First-time-player coaching. Each tip is shown until the player actually does the thing, then a
+    /// save flag ("tut_&lt;id&gt;") retires it forever. In a shift: walk → dig → find ore (→ scan) → head home.
+    /// On the Turnip: pick a request → sell → buy the next tool → launch. Tips stop after day 5 either way.
+    /// </summary>
+    public static class Coach
+    {
+        public class Tip
+        {
+            public string id, text, station;   // station: hub dock button to highlight (null = none)
+        }
+
+        static bool Touch => InputReader.Instance != null && InputReader.Instance.UsingTouch;
+        static bool Pad => InputReader.Instance != null && InputReader.Instance.UsingGamepad;
+
+        static bool Done(GameSession s, string id) => s.S.HasFlag("tut_" + id);
+        public static void Complete(GameSession s, string id) => s.S.SetFlag("tut_" + id);
+        static bool Active(GameSession s) => s?.S != null && s.S.day <= 5 && !s.S.HasFlag("tut_off") && Settings.Current.coachTips;
+
+        // per-shift scratch (reset in BeginShift)
+        static float _noOreSince;
+
+        public static void BeginShift() { _noOreSince = 0f; }
+
+        /// <summary>Advances the in-shift lesson and returns the tip to show right now (or null).</summary>
+        public static Tip ShiftTip(GameSession s, ShiftController sc, float dt)
+        {
+            if (!Active(s) || s.Shift == null || sc == null) return null;
+            var sh = s.Shift;
+            if (sc.State == ShiftController.Phase.Leaving) { Complete(s, "home"); return null; }
+            if (sc.State != ShiftController.Phase.Playing) return null;
+
+            if (!Done(s, "move"))
+            {
+                if (sh.distance >= 8f) Complete(s, "move");
+                else return T("move", Touch ? "Drag the left side of the screen to walk, and the right side to look around."
+                                     : Pad ? "Walk with the left stick and look around with the right stick."
+                                     : "Walk with WASD and look around with the mouse.");
+            }
+            if (!Done(s, "dig"))
+            {
+                if (sh.dugByHand >= 2f) Complete(s, "dig");
+                else return T("dig", Touch ? "Hold the MINE button to dig the rock in front of you."
+                                    : Pad ? "Hold the right trigger to dig the rock in front of you."
+                                    : "Hold LEFT MOUSE to dig the rock in front of you.");
+            }
+            float frac = sh.air / UnityEngine.Mathf.Max(1f, sh.airMax);
+            bool goHome = frac < 0.4f || s.CargoUsed() >= s.CargoCapacity * 0.75f;
+            if (!Done(s, "home") && goHome)
+                return T("home", Touch ? "Your air is running low! Walk back to the Teacup and tap BOARD, or hold HOME to bungee back."
+                                : Pad ? "Your air is running low! Walk back to the Teacup and press Ⓧ, or hold LB to bungee back."
+                                : "Your air is running low! Walk back to the Teacup and press E, or hold R to bungee back.");
+            if (!Done(s, "ore"))
+            {
+                if (s.CargoUsed() >= 3f) { Complete(s, "ore"); Complete(s, "scan"); }
+                else
+                {
+                    _noOreSince += dt;
+                    if (_noOreSince > 14f && !Done(s, "scan"))
+                    {
+                        if (sc.BlipAge < 1f) Complete(s, "scan");
+                        else return T("scan", Touch ? "Can't see any ore? Tap SCAN to find glowing ore nearby." : Pad ? "Can't see any ore? Press Ⓨ to scan for ore nearby." : "Can't see any ore? Press C to scan for ore nearby.");
+                    }
+                    return T("ore", "See the glowing, colourful rock? That's ore! Dig it to fill your pouch, then sell it back home.");
+                }
+            }
+            return null;
+        }
+
+        // Clover's advice after the first days: shown until the player opens the station it points at (that day)
+        static int _adviceSeenDay = -1;
+        static string _adviceSeenStation;
+        public static void StationOpened(GameSession s, string station)
+        {
+            if (s?.S == null || station != _lastAdviceStation) return;
+            _adviceSeenDay = s.S.day; _adviceSeenStation = station;
+            if (_lastAdviceId == "adv_save" && _lastAdviceTool != null) s.S.SetFlag("adv_save_" + _lastAdviceTool);   // once per tool
+        }
+        static string _lastAdviceStation, _lastAdviceId, _lastAdviceTool;
+
+        /// <summary>
+        /// Mid-game nudges toward automation: the thing players who "just keep digging" miss, and the reason
+        /// the greedy economy bot runs out of days. Only when it's affordable right now.
+        /// </summary>
+        public static Tip AdviceTip(GameSession s)
+        {
+            if (s?.S == null || !Settings.Current.coachTips || s.S.HasFlag("tut_off")) return null;
+            var S = s.S;
+            if (S.day < 10 || !s.Diff.deadline || S.won || S.lost) return null;
+            Tip tip = null;
+            // 1) the big one: players who spend every coin on small upgrades get their next tool weeks late
+            var next = s.NextTool();
+            if (next != null && S.money < next.price && S.history.Count >= 3)
+            {
+                double income = 0; int n = 0;
+                for (int i = S.history.Count - 1; i >= 0 && n < 3; i--, n++) income += S.history[i].earned;
+                income /= System.Math.Max(1, n);
+                double days = income > 1 ? (next.price - S.money) / income : 999;
+                if (days <= 8 && S.day >= 8 && !S.HasFlag("adv_save_" + next.id))
+                    tip = T("adv_save", $"Psst! The {next.name} is only about {System.Math.Max(1, (int)System.Math.Ceiling(days))} day{(days > 1 ? "s" : "")} of digging away. Save up for it. A new tool beats a pile of little upgrades!", "workbench");
+            }
+            bool anyCannon = s.InstalledCannons().Any();
+            long cheapest = long.MaxValue;
+            foreach (var c in s.Data.cannons) cheapest = System.Math.Min(cheapest, s.CannonPrice(c.id));
+            if (tip == null && !anyCannon && S.money >= cheapest && s.FreeSlot() >= 0 && S.day >= 12)
+                tip = T("adv_cannon", "Psst! A cannon on the Garden Deck chips at the Grumble all day long, even while you shop. Every little bit helps!", "garden");
+            if (tip == null) return null;
+            _lastAdviceStation = tip.station; _lastAdviceId = tip.id; _lastAdviceTool = next?.id;
+            if (_adviceSeenDay == S.day && _adviceSeenStation == tip.station) return null;
+            return tip;
+        }
+
+        /// <summary>The tip for the Turnip hub right now (or null). Completion is checked from save state.</summary>
+        public static Tip HubTip(GameSession s)
+        {
+            if (!Active(s)) return AdviceTip(s);
+            var S = s.S;
+            if (!Done(s, "request"))
+            {
+                if (S.activeRequest != null) Complete(s, "request");
+                else if (S.offeredRequests.Count > 0) return T("request", "Pick one of Clover's requests on the left for a bonus today.", null);
+            }
+            if (!Done(s, "sell"))
+            {
+                if (S.totalEarned > 0 && S.achievements.Contains("first_paycheck")) Complete(s, "sell");
+                else if (S.oreStock != null && S.oreStock.Any(v => v >= 1f)) return T("sell", "You brought ore home! Sell it to Mossby at the Trade Post.", "trade");
+            }
+            if (!Done(s, "tool"))
+            {
+                if (S.toolsOwned.Count >= 2) Complete(s, "tool");
+                else
+                {
+                    var next = s.NextTool();
+                    if (next != null && S.money >= next.price) return T("tool", $"You can afford the {next.name}! Buy it at the Workbench — it digs much faster.", "workbench");
+                }
+            }
+            if (S.day >= 2 && !Done(s, "launch")) return T("launch", "When you're ready, press LAUNCH to fly down for today's shift.", "launch");
+            return AdviceTip(s);
+        }
+
+        static Tip T(string id, string text, string station = null) => new Tip { id = id, text = text, station = station };
+    }
+}

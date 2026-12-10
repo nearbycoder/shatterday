@@ -1,0 +1,10 @@
+#@ {"budget": 700, "kind": "ground", "notes": "Jar of Starjam (Snacks curio, ~0.4 m): glass jam jar full of golden glowing starjam, red cloth lid tied with brown string, cream label with a yellow star."}
+# Jar of Starjam. Front = +Y (label), up = +Z, origin at base centre.
+def m_goldjam(m) = mat(m, "GlowGold", color=(1.0, 0.72, 0.16), emissive=(1.0, 0.62, 0.1), emissive_strength=2.5, roughness=0.5)
+def m_cloth(m) = mat(m, "ClothRed", color=(0.88, 0.3, 0.3), roughness=0.9)
+Jar = m_glass(revolve([(0, 0), (0.13, 0), (0.148, 0.03), (0.148, 0.27), (0.122, 0.3), (0.122, 0.34), (0, 0.34)], segs=10))
+Jam = m_goldjam(revolve([(0, 0.012), (0.125, 0.012), (0.138, 0.04), (0.138, 0.26), (0.11, 0.29), (0, 0.29)], segs=10))
+Cloth = m_cloth(revolve([(0, 0.41), (0.09, 0.405), (0.15, 0.385), (0.162, 0.36), (0.136, 0.338), (0.136, 0.322), (0.165, 0.29), (0.182, 0.256), (0.166, 0.252), (0.126, 0.29), (0, 0.29)], segs=10))
+Tie = m_brown(torus(0.138, 0.013, segs=10, rings=3, at=(0, 0, 0.33)) | add([sphere(1, segs=5, rings=3) | scale(0.035, 0.014, 0.022) | rot(0, 30 * (2 * i - 1), 0) | move(0.032 * (2 * i - 1), 0.148, 0.335) for i in range(2)]) | add(sphere(0.016, segs=5, rings=3, at=(0, 0.15, 0.332))))
+Label = m_cream(pipe(0.152, 0.13, 0.12, segs=10) | move(0, 0, 0.14) | intersect(box(0.4, 0.2, 0.2, at=(0, 0.12, 0.14))))
+Star = m_hazard(extrude2d([((0.045 - 0.025 * (i % 2)) * cos(pi / 2 + pi / 5 * i), (0.045 - 0.025 * (i % 2)) * sin(pi / 2 + pi / 5 * i)) for i in range(10)], -0.16, -0.14) | rot(90, 0, 0) | move(0, 0, 0.14))

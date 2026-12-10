@@ -1,0 +1,20 @@
+#@ {"budget": 3000, "kind": "ground", "require": ["Desk", "Panel", "RadarScreen", "Lever", "LeverBase"],
+#@  "pivots": {"Lever": [0.62, -0.2, 1.05]}, "parents": {"LeverKnob": "Lever"},
+#@  "locators": {"UserSpot": {"at": [0, 0.85, 0], "yaw": 180}, "LeverGrip": {"at": [0.62, -0.2, 1.56], "parent": "Lever"}},
+#@  "notes": "Garden Deck cannon control desk. Operator stands at +Z. Lever is a child pivoted at its base: rotate about local X (pull toward +Z = fire)."}
+# Garden Deck control console. Front (operator) = +Y, up = +Z.
+# Garden Deck cannon control console. Front (operator) = +Y, up = +Z.
+# slope runs from (y=0.45, z=0.72) up/back to (y=0.0, z=1.0); onpanel() places flat items on it
+def onpanel(m, u, v, h=0) = m | move(u, v, h) | rot(-32, 0, 0) | move(0, 0.225, 0.86)
+Desk = m_plum(extrude2d([(-0.45, 0), (0.45, 0), (0.45, 0.72), (0.0, 1.0), (-0.45, 1.0)], -0.9, 0.9) | rot(90, 0, 90) | bevel(sharp, 0.02))
+Panel = m_cream(onpanel(box(1.7, 0.5, 0.04), 0, 0, 0.0))
+RadarScreen = m_screen(onpanel(cyl(0.17, 0.03, segs=10), -0.45, 0.0, 0.025))
+RadarRing = m_teal(onpanel(pipe(0.21, 0.17, 0.05, segs=10), -0.45, 0.0, 0.025))
+Buttons = m_tangerine([onpanel(cyl(0.04, 0.05, segs=6), 0.05 + 0.13 * (i % 3), -0.09 + 0.15 * floor(i / 3), 0.03) for i in range(6)])
+ButtonsTeal = m_glowteal([onpanel(cyl(0.03, 0.05, segs=6), -0.8 + 0.09 * i, 0.17, 0.03) for i in range(3)] | add(onpanel(cyl(0.03, 0.05, segs=6), 0.7, 0.15, 0.03)))
+LeverBase = m_dark(box(0.22, 0.22, 0.12, at=(0.62, -0.2, 1.06)) | bevel(all, 0.03))
+Lever = m_steel(cyl(0.025, 0.5, segs=6, at=(0.62, -0.2, 1.3)))
+LeverKnob = m_tangerine(sphere(0.07, segs=8, rings=5, at=(0.62, -0.2, 1.56)))
+Sprout = m_leaf([sphere(1, segs=6, rings=3) | scale(0.12, 0.05, 0.02) | rot(0, -30 + 60 * i, 0) | move(-0.7 + 0.1 * (2 * i - 1), -0.25, 1.17) for i in range(2)])
+SproutPot = m_tangerine(cone(0.07, 0.09, 0.12, segs=6, z0=1.0) | move(-0.7, -0.25, 0))
+VineTrim = m_leaf(box(1.82, 0.05, 0.06, at=(0, 0.455, 0.35)))

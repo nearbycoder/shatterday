@@ -1,0 +1,12 @@
+#@ {"budget": 500, "kind": "ground", "notes": "Dice of Destiny (Toys & Games curio, ~0.4 m): big chamfered plum die with glowing golden pips (1 up top like an eye, 3 front, 2 right, 4 back, 5 left), turned slightly for a lively pose."}
+# Dice of Destiny. Front = +Y, up = +Z, origin at base centre.
+S = 0.36
+h = 0.18
+d = 0.09
+def turn(m) = m | rot(0, 0, 18)
+Die = m_plum(turn(box(S, S, S, at=(0, 0, h)) | bevel(all, 0.045)))
+_front = [cyl(0.033, 0.02, segs=6, axis=y, at=(d * (i - 1), h, h - d * (i - 1))) for i in range(3)]
+_right = [cyl(0.033, 0.02, segs=6, axis=x, at=(h, d * (2 * i - 1), h + d * (2 * i - 1))) for i in range(2)]
+_back = [cyl(0.033, 0.02, segs=6, axis=y, at=(d * (2 * (i % 2) - 1), -h, h + d * (2 * floor(i / 2) - 1))) for i in range(4)]
+_left = [cyl(0.033, 0.02, segs=6, axis=x, at=(-h, d * (2 * (i % 2) - 1), h + d * (2 * floor(i / 2) - 1))) for i in range(4)] | add(cyl(0.033, 0.02, segs=6, axis=x, at=(-h, 0, h)))
+Pips = m_glowwarm(turn(cyl(0.05, 0.02, segs=8, at=(0, 0, S)) | add(_front) | add(_right) | add(_back) | add(_left)))

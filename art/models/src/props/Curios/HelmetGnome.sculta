@@ -1,0 +1,9 @@
+#@ {"budget": 650, "kind": "ground", "notes": "Helmet Gnome (Lost Luggage curio, ~0.63 m): garden gnome in a teal coat with a big cream beard, wearing a glass space-helmet bubble that his red pointy hat pokes straight through."}
+# Helmet Gnome. Front = +Y, up = +Z, origin at base centre.
+def m_gnomered(m) = mat(m, "GnomeRed", color=(0.88, 0.25, 0.25), roughness=0.8)
+Body = m_teal(cone(0.15, 0.085, 0.27, segs=10, z0=0.03) | add(cyl(0.155, 0.04, segs=10, z0=0)))
+Face = m_pink(sphere(0.08, segs=8, rings=5, at=(0, 0.015, 0.375)) | add(sphere(0.034, segs=6, rings=4, at=(0, 0.095, 0.37))))
+Beard = m_cream(sphere(1, segs=8, rings=5) | scale(0.1, 0.07, 0.115) | move(0, 0.06, 0.24) | add(sphere(1, segs=6, rings=4) | scale(0.06, 0.03, 0.025) | move(0, 0.085, 0.345)))
+Hat = m_gnomered(cone(0.088, 0.006, 0.25, segs=8, z0=0.405) | rot(10, 0, 0) | move(0, 0.08, 0))
+Helmet = m_glass(sphere(0.15, segs=12, rings=8, at=(0, 0.01, 0.38)))
+Collar = m_brass(torus(0.105, 0.025, segs=10, rings=4, at=(0, 0.01, 0.27)))

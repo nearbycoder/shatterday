@@ -1,0 +1,217 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 59c3ef3a848f5dbe38de5adacdc142af, type: 3}
+  m_Name: AssetRegistry
+  m_EditorClassIdentifier: Assembly-CSharp::Shatterday.Visual.AssetRegistry
+  models:
+  - name: BoomerBuddy
+    prefab: {fileID: -7471386124147335202, guid: 0a7b70c03a4096254909a08b6796d539, type: 3}
+  - name: DiggerBuddy
+    prefab: {fileID: 702723255096309212, guid: a0676d2afe23088bb9f96e458ea588c2, type: 3}
+  - name: ProspectorBuddy
+    prefab: {fileID: -5837321757425027167, guid: 55f1ffd3f454154899a0924ee23581a8, type: 3}
+  - name: PuffBuddy
+    prefab: {fileID: -5253699053231258658, guid: f80f8df460fbda148ae0a7dea01b3b5a, type: 3}
+  - name: AcornAutocannon
+    prefab: {fileID: -1404803024931992873, guid: 38c15cc263b811476b8c2324bb6ea5b3, type: 3}
+  - name: CarrotRockets
+    prefab: {fileID: 3827503948861888178, guid: 754cf7f35b0bfc7c285ae631a26fdeff, type: 3}
+  - name: PeaShooter
+    prefab: {fileID: -8637715107735316344, guid: cf8c17e3f9d918488b877a2e0ae9b627, type: 3}
+  - name: PumpkinMortar
+    prefab: {fileID: 6040520543887021203, guid: 93e8de2ce9e980a4f9b45b39759550db, type: 3}
+  - name: RhubarbRailgun
+    prefab: {fileID: -2748476045823593851, guid: 88497331e1405cd1a8951142e337943b, type: 3}
+  - name: RootDriller
+    prefab: {fileID: 1390068772373118844, guid: b02257c1f6035a92895e2d78f16aaff7, type: 3}
+  - name: SeedOfNight
+    prefab: {fileID: 7053683084908566511, guid: 196ba2ac3f1cc0acf8504ead2da84807, type: 3}
+  - name: SkyRake
+    prefab: {fileID: 5581287297535829673, guid: d64258fe7336a2340acda19bb030c9de, type: 3}
+  - name: SunflowerBeam
+    prefab: {fileID: -2486988842264857496, guid: 994fcfb2a091fdb3d8f3d44549ae4c95, type: 3}
+  - name: GrumbleBrow
+    prefab: {fileID: -7170134688492490850, guid: 905805590e9c4865aa32e0b6594f0e51, type: 3}
+  - name: GrumbleEye
+    prefab: {fileID: -2178440588280050425, guid: de34984055142347a8b2f3e648e396c7, type: 3}
+  - name: GrumbleMouth
+    prefab: {fileID: 225740211304638969, guid: fcc81b2352b5f64d9995b9340b2d3367, type: 3}
+  - name: Mossby
+    prefab: {fileID: -7981514964708312862, guid: d4ffa58c0132246609fea8ff30404c71, type: 3}
+  - name: Pip
+    prefab: {fileID: -7981514964708312862, guid: 5fe6cf136735f28f0a38e4d463393405, type: 3}
+  - name: TinyGrumble
+    prefab: {fileID: -7981514964708312862, guid: b03b8312cbe4ee541928cbe7df8327eb, type: 3}
+  - name: CarrotRocket
+    prefab: {fileID: 249086471682015860, guid: b33267f4b457b8649ad1e78b446f1dea, type: 3}
+  - name: CloverHelmet
+    prefab: {fileID: 4537855642583321236, guid: e57704050317c7d43a8b1a5058d03e42, type: 3}
+  - name: CometKite
+    prefab: {fileID: -7213287386837229984, guid: 0c47a4778ee7119d981ad71d6411ecde, type: 3}
+  - name: CrystalBeetle
+    prefab: {fileID: -1125514748515122756, guid: b449609cdb552bb9bacddf7a37da42a3, type: 3}
+  - name: Diary1
+    prefab: {fileID: -8632647436148337085, guid: 0b2cd77cf587b6ecdbff8378c5598689, type: 3}
+  - name: Diary2
+    prefab: {fileID: 162255017056668918, guid: 3aca921b953951421b742946a8cfc88b, type: 3}
+  - name: Diary3
+    prefab: {fileID: -3109486170257682581, guid: c831c34490fcb3cc0b2b66a3a1171d5e, type: 3}
+  - name: Diary4
+    prefab: {fileID: -217595316283340678, guid: f5eb5d14be27483599fbe7c5dec49423, type: 3}
+  - name: DiceOfDestiny
+    prefab: {fileID: 6422471087650506564, guid: dbb228edca901eeae9be8c70ee1ee9f7, type: 3}
+  - name: FaxMachine
+    prefab: {fileID: -4690943880150128969, guid: 362fe80b7b1248612aea2565714ab4ed, type: 3}
+  - name: FirstFlag
+    prefab: {fileID: -706773095055563584, guid: 75841991b4b5f2e2297cbcde02da32e6, type: 3}
+  - name: FloppyDisk
+    prefab: {fileID: 2491250498727881075, guid: 343836df7aa62c9aa9fd68a178b3fb96, type: 3}
+  - name: FossilCookie
+    prefab: {fileID: 605287156903071657, guid: 864d72889900a023d857a5e12c619ae8, type: 3}
+  - name: FrozenSnowman
+    prefab: {fileID: 2802393672939955797, guid: be71b9839a6d7fa57a63cc79a5d35115, type: 3}
+  - name: GlowDonut
+    prefab: {fileID: 2551531218430881364, guid: cdc51d1b1d69775569deef3aedbe9fb5, type: 3}
+  - name: GlowShroom
+    prefab: {fileID: 5256614979578444606, guid: 1cb65f06018bdd980a26f1dd605cc294, type: 3}
+  - name: GoldenSpoon
+    prefab: {fileID: -8461140275730896021, guid: 1840c4280e13536e4a34f10c4daa43fe, type: 3}
+  - name: Grumbleopoly
+    prefab: {fileID: 9085545397632899248, guid: fb3debd09d95b424794377877035f523, type: 3}
+  - name: GrumbleTooth
+    prefab: {fileID: 3769730544646160784, guid: 8dd5789c0a05a11d8971a0015b9b508d, type: 3}
+  - name: HelmetGnome
+    prefab: {fileID: -8886938742224680656, guid: 0f65f9b237c93082cbaf7f866ce2acd9, type: 3}
+  - name: HoleySock
+    prefab: {fileID: 2534383383876268427, guid: 953c33c48ae27e8729f141fa8e8a4636, type: 3}
+  - name: LandingPhoto
+    prefab: {fileID: -7234601255427829793, guid: 6d68f91b32c6c40f7b719aff283ccc9b, type: 3}
+  - name: LavaLamp
+    prefab: {fileID: -4563795264573666153, guid: b5b4824f98c069763adb330d4f4ac3f0, type: 3}
+  - name: MoonBoot
+    prefab: {fileID: 671794323838718280, guid: bd448f9b925edde64b39e432d688fb9c, type: 3}
+  - name: MoonCheese
+    prefab: {fileID: -685722108904865230, guid: d13da12badc9f6330b879e4606860215, type: 3}
+  - name: MoonPearl
+    prefab: {fileID: 1392717625257057444, guid: 26bd6c53c48100a7485c5055c24c4370, type: 3}
+  - name: RubberChicken
+    prefab: {fileID: 1473691294453763291, guid: 3621a2402d8a29e71ab60c5015ad474a, type: 3}
+  - name: RustyKey
+    prefab: {fileID: -750367868776899607, guid: 6bd7990ff4f86ab19b47b3d1d938f9f1, type: 3}
+  - name: SilverThimble
+    prefab: {fileID: -8993780198614345998, guid: 51930d42736132b06913f7dcf80cf1e2, type: 3}
+  - name: SpaceLunchbox
+    prefab: {fileID: -5575680008267595547, guid: 8cc42ab8521632896b206ecadd4bd2c7, type: 3}
+  - name: SpinningTop
+    prefab: {fileID: -7616145973353569773, guid: c937075ee5c09d6618740baf69f8a2be, type: 3}
+  - name: Sprout1
+    prefab: {fileID: 4521065855319549784, guid: cfde0ad8aebb5b3229a774b53581ea4e, type: 3}
+  - name: StarjamJar
+    prefab: {fileID: -1184276815893280816, guid: 736cbee6bea4f00e29f2cf08e53d4041, type: 3}
+  - name: TvRemote
+    prefab: {fileID: 5379138959927252874, guid: 7957ee423fb3c2ebb931dcfdf95b16de, type: 3}
+  - name: VoidPlumPit
+    prefab: {fileID: -7983379296710360062, guid: 967247ab77068556c82fab2d98867923, type: 3}
+  - name: WobbleBot
+    prefab: {fileID: 4767921637884447254, guid: dde43c92a48ce3f83b1611a88d38b430, type: 3}
+  - name: YoYo
+    prefab: {fileID: 1578024770723435911, guid: ac09dc0310278c942ba91d843758bd71, type: 3}
+  - name: Ore_Frostcandy
+    prefab: {fileID: -5343068148760715828, guid: 5cf78e35044ba62708a7835609eff6b0, type: 3}
+  - name: Ore_Glowmoss
+    prefab: {fileID: -8852927980912980376, guid: f6eb96b16f1c68c3c965aca9be0a52ee, type: 3}
+  - name: Ore_Grumbleheart
+    prefab: {fileID: 3836355560031310239, guid: 681e9e8bc1e0a62bbb6dada73f30b39b, type: 3}
+  - name: Ore_Moonmilk
+    prefab: {fileID: 3613887322397963281, guid: 380292e44bdd1dcab99a21001f617516, type: 3}
+  - name: Ore_Pebblite
+    prefab: {fileID: -5401048747253870397, guid: 06f0d7666624364408568a1da5101980, type: 3}
+  - name: Ore_Rustroot
+    prefab: {fileID: -687159283345745822, guid: 729091680fb1738d395e52a4c56ae3ac, type: 3}
+  - name: Ore_Starjam
+    prefab: {fileID: -3877819599561648703, guid: d0ed02482edb8a4e995d4c18bbf87feb, type: 3}
+  - name: Ore_Sugarglass
+    prefab: {fileID: 6045770813448925432, guid: edef5ac3503134d99a57c8a349fa4083, type: 3}
+  - name: Ore_Voidberry
+    prefab: {fileID: 363323837508856050, guid: 445f44b22101a1ea58d1667f2b4730ae, type: 3}
+  - name: BreadcrumbFlag
+    prefab: {fileID: 4784312275040746611, guid: e597bc132835a3e87aacf8e37fab2827, type: 3}
+  - name: BurrowRocket
+    prefab: {fileID: -4067530405822983953, guid: 07c39e81caad3144bbcff840fdbadb36, type: 3}
+  - name: GulpSeed
+    prefab: {fileID: -7744850673197297521, guid: 46116e23e2b6af8eea83be39f5a968d1, type: 3}
+  - name: MoleMachine
+    prefab: {fileID: -5267856137257114939, guid: ab5c9ef127e71742a9c159ee5f738e7c, type: 3}
+  - name: Popper
+    prefab: {fileID: 6027576288172296543, guid: 7aefd7694f08059388e336f7e89f2b9f, type: 3}
+  - name: Bunk
+    prefab: {fileID: -5703767241884427388, guid: bb1776d2e9eae110b9fec2c35323f240, type: 3}
+  - name: CookieTin
+    prefab: {fileID: -6106200027184325678, guid: bfa1de5e9c3a65db98b73594abc9f27d, type: 3}
+  - name: CurioCabinet
+    prefab: {fileID: -2593252567981384320, guid: 66e789a5716d8d256b6638080d0f2eb2, type: 3}
+  - name: GardenConsole
+    prefab: {fileID: 6089677457806242102, guid: 480d012bfb0cce62280a5cdba93ad918, type: 3}
+  - name: LeafPot
+    prefab: {fileID: 1607807550604233502, guid: dd7dd35bdf01495fdbf75c56c2188290, type: 3}
+  - name: SuitCloset
+    prefab: {fileID: 6876654210543393867, guid: bec30f250bdd6b70ca476c9495dbaa40, type: 3}
+  - name: TeacupPad
+    prefab: {fileID: -8746334777452291498, guid: 34ece67d342d4866ba9ad9c149f9c8d4, type: 3}
+  - name: TeaKettle
+    prefab: {fileID: -6525463208511992846, guid: 2a173d218374d46ed9a304dba990380c, type: 3}
+  - name: Telescope
+    prefab: {fileID: -4321455589159714117, guid: 0bc513cefbd976ca9ada24d5ae9eb147, type: 3}
+  - name: TradeCounter
+    prefab: {fileID: -5203333454869736341, guid: 50fe9a21a8203b2809ad6dac9de29216, type: 3}
+  - name: TurnipExterior
+    prefab: {fileID: 7351654946674119180, guid: 9d8a340850fc9ad36852c5b5aa9dc453, type: 3}
+  - name: TurnipRoom
+    prefab: {fileID: -56442344489766660, guid: e3435ac3276c8162bb8946a584a23127, type: 3}
+  - name: Workbench
+    prefab: {fileID: 7039086323490120973, guid: 0f4e207643599c786b06219f6b458b21, type: 3}
+  - name: BumblebeeSwarm
+    prefab: {fileID: 4211454420900257536, guid: 6e69aa91cf4a6028fb8c1cd987a2d7d3, type: 3}
+  - name: PebblePick
+    prefab: {fileID: 6042812395379217487, guid: 7969d207a2dfbb7c2975aa4559990508, type: 3}
+  - name: PlasmaWhisk
+    prefab: {fileID: -4178586104078686177, guid: 62e35dc9b32df948db31f82880ea7168, type: 3}
+  - name: SunbeamLaser
+    prefab: {fileID: -7828200016906016389, guid: 2e49603b3b68279cb9478933e0bf4c80, type: 3}
+  - name: ThumperHammer
+    prefab: {fileID: -6371319333229140200, guid: 07fd2ef812798f2d98d14322a8e870d0, type: 3}
+  - name: TwirlyDrill
+    prefab: {fileID: -7960431187247315618, guid: 509c7849b2500d28dae9c8008233ec13, type: 3}
+  - name: Teacup
+    prefab: {fileID: 8676398010644943090, guid: 85ddbee7f69f0c26eb20d96cdbe81fb9, type: 3}
+  - name: LandingBeacon
+    prefab: {fileID: -3523867402565155668, guid: abab4d8a249967bdfb5eeb16be1ec623, type: 3}
+  - name: PadRing
+    prefab: {fileID: 8591219186782233831, guid: 67c806f315eb3b055a834b6c12af2839, type: 3}
+  textures:
+  - name: app_icon
+    texture: {fileID: 2800000, guid: 4c6c8c43a6623b92a9ed816a7c4ab970, type: 3}
+  - name: skybox_nebula
+    texture: {fileID: 2800000, guid: 61cb71578a44725c89ebba5a67b8ccf7, type: 3}
+  - name: soft_circle
+    texture: {fileID: 2800000, guid: 59f73f7b7cf6e0840a749a0b87df52ba, type: 3}
+  - name: soft_line
+    texture: {fileID: 2800000, guid: 38df5e06d85e76093833824b1080f6e9, type: 3}
+  toonBase: {fileID: 2100000, guid: 7fc1b00f060b2b6f7a467b05a4302049, type: 2}
+  toonVertex: {fileID: 2100000, guid: 899d5b6cb505a687192bdda6ddfb216a, type: 2}
+  toonTransparent: {fileID: 2100000, guid: 14fcbc7b2a4aa7b9ab1273edd4de9619, type: 2}
+  particleVertex: {fileID: 2100000, guid: 7627e8cf344a967588261246cc95b549, type: 2}
+  particleSoft: {fileID: 2100000, guid: 7573add94416880929b652620006710d, type: 2}
+  fxGlow: {fileID: 2100000, guid: aae59518dc5a06d93ba64eedbf539c0b, type: 2}
+  fxLine: {fileID: 2100000, guid: 5c098b408b33222068bf9774598f583c, type: 2}
+  skybox: {fileID: 2100000, guid: cfc52598bfce46d9dbe473983a5812e2, type: 2}
+  uiFont: {fileID: 0}

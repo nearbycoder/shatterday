@@ -1,0 +1,7 @@
+#@ {"budget": 500, "kind": "ground", "notes": "TV Remote (Space Junk curio, ~0.56 m): chunky toy remote lying flat - dark top shell over a plum base, glowing red power button + IR tip, teal d-pad ring and a grid of cream buttons."}
+# TV Remote. Front = +Y (IR tip), up = +Z, origin at base centre.
+Shell = m_plum(box(0.19, 0.54, 0.05, at=(0, 0, 0.025)) | bevel(vertical, 0.06))
+Body = m_dark(box(0.2, 0.55, 0.065, at=(0, 0, 0.07)) | bevel(vertical, 0.06) | bevel(top_rim, 0.025))
+Power = m_glowred(cyl(0.024, 0.03, segs=8, at=(0.05, 0.2, 0.1)) | add(box(0.09, 0.02, 0.03, at=(0, 0.274, 0.06)) | bevel(all, 0.008)))
+Pad = m_teal(pipe(0.055, 0.03, 0.03, segs=8) | move(0, 0.07, 0.1))
+Buttons = m_cream([cyl(0.017, 0.026, segs=6, at=(0.045 * ((i % 3) - 1), -0.04 - 0.05 * floor(i / 3), 0.1)) for i in range(9)] | add(cyl(0.02, 0.03, segs=6, at=(0, 0.07, 0.1))) | add(box(0.1, 0.03, 0.022, at=(0, -0.2, 0.1)) | bevel(vertical, 0.012)))

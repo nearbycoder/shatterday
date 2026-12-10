@@ -1,0 +1,34 @@
+#@ {"budget": 8000, "kind": "floating", "require": ["Bulb", "Root", "DockRing", "Leaves", "LeafStems", "HangarGlow"],
+#@  "locators": {"HangarMouth": {"at": [0, 12.0, 0], "yaw": 0}, "RootBeacon": {"at": [0, 0, -14.6]},
+#@               "DeckMount_0": {"at": [9.19, 9.19, 1.2]}, "DeckMount_1": {"at": [-9.19, 9.19, 1.2]},
+#@               "DeckMount_2": {"at": [-9.19, -9.19, 1.2]}, "DeckMount_3": {"at": [9.19, -9.19, 1.2]}},
+#@  "notes": "The Turnip orbital station for space backdrops (~30 m tall). Origin = station centre (docking-ring equator). Hangar bay faces +Z (HangarMouth empty). Leafy teal solar panels on tangerine stems; DeckMount_* empties mark where Garden Deck cannons can sit."}
+# The Turnip exterior. Front (hangar) = +Y, up = +Z, origin at the ring centre.
+_bulb = [(0, 0), (10.0, 0), (9.6, 2.5), (8.4, 5.0), (6.2, 7.3), (3.4, 8.9), (0, 9.4)]
+Bulb = m_plum(revolve(_bulb, segs=14))
+_root = [(0, 0.2), (10.0, 0.2), (9.2, -3.0), (7.0, -6.5), (4.2, -9.4), (1.8, -12.0), (0.5, -13.8), (0, -14.0)]
+Root = m_cream(revolve(_root, segs=14))
+Collar = m_cream(pipe(3.2, 2.2, 1.6, segs=12) | move(0, 0, 9.3))
+CollarTrim = m_tangerine(torus(3.2, 0.25, segs=12, rings=4, at=(0, 0, 10.1)))
+_win = box(6.0, 4.0, 2.4, at=(0, 11.2, 0))
+DockRing = m_cream(pipe(12.0, 9.6, 2.8, segs=24) | cut(_win))
+RingTrims = m_tangerine([torus(12.0, 0.22, segs=24, rings=4, at=(0, 0, -1.4 + 2.8 * i)) | cut(box(6.4, 4.0, 1.2, at=(0, 11.6, -1.4 + 2.8 * i))) for i in range(2)])
+RingStruts = m_tangerine([box(0.6, 0.6, 3.1, at=(12.0 * cos(pi / 12 + pi / 6 * i), 12.0 * sin(pi / 12 + pi / 6 * i), 0)) | rot(0, 0, 15 + 30 * i) for i in range(12)] | cut(_win))
+Portholes = m_glowwarm([cyl(0.7, 0.4, segs=8, axis=x, at=(11.95, 0, 0)) | rot(0, 0, 120 + 30 * i) for i in range(11)])
+HangarFrame = m_tangerine(box(6.8, 1.2, 3.2, at=(0, 11.6, 0)) | cut(box(5.8, 3, 2.2, at=(0, 11.6, 0))))
+HangarGlow = m_glowwarm(box(5.8, 0.4, 2.2, at=(0, 9.9, 0)))
+HangarFloor = m_dark(box(5.8, 2.0, 0.2, at=(0, 10.8, -1.05)))
+Pods = m_cream([cyl(0.8, 3.2, segs=8, axis=x, at=(13.2, 0, 0)) | rot(0, 0, 45 + 90 * i) for i in range(4)])
+PodTips = m_dark([cyl(0.6, 0.6, segs=8, axis=x, at=(15.0, 0, 0)) | rot(0, 0, 45 + 90 * i) for i in range(4)])
+PodBands = m_tangerine([cyl(0.86, 0.35, segs=8, axis=x, at=(13.9, 0, 0)) | rot(0, 0, 45 + 90 * i) for i in range(4)])
+def stem(a) = tube([(1.6 * cos(a), 1.6 * sin(a), 9.6), (3.0 * cos(a), 3.0 * sin(a), 12.5), (5.2 * cos(a), 5.2 * sin(a), 14.8)], r=0.4)
+LeafStems = m_tangerine([stem(pi / 4 + pi / 2 * i) for i in range(4)])
+def leaf(a) = sphere(1, segs=8, rings=4) | scale(2.7, 5.2, 0.35) | move(0, 4.6, 0) | rot(38, 0, 0) | rot(0, 0, a - 90) | move(5.2 * cos(a * pi / 180), 5.2 * sin(a * pi / 180), 14.8)
+Leaves = m_teal([leaf(45 + 90 * i) for i in range(4)])
+LeafCells = m_glowteal([box(0.18, 9.0, 0.2) | move(0, 4.6, 0.33) | rot(38, 0, 0) | rot(0, 0, 45 + 90 * i - 90) | move(5.2 * cos((45 + 90 * i) * pi / 180), 5.2 * sin((45 + 90 * i) * pi / 180), 14.8) for i in range(4)])
+DishStalk = m_steel(cyl(0.25, 2.2, segs=6) | rot(0, -35, 0) | move(-6.6, -3.0, 6.6))
+Dish = m_cream(sphere(2.0, segs=10, rings=5) | cut(sphere(1.85, segs=10, rings=5)) | cut(box(5, 5, 5, at=(0, 0, -2.0))) | rot(0, -55, 0) | move(-7.4, -3.0, 7.6))
+DishFeed = m_glowteal(sphere(0.3, segs=6, rings=3, at=(-7.6, -3.0, 8.1)))
+ViewDome = m_glass(sphere(2.0, segs=10, rings=5) | cut(box(5, 5, 5, at=(0, 0, -2.5))) | move(5.3, 4.2, 5.0))
+ViewDomeRing = m_tangerine(torus(2.0, 0.22, segs=10, rings=4, at=(5.3, 4.2, 5.0)))
+RootBeacon = m_glowwarm(sphere(0.6, segs=8, rings=4, at=(0, 0, -14.3)))

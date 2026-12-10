@@ -1,0 +1,7 @@
+#@ {"budget": 1500, "kind": "ground", "require": ["Ring", "Chevrons", "Lights"],
+#@  "notes": "Decorative ring for the Padstone landing pad (6 m outer diameter, sits on top of the pad surface): cream ring with tangerine chevrons pointing inward and 8 glowing teal guide lights."}
+# Pad ring. Front = +Y, up = +Z.
+Ring = m_cream(pipe(3.0, 2.6, 0.12, segs=24) | move(0, 0, 0.06) | bevel(top_rim, 0.03))
+InnerLine = m_teal(pipe(2.5, 2.42, 0.04, segs=24) | move(0, 0, 0.02))
+Chevrons = m_tangerine([extrude2d([(2.62, 0.0), (2.85, 0.22), (2.97, 0.22), (2.74, 0.0), (2.97, -0.22), (2.85, -0.22)], 0.1, 0.135) | rot(0, 0, 45 * i + 22.5) for i in range(8)])
+Lights = m_glowteal([cyl(0.09, 0.08, segs=6, at=(2.8 * cos(pi / 4 * i), 2.8 * sin(pi / 4 * i), 0.14)) for i in range(8)])

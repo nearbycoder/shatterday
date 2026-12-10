@@ -1,0 +1,9 @@
+#@ {"budget": 500, "kind": "ground", "notes": "Yo-yo (Toys & Games curio, ~0.58 m): chunky tangerine yo-yo standing on its edge, cream rims, teal hub caps, cream string running up to a finger loop."}
+# Yo-yo. Front = +Y, up = +Z, axle along X, origin at base centre.
+C = 0.2
+_half = revolve([(0, 0.015), (0.16, 0.015), (0.2, 0.045), (0.2, 0.075), (0.165, 0.1), (0, 0.1)], segs=10)
+def side(m) = m | rot(0, 90, 0) | move(0, 0, C)
+Body = m_tangerine(side(union([_half, _half | mirror(z), cyl(0.03, 0.04, segs=8)])))
+Rims = m_cream(side(union([torus(0.198, 0.018, segs=10, rings=3, at=(0, 0, 0.06)), torus(0.198, 0.018, segs=10, rings=3, at=(0, 0, -0.06))])))
+Hubs = m_teal(side(union([cyl(0.075, 0.016, segs=8, at=(0, 0, 0.1)), cyl(0.075, 0.016, segs=8, at=(0, 0, -0.1))])))
+String = m_cream(tube([(0, -0.01, C), (0, 0.012, 0.3), (0, -0.01, 0.42), (0, 0, 0.5)], r=0.011, segs=5) | add(torus(0.04, 0.011, segs=8, rings=3) | rot(0, 90, 0) | move(0, 0, 0.535)))

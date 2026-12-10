@@ -1,0 +1,20 @@
+#@ {"budget": 800, "kind": "ground", "require": ["Body", "Drill", "Legs"],
+#@  "pivots": {"Drill": [0, 0, 0.12]},
+#@  "locators": {"DrillTip": {"at": [0, 0, 0.02]}},
+#@  "rig": {"root": "Body",
+#@    "joints": [{"name": "j_drill", "parent": "Body", "child": "Drill", "type": "hinge", "anchor": [0, 0, 0.12], "axis": [0, 0, 1]}],
+#@    "clip": {"name": "Bore", "duration": 0.5, "fps": 30, "loop": true,
+#@             "actuate": [{"joint": "j_drill", "from": 0, "to": 360, "ease": "linear", "continuous": true}]}},
+#@  "notes": "Mole Machine (auto-bores 30 m down): mole-faced drilling robot on 3 stubby legs, downward drill (child, spins about local Y). Bonedry Bore clip."}
+# Mole Machine. Front (face) = +Y, up = +Z.
+Body = m_tangerine(cyl(0.16, 0.26, segs=10, z0=0.16) | bevel(top_rim, 0.05) | bevel(bottom_rim, 0.03))
+Dome = m_cream(sphere(0.13, segs=10, rings=5, at=(0, 0, 0.42)) | cut(box(0.4, 0.4, 0.2, at=(0, 0, 0.32))))
+Face = m_brown(sphere(1, segs=8, rings=4) | scale(0.1, 0.05, 0.08) | move(0, 0.14, 0.3))
+Nose = m_pink(sphere(0.03, segs=6, rings=4, at=(0, 0.2, 0.3)))
+Eyes = m_glowteal([sphere(0.022, segs=6, rings=3, at=(0.05 * (2 * i - 1), 0.17, 0.35)) for i in range(2)])
+Antenna = m_dark(cyl(0.01, 0.12, segs=4, z0=0.53))
+AntennaBulb = m_glowtan(sphere(0.025, segs=6, rings=3, at=(0, 0, 0.66)))
+Legs = m_dark([tube([(0.13 * cos(pi / 2 + 2 * pi * i / 3), 0.13 * sin(pi / 2 + 2 * pi * i / 3), 0.22), (0.24 * cos(pi / 2 + 2 * pi * i / 3), 0.24 * sin(pi / 2 + 2 * pi * i / 3), 0.1), (0.26 * cos(pi / 2 + 2 * pi * i / 3), 0.26 * sin(pi / 2 + 2 * pi * i / 3), 0.03)], r=0.022) for i in range(3)])
+Feet = m_teal([cyl(0.045, 0.03, segs=6, at=(0.26 * cos(pi / 2 + 2 * pi * i / 3), 0.26 * sin(pi / 2 + 2 * pi * i / 3), 0.015)) for i in range(3)])
+_prof = [(0.09 * cos(2 * pi * i / 8) * (1 - 0.45 * (i % 2)), 0.09 * sin(2 * pi * i / 8) * (1 - 0.45 * (i % 2))) for i in range(8)]
+Drill = m_steel(sweep(_prof, [(0, 0, 0.17 - 0.15 * i / 8) for i in range(9)], scale_end=0.1, twist=360))

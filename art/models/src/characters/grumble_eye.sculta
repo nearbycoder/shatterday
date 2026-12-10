@@ -1,0 +1,18 @@
+# SHATTERDAY - Grumble face kit: GrumbleEye (~3 m faceted crystal eyeball). Z-up, looks toward -Y (glTF +Z).
+# Every part pivots at the eye centre (origin). Lids are modelled OPEN; rotate about X to blink:
+#   Lid_Upper closes with +X rotation (~+55 deg), Lid_Lower closes with -X rotation (~-50 deg) (glTF/Unity local X).
+flat()
+Sclera = sphere(1.5, segs=16, rings=10)
+  | mat("Grumble_Sclera", color=(0.93,0.95,0.94), roughness=0.6)
+Iris = sphere(1.535, segs=16, rings=10) | intersect(cyl(0.78, 4, segs=14, axis=y)) | intersect(box(4, 0.6, 4, at=(0,-1.6,0)))
+  | mat("Grumble_Iris", color=(0.141,0.776,0.718), roughness=0.4, emissive=(0.141,0.776,0.718), emissive_strength=1.5)
+Pupil = sphere(1.56, segs=16, rings=10) | intersect(cyl(0.36, 4, segs=12, axis=y)) | intersect(box(4, 0.6, 4, at=(0,-1.62,0)))
+  | mat("Grumble_Pupil", color=(0.07,0.06,0.10), roughness=0.4)
+Pupil_Glint = sphere(0.13, segs=8, rings=5) | scale(1,0.5,1) | move(0.26,-1.54,0.3)
+  | mat("Grumble_Glint", color=(1,1,1), roughness=0.3, emissive=(1,1,1), emissive_strength=1.0)
+_shell = sphere(1.72, segs=12, rings=8) | cut(sphere(1.57, segs=12, rings=8))
+_rim = torus(1.645, 0.15, segs=12, rings=5)
+Lid_Upper = union([_shell | intersect(box(4, 4, 2, at=(0,0,1))), _rim]) | rot(-58,0,0)
+  | mat("Grumble_Rock", color=(0.431,0.396,0.494), roughness=0.85)
+Lid_Lower = union([_shell | intersect(box(4, 4, 2, at=(0,0,-1))), _rim]) | rot(62,0,0)
+  | mat("Grumble_Rock", color=(0.431,0.396,0.494), roughness=0.85)

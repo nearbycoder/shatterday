@@ -1,0 +1,9 @@
+#@ {"budget": 600, "kind": "ground", "notes": "Grumble's First Tooth (Special curio, ~0.5 m): big chunky rock molar - cream enamel crown with four knobbly cusps, three splayed lilac rock roots with grey speckles, a tangerine keepsake ribbon + bow round its neck and a warm glint on the crown."}
+# Grumble's First Tooth. Front = +Y, up = +Z, origin at base centre.
+def ring(cx, cy, r, n) = [(cx + r * cos(2 * pi * k / n), cy + r * sin(2 * pi * k / n)) for k in range(n)]
+def root(px, py) = loft([(0, ring(1.25 * px, 1.25 * py, 0.045, 6)), (0.31, ring(0.55 * px, 0.55 * py, 0.09, 6))])
+Crown = m_cream(box(0.34, 0.3, 0.17, at=(0, 0, 0.345)) | bevel(all, 0.055) | add([sphere(0.085, segs=6, rings=4, at=(0.08 * (2 * (i % 2) - 1), 0.07 * (2 * floor(i / 2) - 1), 0.415)) for i in range(4)]))
+Roots = m_lilac([root(0.1, -0.07), root(-0.1, -0.07), root(0.0, 0.1)])
+Speckles = m_rock([sphere(1, segs=6, rings=3) | scale(0.008, 0.032, 0.03) | rot(0, 0, -36) | move(0.15, -0.108, 0.08), sphere(1, segs=6, rings=3) | scale(0.008, 0.028, 0.026) | rot(0, 0, 190) | move(-0.159, -0.08, 0.12), sphere(1, segs=6, rings=3) | scale(0.008, 0.03, 0.028) | rot(0, 0, 55) | move(0.03, 0.155, 0.06)])
+Ribbon = m_tangerine(box(0.355, 0.315, 0.045, at=(0, 0, 0.29)) | bevel(vertical, 0.06) | add([sphere(1, segs=5, rings=3) | scale(0.05, 0.02, 0.035) | rot(0, 25 * (2 * i - 1), 0) | move(0.045 * (2 * i - 1), 0.165, 0.3) for i in range(2)]) | add(sphere(0.022, segs=5, rings=3, at=(0, 0.17, 0.295))))
+Sparkle = m_glowwarm(extrude2d([(0.0, 0.05), (0.01, 0.01), (0.05, 0.0), (0.01, -0.01), (0.0, -0.05), (-0.01, -0.01), (-0.05, 0.0), (-0.01, 0.01)], -0.162, -0.148) | rot(90, 0, 0) | move(-0.08, 0, 0.37))

@@ -1,0 +1,10 @@
+#@ {"budget": 800, "kind": "ground", "require": ["Bomb", "Fuse", "Spark"],
+#@  "locators": {"FuseTip": {"at": [0.07, 0.0, 0.39]}, "Center": {"at": [0, 0, 0.15]}},
+#@  "notes": "Basic Popper (4 m blast): round toy bomb with tangerine band and a lit fuse. Origin = base centre; Center empty = blast origin."}
+# Popper. Front = +Y, up = +Z.
+Bomb = m_dark(sphere(0.15, segs=12, rings=7, at=(0, 0, 0.15)))
+Band = m_tangerine(torus(0.148, 0.025, segs=12, rings=4, at=(0, 0, 0.15)))
+BandDots = m_glowteal([sphere(0.018, segs=6, rings=3, at=(0.17 * cos(2 * pi * i / 6), 0.17 * sin(2 * pi * i / 6), 0.15)) for i in range(6)])
+FuseCap = m_steel(cyl(0.05, 0.05, segs=8, z0=0.28))
+Fuse = m_brown(tube([(0, 0, 0.32), (0.02, 0.0, 0.36), (0.06, 0.0, 0.38)], r=0.012))
+Spark = m_glowtan(sphere(0.028, segs=6, rings=3, at=(0.07, 0.0, 0.39)))

@@ -1,0 +1,43 @@
+# Unity
+/Shatterday/[Ll]ibrary/
+/Shatterday/[Tt]emp/
+/Shatterday/[Oo]bj/
+/Shatterday/[Bb]uild/
+/Shatterday/[Bb]uilds/
+/Shatterday/[Ll]ogs/
+/Shatterday/[Uu]ser[Ss]ettings/
+/Shatterday/MemoryCaptures/
+/Shatterday/Recordings/
+/Shatterday/*.csproj
+/Shatterday/*.sln
+/Shatterday/*.slnx
+/Shatterday/.vs/
+/Shatterday/.idea/
+/Shatterday/.vscode/
+/Shatterday/*.unityproj
+/Shatterday/*.pidb
+/Shatterday/*.booproj
+/Shatterday/*.suo
+/Shatterday/*.user
+/Shatterday/*.userprefs
+/Shatterday/sysinfo.txt
+/Shatterday/Assets/AssetStoreTools*
+/Shatterday/Assets/StreamingAssets/aa*
+*.apk
+*.aab
+*.unitypackage
+crashlytics-build.properties
+
+# Build outputs & bot runs
+/builds/
+/bot-runs/
+/tools/**/__pycache__/
+node_modules/
+.DS_Store
+*.swp
+
+# Character/prop model build intermediates (regenerate with art/models/src/*/*_build.py)
+/art/models/build/
+/art/models/src/**/__pycache__/
+/Shatterday/.utmp/
+tools/audio/generation_log.jsonl

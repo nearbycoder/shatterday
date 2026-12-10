@@ -1,0 +1,67 @@
+# SHATTERDAY - Pip (rookie Burrowfolk miner). Sculta-Pipe source.
+# Modeling space: Z-up metres, character faces -Y (becomes glTF +Z), character LEFT = +X.
+# Feet centre on the ground at origin. Body (no ears) ~1.06 m, ear tips ~1.6 m.
+# Each named part = one material group; part names are used by the rig post-process
+# (pip_rig.py) to restrict skin influences (rigid pieces -> single bone).
+
+flat()
+
+# ---------- palette (display sRGB) ----------
+# cream #F6F1E3, tangerine #FF7A2F, teal #24C6B7
+
+# ---------- suit: egg body + stubby legs + A-pose arms (one watertight shell) ----------
+def egg() = revolve([(0,0.19),(0.15,0.2),(0.24,0.25),(0.274,0.32),(0.278,0.38),(0.266,0.45),(0.238,0.52),(0.19,0.585),(0.115,0.64),(0,0.665)], segs=14)
+_body = egg() | scale(1,0.9,1)
+_legL = cyl(0.09, 0.16, segs=10, at=(0.125,0,0.20))
+_legR = cyl(0.09, 0.16, segs=10, at=(-0.125,0,0.20))
+_armL = tube([(0.17,0,0.58),(0.27,-0.01,0.51),(0.355,-0.02,0.45),(0.405,-0.03,0.40)], r=0.07)
+_armR = tube([(-0.17,0,0.58),(-0.27,-0.01,0.51),(-0.355,-0.02,0.45),(-0.405,-0.03,0.40)], r=0.07)
+Pip_Suit = union([_body, _legL, _legR, _armL, _armR])
+  | mat("Pip_Suit", color=(0.965,0.945,0.890), roughness=0.8)
+
+# ---------- tangerine: boots, mittens, shoulder pads, chest panel ----------
+def boot(x) = union([cyl(0.1, 0.15, segs=10, z0=0, at=(x,-0.005,0)), sphere(0.1, segs=10, rings=6) | scale(1.0,1.15,0.62) | move(x,-0.075,0.063), cyl(0.108, 0.035, segs=10, z0=0, at=(x,-0.03,0)) | scale(1,1.25,1) | move(0,0.0075,0)])
+def mitten(x, s) = union([sphere(0.074, segs=10, rings=7) | scale(0.92,0.85,1.12) | move(x,-0.035,0.355), sphere(0.034, segs=8, rings=5) | move(x - s*0.05,-0.075,0.385)])
+def pad(x, a) = sphere(0.105, segs=10, rings=6) | scale(1.05,1.0,0.55) | rot(0,a,0) | move(x,0,0.585)
+_chest = egg() | scale(1.035,0.935,1.01) | intersect(box(0.25, 0.3, 0.15, at=(0,-0.25,0.535)))
+Pip_Orange = union([boot(0.125), boot(-0.125), mitten(0.44, 1), mitten(-0.44, -1), pad(0.22, 32), pad(-0.22, -32), _chest])
+  | mat("Pip_Orange", color=(1.0,0.478,0.184), roughness=0.8)
+
+# ---------- teal: collar ring, wrist cuffs, chest badge, backpack hose ----------
+_collar = torus(0.185, 0.048, segs=14, rings=6, at=(0,0,0.632))
+_cuffL = torus(0.066, 0.026, segs=10, rings=5) | rot(0,-50,0) | move(0.388,-0.027,0.418)
+_cuffR = torus(0.066, 0.026, segs=10, rings=5) | rot(0,50,0) | move(-0.388,-0.027,0.418)
+_badge = box(0.05, 0.03, 0.04, at=(0.075,-0.232,0.545))
+_hose = tube([(-0.07,0.37,0.33),(-0.13,0.35,0.28),(-0.21,0.24,0.28),(-0.255,0.10,0.33),(-0.25,0.02,0.40)], r=0.024)
+Pip_Teal = union([_collar, _cuffL, _cuffR, _badge])
+  | mat("Pip_Teal", color=(0.141,0.776,0.718), roughness=0.8)
+Pip_Hose = _hose
+  | mat("Pip_Teal", color=(0.141,0.776,0.718), roughness=0.8)
+
+# ---------- backpack canister (rigid on Backpack bone) ----------
+Pip_Pack = union([cyl(0.105, 0.30, segs=10, at=(0,0.335,0.47)), sphere(0.105, segs=10, rings=6) | scale(1,1,0.35) | move(0,0.335,0.62), sphere(0.105, segs=10, rings=6) | scale(1,1,0.35) | move(0,0.335,0.32)])
+  | mat("Pip_Suit", color=(0.965,0.945,0.890), roughness=0.8)
+Pip_PackTrim = union([cyl(0.112, 0.035, segs=10, at=(0,0.335,0.40)), cyl(0.112, 0.035, segs=10, at=(0,0.335,0.55)), cyl(0.05, 0.05, segs=8, at=(0,0.335,0.65))])
+  | mat("Pip_Orange", color=(1.0,0.478,0.184), roughness=0.8)
+
+# ---------- head: fur face inside the bubble helmet (rigid on Head) ----------
+Pip_Fur = union([sphere(0.19, segs=14, rings=9) | scale(1.06,0.95,0.94) | move(0,-0.005,0.815), sphere(0.072, segs=10, rings=6) | move(0.092,-0.108,0.765), sphere(0.072, segs=10, rings=6) | move(-0.092,-0.108,0.765)])
+  | mat("Pip_Fur", color=(0.85,0.75,0.60), roughness=0.85)
+Pip_Muzzle = sphere(0.068, segs=10, rings=6) | scale(1.3,0.75,0.8) | move(0,-0.15,0.762)
+  | mat("Pip_FurLight", color=(0.95,0.89,0.79), roughness=0.85)
+Pip_Eyes = union([sphere(0.043, segs=10, rings=7) | scale(0.85,0.55,1.1) | move(0.074,-0.155,0.838), sphere(0.043, segs=10, rings=7) | scale(0.85,0.55,1.1) | move(-0.074,-0.155,0.838), sphere(0.023, segs=8, rings=5) | scale(1.4,0.9,0.85) | move(0,-0.198,0.792)])
+  | mat("Pip_Eyes", color=(0.17,0.10,0.07), roughness=0.4)
+Pip_EyeShine = union([sphere(0.013, segs=6, rings=4, at=(0.064,-0.177,0.858)), sphere(0.013, segs=6, rings=4, at=(-0.084,-0.177,0.858))])
+  | mat("Pip_EyeShine", color=(1,1,1), roughness=0.3, emissive=(1,1,1), emissive_strength=0.3)
+Pip_EarSleeves = union([cyl(0.066, 0.055, segs=10) | rot(0,24,0) | move(0.098,0,1.045), cyl(0.066, 0.055, segs=10) | rot(0,-24,0) | move(-0.098,0,1.045)])
+  | mat("Pip_Orange", color=(1.0,0.478,0.184), roughness=0.8)
+Pip_Visor = sphere(0.237, segs=14, rings=10, at=(0,0,0.83))
+  | mat("Pip_Visor", color=(0.82,0.93,1.0), roughness=0.1, alpha=0.25)
+
+# ---------- ears: long floppy tubes bending outward, tangerine tips ----------
+_earL = sweep([(0.05,0),(0.035,0.035),(0,0.05),(-0.035,0.035),(-0.05,0),(-0.035,-0.035),(0,-0.05),(0.035,-0.035)], bezier([(0.092,0,0.95),(0.11,0.01,1.25),(0.16,0.03,1.50),(0.34,0.02,1.52)], segs=10), scale_end=1.2)
+_earR = sweep([(0.05,0),(0.035,0.035),(0,0.05),(-0.035,0.035),(-0.05,0),(-0.035,-0.035),(0,-0.05),(0.035,-0.035)], bezier([(-0.092,0,0.95),(-0.11,0.01,1.25),(-0.16,0.03,1.50),(-0.34,0.02,1.52)], segs=10), scale_end=1.2)
+Pip_Ears = union([_earL, _earR])
+  | mat("Pip_Suit", color=(0.965,0.945,0.890), roughness=0.8)
+Pip_EarTips = union([sphere(0.078, segs=8, rings=5) | scale(1.15,1,0.95) | move(0.345,0.02,1.515), sphere(0.078, segs=8, rings=5) | scale(1.15,1,0.95) | move(-0.345,0.02,1.515)])
+  | mat("Pip_Orange", color=(1.0,0.478,0.184), roughness=0.8)

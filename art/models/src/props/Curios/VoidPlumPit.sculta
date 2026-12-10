@@ -1,0 +1,11 @@
+#@ {"budget": 500, "kind": "ground", "notes": "Void Plum Pit (From the Deep curio, ~0.5 m): dark purple almond-shaped plum stone lying on its side, a faintly glowing violet seam ridge around its rim, glowing veins on top, a little brown stem nub and three tiny violet motes hovering over it."}
+# Void Plum Pit. Front = +Y (pointed end), up = +Z, origin at base centre.
+def m_voidplum(m) = mat(m, "VoidPlum", color=(0.27, 0.14, 0.38), roughness=0.5)
+def m_glowvoid(m) = mat(m, "GlowVoid", color=(0.62, 0.38, 1.0), emissive=(0.5, 0.25, 0.95), emissive_strength=1.5, roughness=0.6)
+HZ = 0.105
+_pit = revolve([(0, -0.24), (0.07, -0.19), (0.14, -0.08), (0.16, 0.03), (0.13, 0.14), (0.07, 0.21), (0, 0.255)], segs=10) | rot(-90, 0, 0)
+Pit = m_voidplum(_pit | scale(1, 1, 0.66) | move(0, 0, HZ))
+Seam = m_glowvoid(_pit | scale(1.05, 1.03, 0.1) | move(0, 0, HZ))
+Veins = m_glowvoid([tube([(0.045 * (2 * i - 1), -0.14, HZ + 0.075), (0.06 * (2 * i - 1), -0.04, HZ + 0.098), (0.045 * (2 * i - 1), 0.06, HZ + 0.096), (0.025 * (2 * i - 1), 0.15, HZ + 0.07)], r=0.009, segs=4) for i in range(2)])
+Stem = m_brown(cyl(0.022, 0.05, segs=6, axis=y, at=(0, -0.255, HZ)))
+Motes = m_glowvoid([sphere(0.022 - 0.004 * i, segs=6, rings=4, at=(0.09 * cos(2.1 * i + 0.5), 0.09 * sin(2.1 * i + 0.5), 0.28 + 0.05 * i)) for i in range(3)])

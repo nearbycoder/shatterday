@@ -1,0 +1,57 @@
+#@ {"budget": 6000, "kind": "ground",
+#@  "require": ["Hull", "Saucer", "Leg_0", "Leg_1", "Leg_2", "Ramp", "Thruster", "HandleFin"],
+#@  "pivots": {"Leg_0": [1.0825, 0.625, 1.0], "Leg_1": [-1.0825, 0.625, 1.0], "Leg_2": [0, -1.25, 1.0],
+#@             "Ramp": [0, 1.96, 1.17]},
+#@  "locators": {"DoorPoint": {"at": [0, 1.75, 1.3]}, "RampFoot": {"at": [0, 3.25, 0.0]},
+#@               "ThrusterFX": {"at": [0, 0, 0.55]}, "CameraLook": {"at": [0, 0, 2.2]}},
+#@  "hull": {"max_hulls": 10, "concavity": 0.04, "max_verts": 32, "proxy": ["Hull", "Saucer", "Lid", "CupRim", "Thruster", "Leg_0", "Leg_1", "Leg_2", "Foot_0", "Foot_1", "Foot_2", "Ramp", "HandleFin", "HandleStripes"]},
+#@  "rig": {"root": "Hull",
+#@    "attach": {"Foot_0": "Leg_0", "Foot_1": "Leg_1", "Foot_2": "Leg_2"},
+#@    "joints": [
+#@      {"name": "j_leg0", "parent": "Hull", "child": "Leg_0", "type": "hinge", "anchor": [1.0825, 0.625, 1.0], "axis": [-0.5, 0.866, 0]},
+#@      {"name": "j_leg1", "parent": "Hull", "child": "Leg_1", "type": "hinge", "anchor": [-1.0825, 0.625, 1.0], "axis": [-0.5, -0.866, 0]},
+#@      {"name": "j_leg2", "parent": "Hull", "child": "Leg_2", "type": "hinge", "anchor": [0, -1.25, 1.0], "axis": [1, 0, 0]}],
+#@    "clip": {"name": "Deploy", "duration": 1.2, "fps": 30, "loop": false,
+#@             "actuate": [{"joint": "j_leg0", "from": 75, "to": 0}, {"joint": "j_leg1", "from": 75, "to": 0}, {"joint": "j_leg2", "from": 75, "to": 0}]}},
+#@  "notes": "Teacup lander, ~4 m saucer. Rest pose = legs deployed, feet on y=0. Leg_i pivot at its hull hinge (rotate about the local tangent; +75 deg = folded inward). Ramp is a separate child pivoted at the saucer rim (rotate about local X to raise). Door + ramp face +Z. Collision hull in Teacup_Collision.glb."}
+# The Teacup — teacup-and-saucer lander. Front (door/ramp) = +Y, up = +Z.
+_cup = [(0, 1.18), (1.02, 1.18), (1.16, 1.32), (1.34, 1.9), (1.44, 2.5), (1.5, 3.0), (1.38, 3.0), (0, 3.0)]
+Hull = m_cream(revolve(_cup, segs=16))
+_sau = [(0, 0.95), (0.6, 0.95), (1.3, 1.0), (1.9, 1.12), (2.02, 1.2), (1.98, 1.27), (1.4, 1.2), (0.9, 1.22), (0, 1.22)]
+Saucer = m_cream(revolve(_sau, segs=18))
+SaucerRim = m_tangerine(torus(1.99, 0.075, segs=18, rings=4, at=(0, 0, 1.2)))
+CupRim = m_tangerine(torus(1.47, 0.1, segs=16, rings=4, at=(0, 0, 3.0)))
+CupStripe = m_tangerine(torus(1.385, 0.05, segs=16, rings=4, at=(0, 0, 2.05)))
+CupFoot = m_tangerine(torus(1.1, 0.07, segs=16, rings=4, at=(0, 0, 1.26)))
+_lid = [(0, 2.95), (1.38, 2.95), (1.36, 3.15), (1.22, 3.42), (0.95, 3.64), (0.55, 3.78), (0, 3.82)]
+Lid = m_cream(revolve(_lid, segs=16))
+LidCap = m_tangerine(cone(0.5, 0.36, 0.14, segs=10, z0=3.74))
+AntennaStalk = m_steel(cyl(0.04, 0.4, segs=6, z0=3.85))
+AntennaBulb = m_glowteal(sphere(0.14, segs=8, rings=5, at=(0, 0, 4.32)))
+# door on the front (+Y) wall, tilted with the cup flare
+DoorFrame = m_tangerine(box(1.05, 0.12, 1.5, at=(0, 1.36, 1.98)) | bevel(all, 0.04) | rot(-12, 0, 0))
+Door = m_teal(box(0.84, 0.16, 1.3, at=(0, 1.38, 1.98)) | bevel(all, 0.05) | rot(-12, 0, 0))
+DoorWindow = m_glass(cyl(0.17, 0.2, segs=10, axis=y, at=(0, 1.42, 2.25)) | rot(-12, 0, 0))
+# porthole on the -X side, striped cup-handle fin on +X
+PortholeRing = m_teal(torus(0.45, 0.09, segs=12, rings=4) | rot(0, 90, 0) | rot(0, 12, 0) | move(-1.42, 0, 2.35))
+Porthole = m_glass(sphere(0.42, segs=12, rings=6) | scale(0.35, 1, 1) | move(-1.42, 0, 2.35))
+HandleFin = m_cream([arc_tube(center=(1.40, 0, 2.15), rx=0.62, rz=0.62, start=-80 + 40 * i, end=-60 + 40 * i, r=0.14, segs=4) for i in range(4)])
+HandleStripes = m_tangerine([arc_tube(center=(1.40, 0, 2.15), rx=0.62, rz=0.62, start=-60 + 40 * i, end=-40 + 40 * i, r=0.15, segs=4) for i in range(4)])
+# underside thruster
+Thruster = m_dark(cone(0.5, 0.3, 0.36, segs=10, z0=0.6))
+ThrusterGlow = m_glowteal(cyl(0.42, 0.05, segs=10, z0=0.57))
+LegMounts = m_brown([box(0.34, 0.34, 0.2, at=(1.25 * cos(pi / 6 + 2 * pi * i / 3), 1.25 * sin(pi / 6 + 2 * pi * i / 3), 0.98)) | rot(0, 0, 30 + 120 * i) for i in range(3)])
+# three landing legs (hinge at r=1.25, z=1.0) + foot pads
+def leg(a) = tube([(1.25 * cos(a), 1.25 * sin(a), 1.0), (1.72 * cos(a), 1.72 * sin(a), 0.58), (1.98 * cos(a), 1.98 * sin(a), 0.16)], r=0.085)
+def foot(a) = cyl(0.27, 0.16, segs=8, at=(1.98 * cos(a), 1.98 * sin(a), 0.08)) | bevel(sharp, 0.03)
+Leg_0 = m_cream(leg(pi / 6))
+Leg_1 = m_cream(leg(5 * pi / 6))
+Leg_2 = m_cream(leg(3 * pi / 2))
+Foot_0 = m_tangerine(foot(pi / 6))
+Foot_1 = m_tangerine(foot(5 * pi / 6))
+Foot_2 = m_tangerine(foot(3 * pi / 2))
+# boarding ramp, lowered from the saucer rim to the ground
+_rampLen = 1.75
+_treads = [box(0.8, 0.05, 0.1, at=(0, 0.2 + 0.3 * k, 0.03)) for k in range(5)]
+_deck = union([box(0.9, _rampLen, 0.07, at=(0, _rampLen / 2, 0)), box(0.08, _rampLen, 0.14, at=(-0.45, _rampLen / 2, 0.03)), box(0.08, _rampLen, 0.14, at=(0.45, _rampLen / 2, 0.03))])
+Ramp = m_tangerine(_deck | add(_treads) | rot(-41, 0, 0) | move(0, 1.96, 1.17))

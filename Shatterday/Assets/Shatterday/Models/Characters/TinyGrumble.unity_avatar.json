@@ -1,0 +1,16 @@
+{
+  "engine": "Unity",
+  "source_rig": "TinyGrumble",
+  "units": "m",
+  "up_axis": "Y",
+  "handedness": "left",
+  "avatar_type": "Generic",
+  "baked_twist_bones": [],
+  "human_body_bones": {},
+  "root_motion": {
+    "loop_time": true,
+    "declared_speed_mps": null,
+    "clip_duration_s": 0.9999999,
+    "bake_root_transform_y": true
+  }
+}

@@ -1,0 +1,10 @@
+#@ {"budget": 800, "kind": "ground", "require": ["Pole", "Flag", "Beacon"],
+#@  "locators": {"BeaconLight": {"at": [0, 0, 1.08]}},
+#@  "notes": "Breadcrumb Flag: planted marker you can see through rock. Spike base, pole, tangerine pennant, glowing teal beacon top (BeaconLight empty for the point light)."}
+# Breadcrumb Flag. Front = +Y (pennant flies to +X), up = +Z, origin at the base centre.
+Base = m_teal(cyl(0.08, 0.04, segs=8, z0=0) | bevel(top_rim, 0.015))
+Pole = m_cream(cyl(0.018, 1.0, segs=6, z0=0.03))
+Flag = m_tangerine(extrude2d([(0, 0), (0.32, 0.09), (0, 0.2)], -0.006, 0.006) | rot(90, 0, 0) | move(0.015, 0, 0.78))
+FlagDot = m_cream(cyl(0.03, 0.016, segs=8, axis=y, at=(0.1, 0, 0.88)))
+Beacon = m_glowteal(sphere(0.05, segs=8, rings=4, at=(0, 0, 1.08)))
+BeaconCap = m_tangerine(cone(0.04, 0.02, 0.03, segs=6, z0=1.02))

@@ -1,0 +1,16 @@
+#@ {"budget": 2000, "kind": "tool", "require": ["Body", "Grip", "Muzzle"],
+#@  "locators": {"Muzzle": {"at": [0, 0.53, 0.14]}},
+#@  "notes": "Starter tool. Origin = grip centre; pick-axe head with glowing teal nozzle."}
+# PebblePick — the starter toy-blaster with a little pick-axe head. Front = +Y, up = +Z (sculta).
+Body = m_cream(box(0.15, 0.40, 0.15, at=(0, 0.10, 0.14)) | bevel(all, 0.035))
+Grip = m_tangerine(box(0.07, 0.085, 0.19, at=(0, 0, -0.01)) | bevel(all, 0.02) | rot(-14, 0, 0))
+RearCap = m_tangerine(cyl(0.085, 0.05, segs=8, axis=y, at=(0, -0.11, 0.14)) | bevel(sharp, 0.012))
+Collar = m_teal(cyl(0.09, 0.05, segs=8, axis=y, at=(0, 0.30, 0.14)) | bevel(sharp, 0.012))
+Barrel = m_cream(cyl(0.065, 0.12, segs=8, axis=y, at=(0, 0.38, 0.14)))
+_hub = cyl(0.06, 0.09, segs=8, axis=y, at=(0, 0.465, 0.14))
+_prongL = cone(0.045, 0.006, 0.20, segs=4) | rot(0, -90, 0) | move(-0.08, 0.465, 0.15)
+_prongR = cone(0.045, 0.006, 0.20, segs=4) | rot(0, 90, 0) | move(0.08, 0.465, 0.15)
+PickHead = m_tangerine(union([_hub, _prongL, _prongR]))
+Nozzle = m_glowteal(cyl(0.035, 0.04, segs=8, axis=y, at=(0, 0.51, 0.14)))
+Sight = m_teal(box(0.03, 0.12, 0.04, at=(0, 0.05, 0.23)) | bevel(all, 0.01))
+Trigger = m_dark(box(0.025, 0.03, 0.05, at=(0, 0.06, 0.05)))

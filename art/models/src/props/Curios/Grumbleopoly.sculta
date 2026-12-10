@@ -1,0 +1,9 @@
+#@ {"budget": 600, "kind": "ground", "notes": "Grumbleopoly (Toys & Games curio, ~0.54 m): plum board-game box with its tangerine lid propped slightly open at the back hinge; a grumpy lilac Grumble face on the lid, teal pawns peeking out and green play money poking from the gap."}
+# Grumbleopoly. Front = +Y, up = +Z, origin at base centre. Lid hinged on its back top edge, opened 18 degrees.
+def lidT(m) = m | move(0, 0.19, -0.13) | rot(18, 0, 0) | move(0, -0.19, 0.13)
+Box = m_plum(box(0.52, 0.36, 0.09, at=(0, 0, 0.045)) | bevel(vertical, 0.015) | cut(box(0.48, 0.32, 0.09, at=(0, 0, 0.09))))
+Lid = m_tangerine(lidT(box(0.54, 0.38, 0.065, at=(0, 0, 0.0975)) | bevel(vertical, 0.015) | cut(box(0.5, 0.34, 0.06, at=(0, 0, 0.08)))))
+Emblem = m_lilac(lidT(rockbase(0.12, 0.1, 0.03, segs=7) | move(0, 0.01, 0.128)))
+Face = m_dark(lidT([cyl(0.016, 0.02, segs=6, at=(0.04 * (2 * i - 1), -0.005, 0.152)) for i in range(2)] | add([box(0.05, 0.013, 0.013) | rot(0, 0, -22 * (2 * i - 1)) | move(0.042 * (2 * i - 1), -0.04, 0.152) for i in range(2)]) | add(box(0.06, 0.014, 0.013, at=(0, 0.055, 0.152)))))
+Pawns = m_teal([union([cyl(0.028, 0.02, segs=8, z0=0.045), cone(0.024, 0.01, 0.06, segs=8, z0=0.06), sphere(0.024, segs=8, rings=5, at=(0, 0, 0.13))]) | move(0.09 * (2 * i - 1) + 0.03, 0.07 - 0.03 * i, 0) for i in range(2)])
+Money = m_leaf([box(0.15, 0.12, 0.008) | rot(10, 0, 12) | move(0.13, 0.16, 0.098), box(0.14, 0.11, 0.008) | rot(8, 0, -16) | move(-0.12, 0.155, 0.095)])

@@ -1,0 +1,433 @@
+using System.Collections.Generic;
+using Shatterday.Audio;
+using Shatterday.Core;
+using Shatterday.Game;
+using Shatterday.Gameplay;
+using UnityEngine;
+using UnityEngine.UIElements;
+using static Shatterday.UI.UIKit;
+
+namespace Shatterday.UI
+{
+    public abstract class UIScreen
+    {
+        protected readonly GameRoot game;
+        protected readonly VisualElement root;
+        protected GameSession S => game.Session;
+
+        protected UIScreen(GameRoot game, VisualElement parent, string cls)
+        {
+            this.game = game;
+            root = El("fill " + cls, parent);
+            root.pickingMode = PickingMode.Ignore;
+            UIKit.Show(root, false);
+        }
+
+        public bool Visible { get; private set; }
+        public virtual void Show(bool show) { Visible = show; UIKit.Show(root, show); }
+
+        protected static Image Img(string resource, string cls, VisualElement parent)
+        {
+            var img = new Image { image = Resources.Load<Texture2D>(resource), scaleMode = ScaleMode.ScaleToFit };
+            if (!string.IsNullOrEmpty(cls)) foreach (var c in cls.Split(' ')) img.AddToClassList(c);
+            parent?.Add(img);
+            return img;
+        }
+    }
+
+    // ─────────────────────────────── Title ───────────────────────────────
+    public class TitleScreen : UIScreen
+    {
+        readonly VisualElement _menu;
+        Button _continue;
+        VisualElement _modal;
+
+        public TitleScreen(GameRoot g, VisualElement parent) : base(g, parent, "title-screen")
+        {
+            root.style.alignItems = Align.FlexStart;
+            root.style.justifyContent = Justify.Center;
+            root.style.paddingLeft = 70;
+            var col = El("col title-col", root);
+            col.style.alignItems = Align.Center;
+            var logo = Img("UI/logo", "logo", col);
+            logo.style.width = 700; logo.style.height = 190;
+            var tag = Text("The Big Grumble lands in 90 days. Dig it to pebbles first!", "title-tag", col);
+            _menu = El("menu-col col", col);
+            Build();
+            var foot = Text("v0.1 · open source · made with love for small diggers", "tiny", root);
+            foot.style.position = Position.Absolute; foot.style.bottom = 10; foot.style.right = 14;
+        }
+
+        void Build()
+        {
+            _menu.Clear();
+            _continue = Btn("Continue", () => { if (!game.ContinueGame()) Toasts.Push("No save found", "Start a new game!", "warn"); }, "btn big teal", _menu);
+            Btn("New Game", OpenNewGame, "btn big", _menu);
+            Btn("Settings", () => SettingsPanel.Open(root), "btn ghost", _menu);
+            if (!Application.isMobilePlatform && Application.platform != RuntimePlatform.WebGLPlayer)
+                Btn("Quit", game.QuitApp, "btn ghost", _menu);
+        }
+
+        public override void Show(bool show)
+        {
+            base.Show(show);
+            if (show) UIKit.Show(_continue, game.HasSave);
+            if (!show && _modal != null) { _modal.RemoveFromHierarchy(); _modal = null; }
+        }
+
+        void OpenNewGame()
+        {
+            if (_modal != null) _modal.RemoveFromHierarchy();
+            _modal = El("modal-backdrop", root);
+            var panel = El("panel modal col", _modal);
+            panel.style.maxWidth = 760;
+            Text("How do you like to dig?", "h2", panel, true);
+            if (game.HasSave) Text("Starting over replaces your current save.", "small bad", panel);
+            foreach (var d in S.Data.difficulties)
+            {
+                var card = El("card row", panel);
+                var info = El("col grow", card);
+                Text(d.name, "h3", info, true);
+                Text(d.desc, "small", info);
+                var id = d.id;
+                Btn("Start", () => { _modal.RemoveFromHierarchy(); _modal = null; game.NewGame(id); }, id == "classic" ? "btn" : "btn teal", card);
+            }
+            Btn("Back", () => { _modal.RemoveFromHierarchy(); _modal = null; }, "btn ghost", panel);
+        }
+    }
+
+    // ─────────────────────────────── Settings ───────────────────────────────
+    public static class SettingsPanel
+    {
+        public static void Open(VisualElement host)
+        {
+            var st = Settings.Current;
+            var back = El("modal-backdrop", host);
+            back.pickingMode = PickingMode.Position;
+            var panel = El("panel modal col", back);
+            panel.style.maxWidth = 720;
+            Text("Settings", "h2", panel, true);
+            var scroll = new ScrollView(ScrollViewMode.Vertical);
+            scroll.AddToClassList("scroll");
+            panel.Add(scroll);
+
+            Slider(scroll, "Music volume", st.musicVolume, 0, 1, v => st.musicVolume = v);
+            Slider(scroll, "Sound effects", st.sfxVolume, 0, 1, v => st.sfxVolume = v);
+            Slider(scroll, "Voices", st.voiceVolume, 0, 1, v => st.voiceVolume = v);
+            Slider(scroll, "Look sensitivity", st.lookSensitivity, 0.2f, 3f, v => st.lookSensitivity = v);
+            Slider(scroll, "Text size", st.textScale, 0.8f, 1.4f, v => st.textScale = v);
+            if (Application.isMobilePlatform) Slider(scroll, "Touch button size", st.touchButtonScale, 0.7f, 1.5f, v => st.touchButtonScale = v);
+            Toggle(scroll, "Subtitles", st.subtitles, v => st.subtitles = v);
+            Toggle(scroll, "Invert camera Y", st.invertY, v => st.invertY = v);
+            Toggle(scroll, "Aim assist", st.aimAssist, v => st.aimAssist = v);
+            Toggle(scroll, "Camera shake", st.cameraShake, v => st.cameraShake = v);
+            Toggle(scroll, "Reduce flashing", st.reduceFlashing, v => st.reduceFlashing = v);
+            Toggle(scroll, "Tap to start/stop mining (instead of holding)", st.holdToMineToggle, v => st.holdToMineToggle = v);
+            Toggle(scroll, "Show tips (first days and pace advice)", st.coachTips, v => st.coachTips = v);
+            Choice(scroll, "Graphics", GraphicsTier.Names, st.quality + 1, i => st.quality = i - 1);
+
+            Btn("Done", () => { Settings.Save(); back.RemoveFromHierarchy(); }, "btn teal", panel);
+        }
+
+        static void Slider(VisualElement parent, string label, float value, float min, float max, System.Action<float> set)
+        {
+            var row = El("card row", parent);
+            var l = Text(label, "h3", row);
+            l.style.width = 260;
+            var s = new UnityEngine.UIElements.Slider(min, max) { value = value };
+            s.style.flexGrow = 1;
+            s.RegisterValueChangedCallback(e => { set(e.newValue); Settings.Save(); });
+            row.Add(s);
+        }
+
+        static void Choice(VisualElement parent, string label, string[] options, int index, System.Action<int> set)
+        {
+            var row = El("card row", parent);
+            var l = Text(label, "h3", row);
+            l.style.width = 260;
+            var group = El("row grow", row);
+            var buttons = new List<Button>();
+            for (int i = 0; i < options.Length; i++)
+            {
+                int k = i;
+                var b = Btn(options[i], () =>
+                {
+                    set(k); Settings.Save(); Sfx.Play("ui_click");
+                    for (int j = 0; j < buttons.Count; j++) buttons[j].EnableInClassList("teal", j == k);
+                }, "btn small-btn" + (i == index ? " teal" : ""), group);
+                b.style.marginRight = 6;
+                buttons.Add(b);
+            }
+        }
+
+        static void Toggle(VisualElement parent, string label, bool value, System.Action<bool> set)
+        {
+            var row = El("card row", parent);
+            var l = Text(label, "h3 grow", row);
+            var t = new UnityEngine.UIElements.Toggle { value = value };
+            t.style.scale = new Scale(new Vector3(1.6f, 1.6f, 1));
+            t.style.marginRight = 14;
+            t.RegisterValueChangedCallback(e => { set(e.newValue); Settings.Save(); Sfx.Play("ui_click"); });
+            row.Add(t);
+        }
+    }
+
+    // ─────────────────────────────── Pause ───────────────────────────────
+    public class PauseMenu : UIScreen
+    {
+        public PauseMenu(GameRoot g, VisualElement parent) : base(g, parent, "modal-backdrop")
+        {
+            root.pickingMode = PickingMode.Position;
+            var panel = El("panel col", root);
+            panel.style.width = 440;
+            panel.style.alignItems = Align.Stretch;
+            Text("Paused", "h1", panel, true);
+            Btn("Keep digging", () => game.SetPaused(false), "btn big teal", panel);
+            Btn("Settings", () => SettingsPanel.Open(root), "btn ghost", panel);
+            Btn("Quit to title", () =>
+            {
+                ConfirmPanel.Open(root, "Quit this shift?", "Today's digging is lost and the day starts over.", () => { game.SetPaused(false); game.QuitToTitle(); });
+            }, "btn ghost", panel);
+            var help = Text("Move WASD · Jump/Jetpack Space · Mine Left mouse\nBungee home hold R · Scan C · Popper G (V to switch) · Board E", "small", panel);
+            help.style.marginTop = 14; help.style.whiteSpace = WhiteSpace.Normal; help.style.unityTextAlign = TextAnchor.MiddleCenter;
+        }
+    }
+
+    public static class ConfirmPanel
+    {
+        public static void Open(VisualElement host, string title, string body, System.Action yes)
+        {
+            var back = El("modal-backdrop", host);
+            back.pickingMode = PickingMode.Position;
+            var p = El("panel col", back);
+            p.style.width = 520;
+            Text(title, "h2", p, true);
+            var b = Text(body, "small", p); b.style.whiteSpace = WhiteSpace.Normal; b.style.marginBottom = 12;
+            var row = El("row", p);
+            row.style.justifyContent = Justify.FlexEnd;
+            Btn("Cancel", () => back.RemoveFromHierarchy(), "btn ghost", row);
+            Btn("Yes", () => { back.RemoveFromHierarchy(); yes(); }, "btn", row);
+        }
+    }
+
+    // ─────────────────────────────── Shift summary ───────────────────────────────
+    public class SummaryScreen : UIScreen
+    {
+        readonly VisualElement _panel;
+        public SummaryScreen(GameRoot g, VisualElement parent) : base(g, parent, "modal-backdrop")
+        {
+            root.pickingMode = PickingMode.Position;
+            _panel = El("panel modal col", root);
+            _panel.style.maxWidth = 820;
+        }
+
+        public void Present(GameSession.ShiftSummary sum)
+        {
+            _panel.Clear();
+            var day = S.S.day - 1;
+            Text(sum.blackout ? $"Day {day}: Nap time!" : $"Day {day}: Shift report", "h1", _panel, true);
+            if (sum.blackout)
+            {
+                var t = Text($"Pip ran out of air and Grandma Clover reeled them home. Half the pouch spilled ({sum.cargoLostToBlackout:0} units).", "small bad", _panel);
+                t.style.whiteSpace = WhiteSpace.Normal;
+            }
+            var scroll = new ScrollView(); scroll.AddToClassList("scroll"); _panel.Add(scroll);
+
+            Line(scroll, "Rock dug by Pip", $"{sum.dugByHand:N0} m³");
+            if (sum.dugByAuto > 0.5f) Line(scroll, "Rock dug by cannons & buddies", $"{sum.dugByAuto:N0} m³");
+            Line(scroll, "Ore brought home", $"{sum.cargoUnits + sum.holdUnits:N0} units");
+            if (sum.lostUnits > 0.5f) Line(scroll, "Ore that didn't fit", $"{sum.lostUnits:N0} units", "bad");
+            if (sum.rubbleEarned > 0) Line(scroll, "Mossby bought the rubble", Money(sum.rubbleEarned), "gold");
+            if (sum.requestDone) Line(scroll, "Clover's request", "+" + Money(sum.requestReward), "gold");
+            foreach (var f in sum.finds)
+            {
+                var c = Curios.Find(f);
+                if (c != null) Line(scroll, "Found: " + c.name, c.cash > 0 ? "+" + Money(c.cash) : "", "teal");
+            }
+            Line(scroll, "The Big Grumble", $"{S.Destroyed01 * 100f:0.00}% dug away");
+            if (!S.Diff.deadline) Line(scroll, "Days", $"Day {S.S.day} (no deadline)");
+            else Line(scroll, "Days until Shatterday", $"{Mathf.Max(0, S.DaysLeft)}", S.DaysLeft < 10 ? "bad" : null);
+
+            var hint = Text("Sell your ore at Mossby's Trade Post, then spend it on upgrades!", "small", _panel);
+            hint.style.marginTop = 8;
+            Btn(S.S.won ? "It's over!" : S.S.lost ? "Uh oh…" : "Back to the Turnip", game.AfterSummary, "btn big teal", _panel);
+            Sfx.Play(sum.blackout ? "sleep_snore" : "cash_register", 0.8f);
+        }
+
+        static void Line(VisualElement parent, string label, string value, string cls = null)
+        {
+            var row = El("card row", parent);
+            Text(label, "h3 grow", row);
+            Text(value, "h3 " + (cls ?? ""), row, true);
+        }
+    }
+
+    // ─────────────────────────────── Ending ───────────────────────────────
+    public class EndingScreen : UIScreen
+    {
+        readonly VisualElement _panel;
+        public EndingScreen(GameRoot g, VisualElement parent) : base(g, parent, "modal-backdrop")
+        {
+            root.pickingMode = PickingMode.Position;
+            _panel = El("panel modal col", root);
+            _panel.style.maxWidth = 860;
+            _panel.style.alignItems = Align.Center;
+        }
+
+        public void Present(bool won)
+        {
+            _panel.Clear();
+            var s = S.S;
+            if (won)
+            {
+                Sfx.Music("victory_festival");
+                Text("SHATTERED!", "h1 gold", _panel, true);
+                Portrait("UI/portrait_grumble");
+                Para("The Big Grumble is just a pebble now — a tiny, happy one. It rides down to Hollyhock in Pip's pocket, " +
+                     "and on Shatterday the whole garden throws a flower festival instead of hiding in the cellar.");
+                Stats(s, Mathf.Min(s.day - 1, S.Data.days));
+                Sfx.Say("clover.ending.win", true);
+            }
+            else
+            {
+                Sfx.Music("impact_sad");
+                Text("Shatterday came…", "h1", _panel, true);
+                Portrait("UI/portrait_clover");
+                Para("The Big Grumble skimmed so close to Hollyhock that it knocked every acorn off the Great Oak. Everyone was safe " +
+                     "in their burrows, but Grandma Clover's turnip patch will never be the same — and the Grumble is swinging round for another pass.");
+                Para($"The Grumble was {S.Destroyed01 * 100f:0.0}% dug away. So close!");
+                Stats(s, s.day - 1);
+                Sfx.Say("clover.ending.lose", true);
+            }
+            var row = El("row", _panel);
+            row.style.justifyContent = Justify.Center;
+            row.style.flexWrap = Wrap.Wrap;
+            row.style.marginTop = 6;
+            if (won)
+                Btn($"New Game+ ★  (keep your {s.finds.Count} curios)", () => game.NewGamePlus(), "btn big teal", row);
+            else
+            {
+                Btn("Keep digging (no deadline)", () => game.KeepDigging(), "btn big teal", row);
+                Btn($"Try again  (keep your {s.finds.Count} curios)", () => game.NewGamePlus(), "btn big", row);
+            }
+            Btn("Back to title", () => { SaveSystem.Delete(game.Slot); game.Session.S = null; game.ShowTitle(); }, "btn big ghost", row);
+            foreach (var b in row.Children()) { b.style.marginLeft = 6; b.style.marginRight = 6; b.style.marginBottom = 8; }
+            if (won)
+            {
+                var hint = Text(s.ngPlus > 0 ? $"NG+{s.ngPlus + 1}: your curio set bonuses work from day 1, and the Grumble gets even grumpier."
+                                              : "New Game+: your curio set bonuses work from day 1, but the Grumble gets grumpier (more Pebble Showers and Sun Sneezes).", "small", _panel);
+                hint.style.whiteSpace = WhiteSpace.Normal; hint.style.unityTextAlign = TextAnchor.MiddleCenter;
+            }
+        }
+
+        void Stats(SaveState s, int days)
+        {
+            float hand = 0, auto = 0;
+            foreach (var h in s.history) { hand += h.dugByHand; auto += h.dugByAuto; }
+            // 3 × 2 grid: wide enough for "$4,451,063", never a lonely card on its own row
+            var grid = El("row", _panel);
+            grid.style.flexWrap = Wrap.Wrap;
+            grid.style.justifyContent = Justify.Center;
+            grid.style.alignSelf = Align.Stretch;
+            grid.style.marginBottom = 12;
+            void Cell(string big, string small)
+            {
+                var c = El("card col", grid);
+                c.style.alignItems = Align.Center;
+                c.style.width = Length.Percent(31); c.style.marginLeft = c.style.marginRight = Length.Percent(1);
+                c.style.marginBottom = 8;
+                c.style.paddingTop = 6; c.style.paddingBottom = 6;
+                var b = Text(big, "h2 gold", c, true);
+                b.style.fontSize = 26;
+                Text(small, "small", c, true);
+            }
+            Cell(days.ToString(), "days");
+            Cell(Money(s.totalEarned), "earned");
+            Cell($"{hand:N0} m³", "dug by Pip");
+            Cell($"{auto:N0} m³", "dug by helpers");
+            Cell($"{s.finds.Count}/{Curios.TotalInSets + 1}", "curios");
+            Cell(s.achievements.Count.ToString(), "achievements");
+        }
+
+        void Portrait(string resource)
+        {
+            var tex = Resources.Load<Texture2D>(resource);
+            var v = El(null, _panel);
+            v.style.width = v.style.height = 170;
+            v.style.backgroundImage = tex;
+            v.style.borderTopLeftRadius = v.style.borderTopRightRadius = v.style.borderBottomLeftRadius = v.style.borderBottomRightRadius = 85;
+            v.style.borderLeftWidth = v.style.borderRightWidth = v.style.borderTopWidth = v.style.borderBottomWidth = 4;
+            var gold = new Color(1f, 0.82f, 0.36f);
+            v.style.borderLeftColor = v.style.borderRightColor = v.style.borderTopColor = v.style.borderBottomColor = gold;
+            v.style.marginBottom = 10;
+        }
+
+        void Para(string text)
+        {
+            var l = Text(text, "h3", _panel);
+            l.style.whiteSpace = WhiteSpace.Normal;
+            l.style.unityTextAlign = TextAnchor.MiddleCenter;
+            l.style.marginBottom = 10;
+        }
+    }
+
+    // ─────────────────────────────── Toasts ───────────────────────────────
+    public static class Toasts
+    {
+        static VisualElement _host;
+        static readonly List<(VisualElement el, float until)> _live = new List<(VisualElement, float)>();
+        static GameRoot _game;
+
+        public static void Init(GameRoot game, VisualElement parent)
+        {
+            _game = game;
+            _host = El("hud-toasts", parent);
+            _host.pickingMode = PickingMode.Ignore;
+            game.Session.Toast += (t, b) => Push(t, b, t.Contains("!") && t != "NEW ORE!" ? null : null);
+            game.Session.AchievementUnlocked += id =>
+            {
+                var a = Achievements.Get(id);
+                if (a == null) return;
+                Push("Achievement!", a.name, "achievement");
+                Sfx.Play("achievement_fanfare", 0.8f);
+            };
+            CurioDrops.Collected += (c, set) =>
+            {
+                Push("Found a curio!", c.name, "achievement");
+                Sfx.Play(set ? "collection_complete" : "find_curio");
+            };
+        }
+
+        public enum Anchor { TopRight, HubCenter, HubLeft }
+
+        /// <summary>Move the toast stack into whatever space the current screen leaves free.</summary>
+        public static void Dock(Anchor a)
+        {
+            if (_host == null) return;
+            _host.EnableInClassList("hub-center", a == Anchor.HubCenter);
+            _host.EnableInClassList("hub-left", a == Anchor.HubLeft);
+        }
+
+        public static void Push(string title, string body, string cls = null)
+        {
+            if (_host == null) return;
+            var t = El("toast" + (cls != null ? " " + cls : ""), _host);
+            Text(title, "toast-title", t, true);
+            if (!string.IsNullOrEmpty(body)) Text(body, "toast-body", t);
+            _live.Add((t, Time.unscaledTime + 3.6f));
+            if (_live.Count > 3) { _live[0].el.RemoveFromHierarchy(); _live.RemoveAt(0); }
+            Sfx.Play("toast_pop", 0.5f);
+        }
+
+        public static void Tick()
+        {
+            for (int i = _live.Count - 1; i >= 0; i--)
+            {
+                var (el, until) = _live[i];
+                float left = until - Time.unscaledTime;
+                if (left < 0.4f) el.style.opacity = Mathf.Clamp01(left / 0.4f);
+                if (left <= 0) { el.RemoveFromHierarchy(); _live.RemoveAt(i); }
+            }
+        }
+    }
+}

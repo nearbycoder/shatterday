@@ -1,0 +1,9 @@
+#@ {"budget": 500, "kind": "ground", "notes": "Moon Cheese (Snacks curio, ~0.44 m): pale moon-yellow cheese wedge pointing forward, crater holes in the top and sides, tangerine rind on the back and a tiny teal flag planted on top like a moon landing."}
+# Moon Cheese. Front = +Y (wedge tip), up = +Z, origin at base centre.
+def m_cheese(m) = mat(m, "Cheese", color=(1.0, 0.88, 0.5), roughness=0.8)
+AY = 0.22
+_tri = extrude2d([(0, 0), (0.32, -0.64), (-0.32, -0.64)], -0.1, 0.5)
+Wedge = m_cheese(cyl(0.42, 0.22, segs=24, z0=0) | intersect(_tri) | move(0, AY, 0) | cut([sphere(0.045, segs=8, rings=5, at=(0.02, 0.0, 0.225)), sphere(0.03, segs=6, rings=4, at=(-0.06, -0.12, 0.225)), sphere(0.035, segs=6, rings=4, at=(0.07, -0.1, 0.225)), sphere(0.04, segs=8, rings=5, at=(-0.09, -0.0, 0.1)), sphere(0.03, segs=6, rings=4, at=(0.035, 0.11, 0.09)), sphere(0.035, segs=6, rings=4, at=(0.13, -0.05, 0.12))]))
+Rind = m_tangerine(cyl(0.435, 0.22, segs=24, z0=0) | cut(cyl(0.415, 0.3, segs=24, z0=-0.05)) | intersect(_tri) | move(0, AY, 0))
+Pole = m_steel(cyl(0.008, 0.17, segs=5, z0=0.2) | move(-0.03, -0.1, 0))
+Flag = m_teal(extrude2d([(0, 0), (0.09, 0.025), (0, 0.055)], -0.006, 0.006) | rot(90, 0, 0) | move(-0.025, -0.1, 0.31))

@@ -1,0 +1,22 @@
+#@ {"budget": 1500, "kind": "floating", "require": ["Body", "Rotor", "ToolPoint"],
+#@  "pivots": {"Rotor": [0, 0, 0.27]},
+#@  "locators": {"ToolPoint": {"at": [0, -0.3, 0.12]}, "RotorTop": {"at": [0, 0, 0.3]}},
+#@  "rig": {"root": "Body",
+#@    "joints": [{"name": "j_rotor", "parent": "Body", "child": "Rotor", "type": "hinge", "anchor": [0, 0, 0.27], "axis": [0, 0, 1]}],
+#@    "clip": {"name": "Spin", "duration": 0.4, "fps": 30, "loop": true,
+#@             "actuate": [{"joint": "j_rotor", "from": 0, "to": 360, "ease": "linear", "continuous": true}]}},
+#@  "notes": "+8 s air every 60 s: teal air tank on the back with a big glassy air bubble up front-top. Origin = body centre (hovering drone). Rotor spins about local Y (up); bonedry Spin clip included."}
+# PuffBuddy — floating helper drone. Front = +Y, up = +Z, origin at body centre.
+Body = m_cream(sphere(1, segs=10, rings=6) | scale(0.19, 0.2, 0.17))
+Band = m_teal(torus(0.19, 0.03, segs=10, rings=4) | scale(1, 1.05, 1))
+Visor = m_dark(sphere(1, segs=8, rings=5) | scale(0.12, 0.06, 0.08) | move(0, 0.165, 0.05))
+Eyes = m_glowteal([sphere(0.025, segs=6, rings=3, at=(0.045 * (2 * i - 1), 0.215, 0.06)) for i in range(2)])
+Mast = m_dark(cyl(0.025, 0.1, segs=6, z0=0.17))
+Rotor = m_cream(cyl(0.04, 0.04, segs=8, z0=0.255) | add([box(0.26, 0.055, 0.012, at=(0.15, 0, 0.27)) | rot(12, 0, 0) | rot(0, 0, 120 * i) for i in range(3)]))
+Thrusters = m_tangerine([cyl(0.04, 0.07, segs=6, axis=y, at=(0.2 * (2 * i - 1), -0.05, -0.02)) for i in range(2)])
+ThrusterGlow = m_glowteal([cyl(0.03, 0.01, segs=6, axis=y, at=(0.2 * (2 * i - 1), -0.087, -0.02)) for i in range(2)])
+AirTank = m_teal(cyl(0.08, 0.26, segs=8, axis=x, at=(0, -0.2, 0.02)) | bevel(sharp, 0.02))
+TankCaps = m_tangerine([cyl(0.085, 0.03, segs=8, axis=x, at=(0.13 * (2 * i - 1), -0.2, 0.02)) for i in range(2)])
+Hose = m_teal(tube([(0.12, -0.2, 0.09), (0.2, -0.02, 0.1), (0.16, 0.1, 0.06)], r=0.015))
+Bubble = m_glass(sphere(0.095, segs=10, rings=6, at=(0, -0.3, 0.12)))
+BubbleRing = m_tangerine(torus(0.055, 0.02, segs=8, rings=4, at=(0, -0.28, 0.05)))

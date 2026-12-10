@@ -1,0 +1,26 @@
+#@ {"budget": 3000, "kind": "ground", "require": ["Frame", "Shelves", "GlassDoor", "BackPanel"],
+#@  "pivots": {"GlassDoor": [0.67, 0.25, 1.18], "DoorFrame": [0.67, 0.25, 1.18], "Knob": [0.67, 0.25, 1.18]}, "parents": {"GlassDoor": "DoorFrame", "Knob": "DoorFrame"},
+#@  "locators": {
+#@   "Shelf_0": {"at": [0, 0.0, 0.185]},
+#@   "Shelf_1": {"at": [0, 0.0, 0.475]},
+#@   "Shelf_2": {"at": [0, 0.0, 0.765]},
+#@   "Shelf_3": {"at": [0, 0.0, 1.055]},
+#@   "Shelf_4": {"at": [0, 0.0, 1.345]},
+#@   "Shelf_5": {"at": [0, 0.0, 1.635]},
+#@   "Shelf_6": {"at": [0, 0.0, 1.925]},
+#@   "ViewerSpot": {"at": [0, 1.0, 0], "yaw": 180}},
+#@  "notes": "Clover's Curio Cabinet: wooden glass-front cabinet with 7 shelves (one per curio set). Shelf_0..6 empties sit on each shelf top centre for placing curios. DoorFrame (with GlassDoor + Knob as children) is pivoted on its side hinge (rotate about local Y)."}
+# Curio cabinet. Front = +Y, up = +Z.
+W = 1.4
+D = 0.5
+H = 2.3
+Frame = m_wood(box(W, D, H, at=(0, 0, H / 2)) | bevel(vertical, 0.04) | cut(box(W - 0.14, D, H - 0.3, at=(0, 0.06, H / 2 + 0.03))))
+BackPanel = m_plum(box(W - 0.16, 0.03, H - 0.3, at=(0, -D / 2 + 0.06, H / 2 + 0.03)))
+Shelves = m_cream([box(W - 0.14, D - 0.1, 0.025, at=(0, 0.0, 0.16 + 0.29 * i + 0.0125)) for i in range(7)])
+Crown = m_tangerine(box(W + 0.1, D + 0.08, 0.1, at=(0, 0, H + 0.05)) | bevel(all, 0.03))
+CrownLeaf = m_leaf(sphere(1, segs=6, rings=3) | scale(0.18, 0.04, 0.1) | move(0, D / 2 + 0.02, H + 0.12))
+Feet = m_tangerine([cyl(0.06, 0.08, segs=6, at=(0.6 * (2 * (i % 2) - 1), 0.18 * (2 * floor(i / 2) - 1), 0.04)) for i in range(4)])
+GlassDoor = m_glass(box(W - 0.12, 0.03, H - 0.26, at=(0, D / 2 - 0.02, H / 2 + 0.03)))
+DoorFrame = m_wood(box(W - 0.06, 0.04, H - 0.2, at=(0, D / 2, H / 2 + 0.03)) | cut(box(W - 0.22, 0.1, H - 0.36, at=(0, D / 2, H / 2 + 0.03))))
+Knob = m_brass(sphere(0.03, segs=6, rings=3, at=(-0.58, D / 2 + 0.04, 1.15)))
+ShelfLights = m_glowwarm([box(W - 0.3, 0.02, 0.015, at=(0, -0.1, 0.16 + 0.29 * i + 0.27)) for i in range(7)])

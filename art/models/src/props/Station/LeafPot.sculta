@@ -1,0 +1,13 @@
+#@ {"budget": 3000, "kind": "ground", "require": ["Pot", "Soil", "Leaves"],
+#@  "locators": {"WaterSpot": {"at": [0, 0, 0.42]}},
+#@  "notes": "Water-the-Leaf ritual: a little turnip-top (lilac bulb shoulder + teal-green leaves) in a tangerine pot. WaterSpot marks the soil."}
+# Turnip leaf in a pot. Front = +Y, up = +Z.
+Pot = m_tangerine(revolve([(0, 0), (0.2, 0), (0.27, 0.36), (0.3, 0.36), (0.3, 0.44), (0, 0.44)], segs=10) | cut(cyl(0.25, 0.2, segs=10, z0=0.4)))
+PotBand = m_cream(pipe(0.285, 0.24, 0.05, segs=10) | move(0, 0, 0.3))
+Soil = m_brown(cyl(0.25, 0.03, segs=10, z0=0.39))
+TurnipShoulder = m_plum(sphere(0.13, segs=8, rings=5, at=(0, 0, 0.43)) | cut(box(0.5, 0.5, 0.3, at=(0, 0, 0.27))))
+def leaf(a, tilt, L) = sphere(1, segs=8, rings=4) | scale(0.12, L, 0.02) | move(0, L, 0) | rot(tilt, 0, 0) | rot(0, 0, a) | move(0, 0, 0.5)
+def stem(a, tilt, L) = cyl(0.02, L, segs=5) | move(0, 0, L / 2) | rot(-tilt * 0.6, 0, 0) | rot(0, 0, a) | move(0, 0, 0.48)
+Leaves = m_teal([leaf(120 * i + 15, 58 - 8 * i, 0.32 + 0.05 * i) for i in range(3)] | add(leaf(60, 15, 0.38)))
+Stems = m_leaf([stem(120 * i + 15, 58 - 8 * i, 0.12) for i in range(3)])
+LeafVeins = m_leaf([box(0.01, 0.5, 0.025) | move(0, 0.27, 0.0) | rot(58 - 8 * i, 0, 0) | rot(0, 0, 120 * i + 15) | move(0, 0, 0.505) for i in range(3)])

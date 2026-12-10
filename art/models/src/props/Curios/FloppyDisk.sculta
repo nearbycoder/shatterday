@@ -1,0 +1,8 @@
+#@ {"budget": 500, "kind": "ground", "notes": "Floppy Disk (Space Junk curio, ~0.46 m): big teal 3.5-inch floppy standing upright in a little dark display stand - steel shutter with a brown disk window, cream label with plum handwriting and a chamfered corner."}
+# Floppy Disk. Front = +Y (label), up = +Z, origin at base centre.
+Body = m_teal(box(0.42, 0.04, 0.42, at=(0, 0, 0.25)) | bevel(all, 0.012) | cut(box(0.07, 0.1, 0.07) | rot(0, 45, 0) | move(-0.21, 0, 0.46)))
+Shutter = m_steel(box(0.2, 0.05, 0.15, at=(0.03, 0, 0.385)) | bevel(vertical, 0.008) | cut(box(0.05, 0.1, 0.09, at=(0.07, 0, 0.395))))
+Disk = m_brown(box(0.05, 0.044, 0.09, at=(0.07, 0, 0.395)))
+Label = m_cream(box(0.34, 0.008, 0.2, at=(0, 0.021, 0.17)) | bevel(vertical, 0.003))
+Ink = m_plum([box(0.24, 0.006, 0.016, at=(-0.03, 0.026, 0.225)), box(0.18, 0.006, 0.016, at=(-0.06, 0.026, 0.18)), box(0.21, 0.006, 0.016, at=(-0.045, 0.026, 0.135)), cyl(0.028, 0.006, segs=8, axis=y, at=(0.11, 0.026, 0.16))])
+Stand = m_dark(box(0.24, 0.14, 0.05, at=(0, 0, 0.025)) | bevel(top_rim, 0.015) | cut(box(0.2, 0.046, 0.1, at=(0, 0, 0.1))))
