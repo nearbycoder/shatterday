@@ -262,6 +262,9 @@ namespace Shatterday.Testing
             float start = Time.time, startClock = _playClock;
             int hits0 = _hits, stuck0 = _stuck, blocked0 = _blocked, rewards0 = _rewardTimes.Count;
             int finds0 = S.S.finds.Count;
+            var request = S.S.activeRequest;            // AdvanceDay clears it, so keep it for the report
+            _rampDir = Vector3.zero;
+            var shiftEvents = new List<string>();
             _hasTarget = false; _lastPos = sc.Pip.transform.position; _stillTime = 0;
             float nextScan = 0, nextAudit = 2f, nextPopper = 15f;
             bool goingHome = false, banking = false;
@@ -279,7 +282,12 @@ namespace Shatterday.Testing
                 var pip = sc.Pip;
                 var p = pip.transform.position;
                 var up = pip.Up;
-                if (sc.Events != null && sc.Events.Current != ShiftEvents.Kind.None) _eventsSeen.Add(sc.Events.Current.ToString());
+                if (sc.Events != null && sc.Events.Current != ShiftEvents.Kind.None)
+                {
+                    var ek = sc.Events.Current.ToString();
+                    _eventsSeen.Add(ek);
+                    if (!shiftEvents.Contains(ek)) shiftEvents.Add(ek);
+                }
                 if (firstHitClock < 0 && _hits > hitsAtStart) { firstHitClock = t; if (_firstHitAfterLaunch < 0) _firstHitAfterLaunch = t; }
 
                 // camera inside solid rock with no cut-away = the player sees the inside of a wall
@@ -294,7 +302,7 @@ namespace Shatterday.Testing
                 // a full pouch with plenty of air left: walk it back to the Teacup, bank it, and go out again
                 // (the same test the game's prompt uses: a trip that leaves no air for another load is a dead tail)
                 if (!goingHome && full && !banking && sc.WorthBankTrip && t < 200f)
-                { banking = true; bankSince = t; _hasTarget = true; _target = sc.BoardPoint; _targetKind = "bank"; _targetSince = t; _bankBest = float.MaxValue; _bankBestAt = t; }
+                { banking = true; bankSince = t; _hasTarget = true; _target = sc.BoardPoint; _targetKind = "bank"; _forRequest = false; _targetSince = t; _bankBest = float.MaxValue; _bankBestAt = t; }
                 if (banking)
                 {
                     _target = sc.BoardPoint; _targetSince = t;
@@ -316,7 +324,9 @@ namespace Shatterday.Testing
 
                 // ── scan / pick a target ──
                 if (t >= nextScan) { inp.scanPressed = true; nextScan = t + 12f; }
-                bool reached = _hasTarget && _targetKind == "ore" && game.World.SampleDensity(_target) < VoxelWorld.Iso;
+                bool reached = _hasTarget && (_targetKind == "ore" && game.World.SampleDensity(_target) < VoxelWorld.Iso
+                                              || _forRequest && (S.S.activeRequest == null || S.S.activeRequest.complete)
+                                              || _targetKind == "ramp" && (Vector3.Dot(p - _target, up) < 0.8f || Vector3.Dot(_target - p, _rampDir) < 0.5f));
                 if (!_hasTarget || reached || t - _targetSince > 20f) PickTarget(sc, S, p, up, t);
 
                 // ── steer camera at the target and walk/dig toward it ──
@@ -382,16 +392,32 @@ namespace Shatterday.Testing
             rec["bankTrips"] = _banks - banks0;
             rec["firstHit"] = firstHitClock;
             rec["destroyedPct"] = S.Destroyed01 * 100f;
+            rec["maxDepth"] = S.S.history.Count > 0 ? S.S.history[S.S.history.Count - 1].maxDepth : 0f;
+            rec["events"] = shiftEvents;
+            if (request != null)
+            {
+                rec["request"] = request.text;
+                rec["requestKind"] = request.kind;
+                rec["requestProgress"] = request.progress;
+                rec["requestAmount"] = request.amount;
+                rec["requestDone"] = request.complete;
+                if (request.complete) _requestsDone++;
+                _requestsTried++;
+            }
             _shifts.Add(rec);
             Log($"day {day}: {rec["seconds"]:0}s, hits {rec["hits"]}, rewards {rec["rewards"]}, stuck {rec["stuck"]}, blackout {blackout}, destroyed {S.Destroyed01 * 100f:0.000}%");
         }
 
         float _bankBest = float.MaxValue, _bankBestAt;
+        int _requestsDone, _requestsTried;
+        Vector3 _rampDir;   // a depth request's heading, kept for the shift
+        bool _forRequest;   // the current target is a request's (a depth ramp or a geode): drop it once the request is done
 
         void PickTarget(ShiftController sc, GameSession S, Vector3 p, Vector3 up, float t)
         {
             _targetSince = t;
             _hasTarget = true;
+            _forRequest = false;
             // the seam painted by the door comes first, as the day-1 tip says ("See the glowing, colourful rock?
             // That's ore!"): a curio 20 m off used to pull the bot past it into 28 s of bare Fluffstone (eval12)
             if (t < 25f && S.CargoUsed() < 1f && S.Shift.banked < 1f)
@@ -411,14 +437,46 @@ namespace Shatterday.Testing
                 foreach (var it in sc.Finds.Items)
                     if (it.t && it.t.gameObject.activeInHierarchy && !it.buried && !it.floating && Vector3.Distance(it.anchor, p) < 30f)
                     { _target = it.anchor; _targetKind = "curio"; return; }
-            // a "reach N m below the pad" request: a player tunnels straight down for it once the day is going
+            // a "reach N m below the pad" request: a player tunnels down for it from 10 s in (it was 25 s, with a
+            // target 6 m under wherever Pip stood) and keeps going until the request is done. Eval16 and eval17 both
+            // missed "Reach 8 m below the pad"
             var rq = S.S.activeRequest;
-            if (rq != null && !rq.complete && rq.kind == "depth" && t > 25f && S.Shift.air > S.Shift.airMax * 0.45f)
+            if (rq != null && !rq.complete && rq.kind == "depth" && t > 10f && S.Shift.air > S.Shift.airMax * 0.3f)
             {
-                var sd = Vector3.ProjectOnPlane(UnityEngine.Random.onUnitSphere, up).normalized;
-                _target = p + sd * 1.5f - up * 6f;
-                _targetKind = "dig";
+                // a ramp: one heading for the whole shift, away from the pad (Padstone can't be dug), with the target a
+                // short step ahead and below so Pip always digs forward and down; it steps on once Pip reaches its
+                // level. A target 7 m under a point 7 m off had Pip circling over its own pit (189 m³ dug, 1.9 m deep)
+                if (_rampDir.sqrMagnitude < 0.5f)
+                {
+                    var away = Vector3.ProjectOnPlane(p - sc.PadPos, up);
+                    _rampDir = away.sqrMagnitude > 1f ? away.normalized : Vector3.ProjectOnPlane(game.Cam.transform.forward, up).normalized;
+                }
+                var dir = Vector3.ProjectOnPlane(_rampDir, up);
+                dir = dir.sqrMagnitude > 0.01f ? dir.normalized : Vector3.ProjectOnPlane(UnityEngine.Random.onUnitSphere, up).normalized;
+                _target = p + dir * 4f - up * 3f;
+                _targetKind = "ramp";
+                _forRequest = true;
+                Log($"day {S.S.day} t={t:0} ramp for \"{rq.text}\": depth {sc.Depth:0.0} of {rq.amount:0} m");
                 return;
+            }
+            // "crack open a hollow geode": head for the nearest one and dig into the top of its crystal lining
+            if (rq != null && !rq.complete && rq.kind == "geode")
+            {
+                float gd = float.MaxValue; Vector3 gp = default;
+                foreach (var g in S.S.geodes)
+                {
+                    if (g.cracked) continue;
+                    var gUp = (g.pos - game.World.Center).normalized;
+                    var top = g.pos + gUp * (g.radius - 0.5f);
+                    float d = Vector3.Distance(top, p);
+                    if (d < gd) { gd = d; gp = top; }
+                }
+                if (gd < 45f)
+                {
+                    _target = gp; _targetKind = "geode"; _forRequest = true;
+                    Log($"day {S.S.day} t={t:0} geode {gd:0} m away");
+                    return;
+                }
             }
             // the best ore voxel this tool can mine: near is good, but deep veins pay 1.5-2x, so a player weighs
             // the climb down against the richer ore
@@ -635,6 +693,7 @@ namespace Shatterday.Testing
             var rig = game.Shift != null ? game.Shift.CamRig : null;
             if (rig) sb.Append($"  \"camGuard\": {{\"cine\": {rig.GuardCine}, \"lens\": {rig.GuardLens}, \"offset\": {rig.GuardOffset}, \"fixed\": {rig.GuardFixed}}},\n");
             sb.Append($"  \"eventsSeen\": [{string.Join(", ", _eventsSeen.Select(e => $"\"{e}\""))}],\n");
+            sb.Append($"  \"requestsDone\": {_requestsDone}, \"requestsTried\": {_requestsTried},\n");
             sb.Append($"  \"uiIssues\": [{string.Join(",\n    ", _uiIssueKeys.Select(k => $"\"{Esc(k)}\""))}],\n");
             sb.Append($"  \"errors\": [{string.Join(",\n    ", _errors.Select(e => $"\"{Esc(e)}\""))}],\n");
             sb.Append("  \"hubs\": [" + string.Join(", ", _hubs.Select(Obj)) + "],\n");

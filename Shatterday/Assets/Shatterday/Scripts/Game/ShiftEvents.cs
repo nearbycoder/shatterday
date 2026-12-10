@@ -8,7 +8,8 @@ using UnityEngine;
 namespace Shatterday.Game
 {
     /// <summary>
-    /// The Grumble's mid-shift surprises (at most one per shift, from day 3):
+    /// The Grumble's mid-shift surprises (at most one per shift, from day 2; days 2-4 introduce one each and day 5
+    /// always brings one, so every day of the first week has its own headline):
     ///  • Pebble Shower — a rain of glowing pebbles. Get under an overhang or dig in; a direct hit costs air
     ///    and knocks Pip about. The craters it leaves are seeded with Pebblite.
     ///  • Sun Sneeze — a 15 s warning, then a solar flare. Hide in shadow (behind a hill) or 4 m underground,
@@ -60,7 +61,12 @@ namespace Shatterday.Game
             _hits = 0; _exposedDuringActive = false;
             _planned = Plan();
             float air = session.Shift != null ? session.Shift.airMax : 60f;
-            _startAt = Force != Kind.None && ForceStartAfter >= 0f ? ForceStartAfter : Mathf.Max(18f, air * Random.Range(0.28f, 0.5f));
+            // the first week's events come early enough that a short shift still meets them: eval16's day-4 sneeze
+            // was planned for 55 s and the shift ended at 42 s, so the week never showed it
+            bool firstWeek = session.S.day <= 5 && session.S.ngPlus <= 0;
+            _startAt = Force != Kind.None && ForceStartAfter >= 0f ? ForceStartAfter
+                : firstWeek ? Mathf.Max(18f, Mathf.Min(40f, air * Random.Range(0.24f, 0.34f)))
+                : Mathf.Max(18f, air * Random.Range(0.28f, 0.5f));
             if (_planned != Kind.None) Debug.Log($"[SHATTERDAY] events: {_planned} planned at {_startAt:0}s");
         }
 
@@ -69,18 +75,27 @@ namespace Shatterday.Game
             if (Force != Kind.None) return Force;
             int day = session.S.day;
             bool satOk = Sprout != null && !session.S.finds.Contains(Sprout.id);
-            // the first week introduces each event once, on a schedule, so nobody plays an hour without one
-            if (day == 2 && !session.S.HasFlag("evt_met_pebble")) return Mark(Kind.PebbleShower);
-            if (day == 3 && satOk && !session.S.HasFlag("evt_met_satellite")) return Mark(Kind.Satellite);
-            if (day == 4 && !session.S.HasFlag("evt_met_sneeze")) return Mark(Kind.SunSneeze);
-            // the second week keeps the trouble coming; after that it settles (NG+: a grumpier Grumble)
-            float chance = session.S.ngPlus <= 0 ? (day <= 10 ? 0.8f : 0.55f) : session.S.ngPlus == 1 ? 0.7f : 0.85f;
+            // the first week introduces each event once, on a schedule, so nobody plays an hour without one. An event
+            // only counts as met once its warning starts (Update marks it): a shift that ends first meets it on day 5
+            bool pebbleMet = session.S.HasFlag("evt_met_pebble"), satMet = session.S.HasFlag("evt_met_satellite"), sneezeMet = session.S.HasFlag("evt_met_sneeze");
+            if (day == 2 && !pebbleMet) return Kind.PebbleShower;
+            if (day == 3 && satOk && !satMet) return Kind.Satellite;
+            if (day == 4 && !sneezeMet) return Kind.SunSneeze;
+            if (day == 5 && session.S.ngPlus <= 0)
+            {
+                if (!pebbleMet) return Kind.PebbleShower;
+                if (!sneezeMet) return Kind.SunSneeze;
+                if (satOk && !satMet) return Kind.Satellite;
+            }
+            // day 5 always brings one, then the second week keeps the trouble coming; after that it settles
+            // (NG+: a grumpier Grumble)
+            float chance = session.S.ngPlus <= 0 ? (day <= 5 ? 1f : day <= 10 ? 0.8f : 0.55f) : session.S.ngPlus == 1 ? 0.7f : 0.85f;
             if (day < 5 || Random.value > chance) return Kind.None;
             float roll = Random.value;
             Kind k = satOk && roll < 0.22f ? Kind.Satellite : roll < 0.6f ? Kind.SunSneeze : Kind.PebbleShower;
             // never the same trouble two shifts running
             if (k.ToString() == session.S.lastEvent) k = k == Kind.SunSneeze ? Kind.PebbleShower : Kind.SunSneeze;
-            return Mark(k);
+            return k;
         }
 
         Kind Mark(Kind k)
@@ -107,7 +122,7 @@ namespace Shatterday.Game
             float dt = Time.deltaTime;
             if (Phase == Stage.Idle)
             {
-                if (_planned != Kind.None && shift.PhaseTime >= _startAt) StartWarning(_planned);
+                if (_planned != Kind.None && shift.PhaseTime >= _startAt) { Mark(_planned); StartWarning(_planned); }
                 return;
             }
             if (Phase == Stage.Done) return;

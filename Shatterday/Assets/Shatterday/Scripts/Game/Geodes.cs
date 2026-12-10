@@ -96,6 +96,7 @@ namespace Shatterday.Game
                 int ore = s.OreIndexOf(g.cache);
                 if (ore >= 0) cacheUnits = s.CollectOre(ore, cacheUnits, false);
                 s.S.geodesCracked++;
+                s.UpdateRequestProgress();   // Clover's "crack open a hollow geode" completes on the crack itself
                 return k;
             }
             return -1;
