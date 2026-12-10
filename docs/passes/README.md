@@ -492,7 +492,7 @@ Six passes, run in parallel: one child thread and git worktree each, taking turn
 | 78 | Rock that reads as rock: strata, crevices and tunnel light instead of haze; no dither blocks |
 | 79 | The ending holds together, and Pip has a face |
 | 80 | Every find is an upgrade: ore prices in order, the drill-to-laser gap bridged, new events in the first five days |
-| 81 | A hub that looks made: dressed station props, and every station camera on its own subject |
+| 81 | A station you can see: dressed props, a new Buddy Hutch and logbook lectern, and every station camera framing its own prop beside a narrower panel |
 
 ## Plan for 72–75 (from eval15)
 
