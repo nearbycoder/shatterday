@@ -28,7 +28,7 @@ namespace Shatterday.Visual
             ("suit", "Spot_SuitCloset", "SuitCloset"),
             ("teacup", "Spot_TeacupPad", "TeacupPad"),
             ("garden", "Spot_GardenConsole", "GardenConsole"),
-            ("buddies", "Spot_LeafPot", "LeafPot"),
+            ("buddies", "Spot_LeafPot", "BuddyHutch"),   // the hutch took the leaf pot's spot; the pot moved along the wall
             ("curios", "Spot_CurioCabinet", "CurioCabinet"),
             ("log", "Spot_Telescope", "Telescope"),
             ("kettle", "Spot_TeaKettle", "TeaKettle"),
@@ -58,6 +58,11 @@ namespace Shatterday.Visual
         Transform _buddyRoot;
         readonly List<Vector3> _buddyBase = new List<Vector3>();
         string _buddyKey = "";
+        Transform _leafPot;
+
+        Transform _cannonDisplay;
+        GameObject _cannonGo;
+        string _cannonKey;
 
         public bool Built => _room != null;
 
@@ -178,6 +183,8 @@ namespace Shatterday.Visual
 
             if (_props.TryGetValue("workbench", out var bench))
                 _toolDisplay = PipVisual.FindDeep(bench, "ToolDisplay");
+            if (_props.TryGetValue("garden", out var console))
+                _cannonDisplay = PipVisual.FindDeep(console, "CannonDisplay");
 
             // the lid shades the room, so warm lamps (where the pendants hang) light it
             AddLamp(new Vector3(-2.8f, 3.9f, -1.6f), 9f, 3.0f);
@@ -191,6 +198,7 @@ namespace Shatterday.Visual
             foreach (var c in GetComponentsInChildren<Collider>(true)) Destroy(c);
             foreach (var kv in _props) _fader.Register(kv.Value);
             _fader.Register(_buddyRoot);
+            if (_leafPot) _fader.Register(_leafPot);
             ResetDay();
         }
 
@@ -416,8 +424,17 @@ namespace Shatterday.Visual
                 }
             }
 
+            // Clover's turnip-top leaf pot, moved along the wall when the Buddy Hutch took its spot
+            var leafPot = Mats.Spawn("LeafPot", root);
+            if (leafPot)
+            {
+                _leafPot = leafPot.transform;
+                _leafPot.localPosition = OnWall(-50f, 0f, 0.6f);
+                _leafPot.localRotation = FacingIn(-50f);
+            }
+
             // potted plants: a terracotta pot and a few round leafy clumps
-            foreach (var (deg, s) in new[] { (-50f, 1f), (52f, 0.8f), (-100f, 0.9f), (100f, 1.1f), (170f, 0.75f) })
+            foreach (var (deg, s) in new[] { (52f, 0.8f), (-100f, 0.9f), (100f, 1.1f), (170f, 0.75f) })
             {
                 var p = OnWall(deg, 0f, 0.55f);
                 Prim(PrimitiveType.Cylinder, root, p + Vector3.up * 0.22f * s, new Vector3(0.44f, 0.22f, 0.44f) * s, terracotta);
@@ -526,6 +543,7 @@ namespace Shatterday.Visual
             RefreshBuddies();
             RefreshTool();
             RefreshCurios();
+            RefreshCannon();
         }
 
         // ─────────────────────────── curio cabinet ───────────────────────────
@@ -537,7 +555,9 @@ namespace Shatterday.Visual
             get
             {
                 if (_silhouette) return _silhouette;
-                _silhouette = Mats.Toon(new Color(0.2f, 0.16f, 0.3f), new Color(0.06f, 0.05f, 0.1f));
+                // a greyed-out dusty violet, like a locked slot, not a black hole in the shelf (eval17: "rows of black
+                // silhouettes"); found curios still stand out in full colour on their glowing plinths
+                _silhouette = Mats.Toon(new Color(0.46f, 0.4f, 0.57f), new Color(0.1f, 0.085f, 0.14f));
                 _silhouette.SetFloat("_OutlineWidth", 0f);
                 _silhouette.name = "Curio Silhouette";
                 return _silhouette;
@@ -665,6 +685,7 @@ namespace Shatterday.Visual
             RefreshBuddies();
             RefreshTool();
             RefreshCurios();
+            RefreshCannon();
             // the cabinet door swings out of the way while you browse: through its tinted glass every curio, found
             // or not, read as the same dusky shape (eval15 18_curio_cabinet)
             if (_props.TryGetValue("curios", out var cabinet))
@@ -693,28 +714,221 @@ namespace Shatterday.Visual
 
         public void Celebrate() { MossbyDo("Cheer"); PlayPip("Celebrate", "Idle"); }
 
+        // ─────────────────────────── station framing ───────────────────────────
+        // The station panel docks on the right and the prop gets the rest of the screen. Each close-up fits the prop's
+        // real bounds into that free box instead of one hand-tuned distance, which framed an empty corner round the
+        // smaller props (eval16 d1_buddies, d1_garden) and cut the bigger ones. The free box is tall and narrow, so the
+        // fit is by height; a wide prop (the counter, the garden deck) may run a little off the left edge of the
+        // screen, but never under the panel.
+        static readonly List<Vector3> _pts = new List<Vector3>(256);
+
+        /// <summary>The screen box (fractions, x from the left, y from the top) the station panel leaves free.</summary>
+        static void FreeBox(out float l, out float r, out float t, out float b)
+        {
+            // mirrors UIRoot (1600x900 reference, match 0.5), the top bar (98 px, plus one toast row under it), the
+            // station dock (116 px) and .station-panel in shatterday.uss (54% of the width up to 980 px, 14 px in)
+            float w = Mathf.Max(1, Screen.width), h = Mathf.Max(1, Screen.height);
+            float s = Mathf.Sqrt(w / 1600f * (h / 900f));
+            float lw = w / s, lh = h / s;
+            float panel = Mathf.Min(0.54f * lw, 980f) + 14f;
+            l = 0.012f; r = 1f - panel / lw - 0.015f; t = (98f + 46f) / lh; b = 1f - 124f / lh;
+        }
+
         /// <summary>Camera pose (world) for the room overview or a station close-up. Offset is in camera space.</summary>
         public void View(string station, out Vector3 pos, out Vector3 look, out Vector3 offset)
         {
             if (station != null && _props.TryGetValue(station, out var prop))
             {
-                var up = transform.up;
-                // shoot from the room's middle (the telescope faces out of the window, so its own forward would
-                // put the camera outside the wall); lean toward the prop's front when it faces the room anyway
-                var toCenter = Vector3.ProjectOnPlane(transform.position - prop.position, up).normalized;
-                var front = Vector3.ProjectOnPlane(prop.forward, up).normalized;
-                var fwd = Vector3.Dot(front, toCenter) > 0.2f ? Vector3.Slerp(toCenter, front, 0.4f).normalized : toCenter;
-                bool cabinet = station == "curios";   // shelves are full of tiny things: come closer
-                bool cup = station == "teacup";       // the lander is the biggest thing in the room: stand well back
-                look = prop.position + up * (cabinet ? 1.3f : cup ? 1.5f : 1.15f);
-                pos = look + fwd * (cabinet ? 2.4f : cup ? 6.4f : 3.9f) + up * (cabinet ? 0.35f : cup ? 2.2f : 1.45f);
-                offset = new Vector3(cabinet ? 1.5f : cup ? 3.4f : 2.6f, -0.1f, 0);   // prop sits left of the side-docked station panel
+                Frame(station, prop, out pos, out look, out offset);
                 _focusLook = look;
                 return;
             }
             pos = transform.TransformPoint(OverviewCam);
             look = transform.TransformPoint(OverviewLook);
             offset = Vector3.zero;
+        }
+
+        void Frame(string station, Transform prop, out Vector3 pos, out Vector3 look, out Vector3 offset)
+        {
+            var up = transform.up;
+            // shoot from the room's middle (the telescope faces out of the window, so its own forward would put the
+            // camera outside the wall); lean toward the prop's front when it faces the room anyway
+            var toCenter = Vector3.ProjectOnPlane(transform.position - prop.position, up).normalized;
+            var front = Vector3.ProjectOnPlane(prop.forward, up).normalized;
+            var back = Vector3.Dot(front, toCenter) > 0.2f ? Vector3.Slerp(toCenter, front, 0.4f).normalized : toCenter;
+            // a touch steeper over the low desks so their tops read; level with the curio shelves
+            float pitch = (station == "curios" ? 9f : station == "garden" || station == "trade" ? 20f : station == "teacup" ? 18f : 15f) * Mathf.Deg2Rad;
+            var fwd = (-back * Mathf.Cos(pitch) - up * Mathf.Sin(pitch)).normalized;
+            var right = Vector3.Cross(up, fwd).normalized;
+            var camUp = Vector3.Cross(fwd, right);
+
+            // the subject is measured along the prop's own axes (the props stand at angles round the round room, and a box
+            // along the room's axes swells a turned prop by up to a third), as one box per mesh rather than one round
+            // the lot, which hugs an L-shaped prop like the counter with its sign and sacks (pass 81)
+            var lb = SubjectBounds(station, prop, _buddyRoot);
+            // the shelves are the curio subject, not the crown on top
+            float top = station == "curios" ? 2.32f / Mathf.Max(0.01f, prop.lossyScale.y) : float.MaxValue;
+            if (lb.max.y > top) lb.SetMinMax(lb.min, new Vector3(lb.max.x, top, lb.max.z));
+            var c = prop.TransformPoint(lb.center);
+            for (int i = 0; i < _pts.Count; i++)
+            {
+                var lp = _pts[i]; lp.y = Mathf.Min(lp.y, top);
+                var q = prop.TransformPoint(lp) - c;
+                _pts[i] = new Vector3(Vector3.Dot(q, right), Vector3.Dot(q, camUp), Vector3.Dot(q, fwd));
+            }
+
+            var cam = Camera.main;
+            float tanV = Mathf.Tan((cam ? cam.fieldOfView : 64f) * 0.5f * Mathf.Deg2Rad);
+            float tanH = tanV * (cam ? cam.aspect : 16f / 9f);
+            FreeBox(out float fl, out float fr, out float ft, out float fb);
+            // the free box in view-tangent space, its centre, and how much of it the prop may fill (the lens sways)
+            float lx = (2f * fl - 1f) * tanH, hx = (2f * fr - 1f) * tanH;
+            float hy = (1f - 2f * ft) * tanV, ly = (1f - 2f * fb) * tanV;
+            float cx = (lx + hx) * 0.5f, cy = (ly + hy) * 0.5f;
+            float halfX = (hx - lx) * 0.5f * 0.88f, halfY = (hy - ly) * 0.5f * 0.86f;
+            // With the lens at distance d and shifted by -t·d in its own plane, a corner (x, y, z) from the centre shows
+            // at (x + t·d) / (z + d). The nearest d that fits every corner, by height and by width:
+            float dv = 1.2f, dh = 1.2f;
+            for (int i = 0; i < _pts.Count; i++)
+            {
+                var p = _pts[i];
+                dv = Mathf.Max(dv, Mathf.Abs(p.y - cy * p.z) / halfY - p.z);
+                dh = Mathf.Max(dh, Mathf.Abs(p.x - cx * p.z) / halfX - p.z);
+            }
+            // fit the height; a wide prop may overflow the width by up to a quarter, off the left edge. The counter's
+            // boxes (wood, brass and lettering each run its full length, sign included) seen this far off-axis project
+            // far wider than the counter itself, so it may overflow more: only the sacks end reaches the edge.
+            float d = Mathf.Max(dv, dh * (station == "trade" ? 0.62f : 0.78f)), tc = cx;
+            for (int k = 0; k < 20; k++)
+            {
+                tc = Place(d, cx, halfX);
+                if (InsideRoom(c - fwd * d - right * (tc * d) - camUp * (cy * d))) break;
+                d *= 0.94f;   // stay inside the room: frame tighter rather than put the lens through the wall
+            }
+            look = c;
+            pos = c - fwd * d;
+            offset = new Vector3(-tc * d, -cy * d, 0f);
+        }
+
+        /// <summary>Where the prop's centre goes across the screen: centred in the free box when it fits, else its right
+        /// edge at the panel side and the overflow off the left edge of the screen.</summary>
+        static float Place(float d, float cx, float halfX)
+        {
+            float tc = cx;
+            for (int it = 0; it < 4; it++)
+            {
+                float mn = float.MaxValue, mx = float.MinValue;
+                for (int i = 0; i < _pts.Count; i++)
+                {
+                    var p = _pts[i];
+                    float tx = (p.x + tc * d) / (p.z + d);
+                    mn = Mathf.Min(mn, tx); mx = Mathf.Max(mx, tx);
+                }
+                tc += mx - mn <= 2f * halfX ? cx - (mn + mx) * 0.5f : cx + halfX - mx;
+            }
+            return tc;
+        }
+
+        bool InsideRoom(Vector3 world)
+        {
+            var p = transform.InverseTransformPoint(world);
+            return new Vector2(p.x, p.z).magnitude < WallR - 0.45f && p.y > 0.4f && p.y < 4.3f;
+        }
+
+        /// <summary>The prop in its own space: the corners of each mesh's box (Mossby and the Teacup included, plus the
+        /// buddies at the hutch) into <see cref="_pts"/>, and the box round them all.</summary>
+        static Bounds SubjectBounds(string station, Transform prop, Transform buddies)
+        {
+            _pts.Clear();
+            AddCorners(prop, prop);
+            if (station == "buddies" && buddies) AddCorners(buddies, prop);
+            var b = new Bounds(Vector3.zero, Vector3.zero);
+            foreach (var p in _pts) b.Encapsulate(p);
+            return b;
+        }
+
+        static void AddCorners(Transform root, Transform space)
+        {
+            foreach (var r in root.GetComponentsInChildren<Renderer>())
+            {
+                if (!r.enabled || r is ParticleSystemRenderer) continue;
+                Bounds mb; Matrix4x4 m;
+                if (r is MeshRenderer && r.TryGetComponent<MeshFilter>(out var mf) && mf.sharedMesh) { mb = mf.sharedMesh.bounds; m = r.transform.localToWorldMatrix; }
+                else if (r is SkinnedMeshRenderer sk) { mb = sk.localBounds; m = (sk.rootBone ? sk.rootBone : sk.transform).localToWorldMatrix; }
+                else { mb = r.bounds; m = Matrix4x4.identity; }
+                var ex = mb.extents;
+                for (int i = 0; i < 8; i++)
+                {
+                    var corner = mb.center + new Vector3((i & 1) == 0 ? -ex.x : ex.x, (i & 2) == 0 ? -ex.y : ex.y, (i & 4) == 0 ? -ex.z : ex.z);
+                    _pts.Add(space.InverseTransformPoint(m.MultiplyPoint3x4(corner)));
+                }
+            }
+        }
+
+        // ─────────────────────────── garden deck display ───────────────────────────
+        static Material _holo;
+        static Material Hologram
+        {
+            get
+            {
+                if (_holo) return _holo;
+                _holo = Mats.Toon(new Color(0.42f, 0.96f, 0.9f), new Color(0.2f, 0.85f, 0.8f) * 1.3f, 0.5f);
+                _holo.SetFloat("_OutlineWidth", 0f);
+                return _holo;
+            }
+        }
+
+        static string Pascal(string id)
+        {
+            var sb = new System.Text.StringBuilder();
+            foreach (var p in id.Split('_')) if (p.Length > 0) sb.Append(char.ToUpperInvariant(p[0])).Append(p.Substring(1));
+            return sb.ToString();
+        }
+
+        /// <summary>
+        /// The Garden Deck console turns the deck's first cannon on its display pad, or a teal hologram of the cheapest
+        /// one while the deck is empty, so the station has a subject of its own (eval17: "Garden Deck frames the console").
+        /// </summary>
+        void RefreshCannon()
+        {
+            if (!_cannonDisplay || session?.S == null || session.Data?.cannons == null) return;
+            string id = null;
+            foreach (var sl in session.S.slots) if (!string.IsNullOrEmpty(sl) && session.Data.Cannon(sl) != null) { id = sl; break; }
+            bool holo = id == null;
+            if (holo)
+            {
+                CannonDef best = null;
+                foreach (var c in session.Data.cannons) if (best == null || session.CannonPrice(c.id) < session.CannonPrice(best.id)) best = c;
+                id = best?.id;
+            }
+            string key = id == null ? "" : holo ? id + "?" : id;
+            if (key == _cannonKey) return;
+            _cannonKey = key;
+            if (_cannonGo) Destroy(_cannonGo);
+            _cannonGo = null;
+            if (id == null) return;
+            var holder = new GameObject("DeckCannon").transform;
+            holder.SetParent(_cannonDisplay, false);
+            var model = Mats.Spawn(Pascal(id), holder);
+            if (!model) { Destroy(holder.gameObject); return; }
+            foreach (var col in model.GetComponentsInChildren<Collider>(true)) Destroy(col);
+            var anim = model.GetComponentInChildren<Animation>();
+            if (anim) anim.Stop();
+            PipVisual.FitLongest(model.transform, 0.46f);
+            var mb = Bounds(model);
+            model.transform.position += holder.position - new Vector3(mb.center.x, mb.min.y, mb.center.z);
+            foreach (var r in model.GetComponentsInChildren<Renderer>(true))
+            {
+                if (holo)
+                {
+                    var mats = r.sharedMaterials;
+                    for (int q = 0; q < mats.Length; q++) mats[q] = Hologram;
+                    r.sharedMaterials = mats;
+                }
+                r.shadowCastingMode = ShadowCastingMode.Off;
+            }
+            _cannonGo = holder.gameObject;
+            _fader.Rescan();
         }
 
         /// <summary>The equipped tool sits on the workbench's display spot, slowly turning.</summary>
@@ -767,11 +981,23 @@ namespace Shatterday.Visual
             {
                 var b = Mats.Spawn(models[i], _buddyRoot);
                 if (!b) continue;
-                PipVisual.FitLongest(b.transform, 0.7f);
-                float a = (i - (models.Count - 1) * 0.5f) * 38f;
-                var dir = Quaternion.AngleAxis(a, transform.up) * pot.forward;
-                b.transform.position = pot.position + dir * 1.25f + transform.up * (0.9f + 0.15f * i);
-                b.transform.rotation = Quaternion.LookRotation(Vector3.ProjectOnPlane(dir, transform.up), transform.up);
+                // each buddy hovers at its own cubby on the hutch (Dock_0..3), facing the room
+                var dock = PipVisual.FindDeep(pot, "Dock_" + i);
+                if (dock)
+                {
+                    PipVisual.FitLongest(b.transform, 0.42f);
+                    b.transform.rotation = Quaternion.LookRotation(Vector3.ProjectOnPlane(pot.forward, transform.up), transform.up);
+                    var bb = Bounds(b);
+                    b.transform.position += dock.position - bb.center;
+                }
+                else
+                {
+                    PipVisual.FitLongest(b.transform, 0.7f);
+                    float a = (i - (models.Count - 1) * 0.5f) * 38f;
+                    var dir = Quaternion.AngleAxis(a, transform.up) * pot.forward;
+                    b.transform.position = pot.position + dir * 1.25f + transform.up * (0.9f + 0.15f * i);
+                    b.transform.rotation = Quaternion.LookRotation(Vector3.ProjectOnPlane(dir, transform.up), transform.up);
+                }
                 _buddyBase.Add(b.transform.position);
                 foreach (var c in b.GetComponentsInChildren<Collider>(true)) Destroy(c);
                 var anim = b.GetComponentInChildren<Animation>();
@@ -805,6 +1031,7 @@ namespace Shatterday.Visual
             }
             if (_heldGem && _mossbyAnim) _heldGem.SetActive(_mossbyAnim.IsPlaying("Polish"));
             if (_toolGo) _toolGo.transform.localRotation = Quaternion.Euler(0, t * 40f, 0);
+            if (_cannonGo) _cannonGo.transform.localRotation = Quaternion.Euler(0, t * 24f, 0);
 
             if (_pip && _pipWalking)
             {

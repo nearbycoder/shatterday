@@ -153,6 +153,8 @@ MonoBehaviour:
     prefab: {fileID: -5267856137257114939, guid: ab5c9ef127e71742a9c159ee5f738e7c, type: 3}
   - name: Popper
     prefab: {fileID: 6027576288172296543, guid: 7aefd7694f08059388e336f7e89f2b9f, type: 3}
+  - name: BuddyHutch
+    prefab: {fileID: -6003548535301039338, guid: fe7b50d79038d44bbb32d3c1003c6107, type: 3}
   - name: Bunk
     prefab: {fileID: -5703767241884427388, guid: bb1776d2e9eae110b9fec2c35323f240, type: 3}
   - name: CookieTin
