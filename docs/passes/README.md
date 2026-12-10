@@ -490,7 +490,7 @@ Six passes, run in parallel: one child thread and git worktree each, taking turn
 | 76 | Event two-shots: Pip and the threat share the frame; the camera never loses Pip |
 | 77 | Labels that keep their distance: world labels placed one by one around a safe zone for Pip, floating text on dark chips, one callout per milestone, banners that clear on pickup |
 | 78 | Rock, not haze: wall strata, cool crevices, a lantern beam in tunnels, less bloom; the hub Grumble loses the pad square and burn smudges; debris shrinks instead of dithering; crisp Hollyhock coasts |
-| 79 | The ending holds together, and Pip has a face |
+| 79 | A face that holds together, a helmet with a face: the Grumble's face rides one boulder through the ending with a flash and shock rings; Pip turns to wave on landing and looks back over a shoulder |
 | 80 | A new ore is a step up, a step to save for, somewhere new each day: Frostcandy above Pebblite, a Trade Post price board, a one-page Workbench with a NEXT STEP card, a first-week request plan and event schedule |
 | 81 | A station you can see: dressed props, a new Buddy Hutch and logbook lectern, and every station camera framing its own prop beside a narrower panel |
 
