@@ -306,6 +306,7 @@ namespace Shatterday.UI
 
         public void Tick()
         {
+            using var __probe = Shatterday.Core.Telemetry.Watch("Hud.Tick");
             var sc = game.Shift;
             if (sc.State == ShiftController.Phase.Idle || S.Shift == null) return;
             var sh = S.Shift;

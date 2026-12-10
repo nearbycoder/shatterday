@@ -264,7 +264,7 @@ namespace Shatterday.Testing
             int hits0 = _hits, stuck0 = _stuck, blocked0 = _blocked, rewards0 = _rewardTimes.Count;
             int finds0 = S.S.finds.Count;
             var request = S.S.activeRequest;            // AdvanceDay clears it, so keep it for the report
-            _rampDir = Vector3.zero;
+            _rampDir = Vector3.zero; _rampGaveUp = false; _rampLogAt = -10f;
             var shiftEvents = new List<string>();
             _hasTarget = false; _lastPos = sc.Pip.transform.position; _stillTime = 0;
             float nextScan = 0, nextAudit = 2f, nextPopper = 15f;
@@ -336,7 +336,7 @@ namespace Shatterday.Testing
                 if (t >= nextScan) { inp.scanPressed = true; nextScan = t + 12f; }
                 bool reached = _hasTarget && (_targetKind == "ore" && game.World.SampleDensity(_target) < VoxelWorld.Iso
                                               || _forRequest && (S.S.activeRequest == null || S.S.activeRequest.complete)
-                                              || _targetKind == "ramp" && (Vector3.Dot(p - _target, up) < 0.8f || Vector3.Dot(_target - p, _rampDir) < 0.5f));
+                                              || _targetKind == "ramp" && Vector3.Dot(p - _target, _rampUp) < 0.8f);
                 if (!_hasTarget || reached || t - _targetSince > 20f) PickTarget(sc, S, p, up, t);
 
                 // ── steer camera at the target and walk/dig toward it ──
@@ -367,8 +367,9 @@ namespace Shatterday.Testing
                 if (tryingToMove && moved < 0.6f * dt && !digging) _stillTime += dt; else _stillTime = Mathf.Max(0, _stillTime - dt * 2f);
                 if (_stillTime > 1.5f && _jumpHold <= 0) _jumpHold = 0.6f;
                 if (_jumpHold > 0) { _jumpHold -= dt; inp.jump = true; if (_jumpHold > 0.55f) inp.jumpPressed = true; }
-                if (_stillTime > 8f) { _stuck++; Log($"stuck day {S.S.day} t={t:0} at depth {sc.Depth:0.0} target {_targetKind}"); _stillTime = 0; _hasTarget = false; }
-                if (sc.Tool.TargetTooHard && sc.Tool.Firing && t - _targetSince > 3f) _hasTarget = false;
+                if (_stillTime > 8f) { _stuck++; Log($"stuck day {S.S.day} t={t:0} at depth {sc.Depth:0.0} target {_targetKind}"); _stillTime = 0; _hasTarget = false; if (_targetKind == "ramp") _rampGaveUp = true; }
+                // (an anchored ramp re-picks the same spot, so rock too hard for the tool ends the ramp for the day)
+                if (sc.Tool.TargetTooHard && sc.Tool.Firing && t - _targetSince > 3f) { _hasTarget = false; if (_targetKind == "ramp") _rampGaveUp = true; }
 
                 // ── gadgets ──
                 if (t >= nextPopper && near && !banking)
@@ -421,10 +422,14 @@ namespace Shatterday.Testing
         float _bankBest = float.MaxValue, _bankBestAt;
         int _requestsDone, _requestsTried;
         Vector3 _rampDir;   // a depth request's heading, kept for the shift
+        Vector3 _rampOrigin, _rampUp;   // where the ramp starts and "down" there: the ramp is a fixed slope from that spot
+        bool _rampGaveUp;   // strayed or short of air: leave the request for the day
+        float _rampLogAt;
         bool _forRequest;   // the current target is a request's (a depth ramp or a geode): drop it once the request is done
 
         void PickTarget(ShiftController sc, GameSession S, Vector3 p, Vector3 up, float t)
         {
+            using var __probe = Telemetry.Watch("PlayBot.PickTarget");
             _targetSince = t;
             _hasTarget = true;
             _forRequest = false;
@@ -451,23 +456,34 @@ namespace Shatterday.Testing
             // target 6 m under wherever Pip stood) and keeps going until the request is done. Eval16 and eval17 both
             // missed "Reach 8 m below the pad"
             var rq = S.S.activeRequest;
-            if (rq != null && !rq.complete && rq.kind == "depth" && t > 10f && S.Shift.air > S.Shift.airMax * 0.3f)
+            if (rq != null && !rq.complete && rq.kind == "depth" && !_rampGaveUp && t > 10f)
             {
-                // a ramp: one heading for the whole shift, away from the pad (Padstone can't be dug), with the target a
-                // short step ahead and below so Pip always digs forward and down; it steps on once Pip reaches its
-                // level. A target 7 m under a point 7 m off had Pip circling over its own pit (189 m³ dug, 1.9 m deep)
+                // a ramp: a fixed 53° slope from where it starts (near the pad, away from it: Padstone can't be dug),
+                // with the target 3 m deeper than Pip along it, so Pip has to dig down to follow it. Targets used to be
+                // placed relative to Pip with a fixed world heading: Pip crept forward over the surface, and once the
+                // curve of the rock tipped that heading toward "up" the target was re-picked every frame. Eval18's
+                // bot walked 84 m from the pad that way, logged 8,696 lines and ran out of air.
                 if (_rampDir.sqrMagnitude < 0.5f)
                 {
                     var away = Vector3.ProjectOnPlane(p - sc.PadPos, up);
                     _rampDir = away.sqrMagnitude > 1f ? away.normalized : Vector3.ProjectOnPlane(game.Cam.transform.forward, up).normalized;
+                    _rampOrigin = p; _rampUp = up;
                 }
-                var dir = Vector3.ProjectOnPlane(_rampDir, up);
-                dir = dir.sqrMagnitude > 0.01f ? dir.normalized : Vector3.ProjectOnPlane(UnityEngine.Random.onUnitSphere, up).normalized;
-                _target = p + dir * 4f - up * 3f;
-                _targetKind = "ramp";
-                _forRequest = true;
-                Log($"day {S.S.day} t={t:0} ramp for \"{rq.text}\": depth {sc.Depth:0.0} of {rq.amount:0} m");
-                return;
+                float sideways = Vector3.ProjectOnPlane(p - _rampOrigin, _rampUp).magnitude;
+                if (sideways > 25f || S.Shift.air < S.Shift.airMax * 0.45f)
+                {
+                    _rampGaveUp = true;
+                    Log($"day {S.S.day} t={t:0} gave up the ramp for \"{rq.text}\": {rq.progress:0.0} of {rq.amount:0} m, {sideways:0} m off its start, air {S.Shift.air:0}");
+                }
+                else
+                {
+                    float down = Mathf.Max(0f, Vector3.Dot(_rampOrigin - p, _rampUp)) + 3f;
+                    _target = _rampOrigin + _rampDir * (down * 0.75f) - _rampUp * down;
+                    _targetKind = "ramp";
+                    _forRequest = true;
+                    if (t - _rampLogAt > 2f) { _rampLogAt = t; Log($"day {S.S.day} t={t:0} ramp for \"{rq.text}\": {rq.progress:0.0} of {rq.amount:0} m"); }
+                    return;
+                }
             }
             // "crack open a hollow geode": head for the nearest one and dig into the top of its crystal lining
             if (rq != null && !rq.complete && rq.kind == "geode")
