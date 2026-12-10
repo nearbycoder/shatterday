@@ -334,28 +334,21 @@ Shader "Shatterday/Toon"
                     half speck = step(0.8h, VNoise(pw * 4.7 + mid)) * (1.0h - far);
                     half k = (0.9h + mott * 0.16h) * (0.88h + grit * 0.22h) * (1.0h - strata * 0.18h * (1.0h - isOre)) * (1.0h - speck * 0.06h);
                     albedo *= lerp(k, 1.0h, isOre * 0.6h);
-                    // fresh cuts: a recent bite has a pale, chipped lip round a darker hollow for about half a
-                    // minute, so each hit leaves a mark you can read on the face (the mesher's wear tint already
-                    // darkens broken rock; this gives the hole an edge)
-                    half fresh = 0.0h, lip = 0.0h, flare = 0.0h;
+                    // a new bite flashes warm for a moment. (Fresh cuts used to keep a pale lip ring and a darker
+                    // hollow for half a minute; in a tunnel every bite's sphere crossed the walls, and a dozen of
+                    // them stacked into ghost rings over everything: eval12/13 "ring smears". The mesher's wear tint
+                    // already marks broken rock.)
+                    half flare = 0.0h;
                     UNITY_LOOP for (int si = 0; si < 12; si++)
                     {
                         float4 sc = _DigScar[si];
-                        if (sc.w <= 0.0) continue;
+                        half fy = (half)_DigScarS[si].y;
+                        if (sc.w <= 0.0 || fy <= 0.001h) continue;
                         float sd = distance(pw, sc.xyz);
-                        if (sd > sc.w + 0.8) continue;
-                        half str = (half)_DigScarS[si].x;
-                        fresh = max(fresh, (1.0h - smoothstep((half)(sc.w * 0.7), (half)(sc.w * 0.95), (half)sd)) * str);
-                        lip = max(lip, (1.0h - smoothstep(0.0h, 0.2h, (half)abs(sd - sc.w * 1.02))) * str);
-                        flare = max(flare, (1.0h - smoothstep((half)(sc.w * 0.5), (half)(sc.w + 0.1), (half)sd)) * (half)_DigScarS[si].y);
+                        if (sd > sc.w + 0.2) continue;
+                        flare = max(flare, (1.0h - smoothstep((half)(sc.w * 0.5), (half)(sc.w + 0.1), (half)sd)) * fy);
                     }
-                    if (fresh + lip + flare > 0.001h)
-                    {
-                        half keep = 1.0h - isOre * 0.7h;
-                        albedo = lerp(albedo, albedo * half3(0.84h, 0.8h, 0.86h), fresh * 0.45h * keep);
-                        albedo = lerp(albedo, albedo * 1.3h + half3(0.07h, 0.06h, 0.05h), lip * 0.7h * keep);
-                        albedo += half3(1.0h, 0.72h, 0.42h) * flare * 0.35h;
-                    }
+                    albedo += half3(1.0h, 0.72h, 0.42h) * flare * 0.35h;
                     // chiselled facets: a crisp light edge along each quad (pixel-width, fades with distance)
                     float e = min(i.bary.x, i.bary.y);
                     float w = fwidth(e) * 1.6;
@@ -403,14 +396,18 @@ Shader "Shatterday/Toon"
                 col += albedo * lerp(half3(0.05h, 0.045h, 0.06h), half3(0.13h, 0.125h, 0.12h), hemi) * lerp(0.25h, 1.0h, ao) * _RockDetail;
 
                 // the headlamp: a warm lantern with a toy-like falloff (an inverse-square point light was a tenth as
-                // bright 3 m out, so tunnels stayed purple murk); banded, so it lights the rock in soft rings
+                // bright 3 m out, so tunnels stayed purple murk). Smooth, not banded: in a crater the bands drew
+                // concentric rings round Pip that read as ghost arcs over the ground (eval12 d1_s011, d1_s020)
                 if (_PipLampCol.a > 0.001h)
                 {
                     float3 lv = _PipLamp.xyz - i.positionWS;
                     float ld = length(lv);
                     half fall = saturate(1.0h - (half)(ld / max(_PipLamp.w, 0.1)));
-                    half lndl = saturate(dot(n, (half3)(lv / max(ld, 1e-3))) * 0.6h + 0.4h);
-                    col += albedo * _PipLampCol.rgb * Band(lndl * fall * fall * 1.15h) * lerp(0.35h, 1.0h, _RockDetail);
+                    // more directional than before (0.6/0.4 wrapped light round every wall into one flat purple):
+                    // with the lamp just behind the lens, walls facing you light up and grazing ones fall dark,
+                    // so a tunnel shows its shape
+                    half lndl = saturate(dot(n, (half3)(lv / max(ld, 1e-3))) * 0.85h + 0.15h);
+                    col += albedo * _PipLampCol.rgb * (lndl * fall * fall * 1.15h) * lerp(0.35h, 1.0h, _RockDetail);
                 }
 
                 #if defined(_ADDITIONAL_LIGHTS)

@@ -15,7 +15,7 @@ namespace Shatterday.Visual
     {
         /// <summary>The way the face looks (from the asteroid centre). Matches the Nose Ridge landing site.</summary>
         public static readonly Vector3 FaceDir = new Vector3(0f, 0.25f, 1f).normalized;
-        const float Scale = 3.4f;
+        const float Scale = 4.4f;   // was 3.4: from the hub and the title the features were "tiny" on the blob (eval13)
         /// <summary>Pieces sink into the rock when Pip gets this close (plus their own size), so they never smother the camera.</summary>
         const float ShyDistance = 16f;
 
@@ -231,7 +231,11 @@ namespace Shatterday.Visual
         {
             using var __probe = Shatterday.Core.Telemetry.Watch("GrumbleFace.LateUpdate");
             if (session?.S == null) return;
-            float target = Mathf.Clamp01(session.Destroyed01 / GameSession.WinFraction);
+            // every crack shows on the face: the Grumble gets a notch more worried with each one, so the first
+            // days change its look. By dig % alone it barely moved for a week (0.2% gone after five days, and
+            // "the Grumble in d1_hub and d5_hub looks the same", eval13).
+            int cracks = GrumbleCracks.StageFor(session.Destroyed01);
+            float target = Mathf.Clamp01(Mathf.Max(session.Destroyed01 / GameSession.WinFraction, cracks / (float)GrumbleCracks.Thresholds.Length * 0.92f));
             _worry = Mathf.MoveTowards(_worry, target, Time.deltaTime * 0.2f);
             float w = _worry;
 

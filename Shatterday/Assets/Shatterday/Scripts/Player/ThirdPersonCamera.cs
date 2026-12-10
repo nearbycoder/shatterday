@@ -20,7 +20,7 @@ namespace Shatterday.Player
         /// The view stops tilting down here and follows the aim only partly beyond it, so the horizon stays in
         /// frame while you dig at your feet. The aim itself (and the crosshair) keeps going down.
         /// </summary>
-        public float viewMaxDown = 22f, viewSoft = 0.5f;
+        public float viewMaxDown = 22f, viewSoft = 0.35f;   // 0.5 let a dig aimed at your feet tip the view to 42° (eval12: "top of the helmet")
         public float minPitch = -60f, maxPitch = 62f;
         public float collisionRadius = 0.25f;
         public LayerMask collisionMask = ~0;
@@ -34,7 +34,10 @@ namespace Shatterday.Player
         /// <summary>Lens-in-rock catches by cause (scripted shot, the rig's own spot, shake/kick) and how many were cleared.</summary>
         public int GuardCine, GuardLens, GuardOffset, GuardFixed;
         /// <summary>How far (degrees) the boom may swing up to see over a hill behind Pip.</summary>
-        const float MaxBoomLift = 40f;
+        const float MaxBoomLift = 24f;
+        /// <summary>The steepest the lens looks down, lift included. A pit wall behind Pip used to crane the boom
+        /// to 62°, straight down on the helmet (eval12 d2_s027, d4_s053); past this the boom pulls in instead.</summary>
+        const float ViewCap = 48f;
         const float PropPullMin = 1.6f;
         float _boomLift;
         /// <summary>The voxel world, for a last-word density check: colliders can lag a fresh dig by a frame or two.</summary>
@@ -211,7 +214,7 @@ namespace Shatterday.Player
                 for (float lift = 0f; lift <= MaxBoomLift; lift += 8f)
                 {
                     wantLift = lift;
-                    var tryLook = Quaternion.AngleAxis(Mathf.Min(vp + lift, maxPitch), right) * _forward;
+                    var tryLook = Quaternion.AngleAxis(Mathf.Min(vp + lift, Mathf.Max(vp, ViewCap)), right) * _forward;
                     var v = pivot + shoulderOffset - tryLook * wantDist - pivot;
                     // (the voxels too: colliders bake a frame or two behind a dig, and a pit dug this second
                     // has no collider yet, so the boom stayed down and parked the lens in the pit wall)
@@ -221,7 +224,7 @@ namespace Shatterday.Player
             _boomLift = Mathf.Lerp(_boomLift, wantLift, 1f - Mathf.Exp((wantLift > _boomLift ? -10f : -2.5f) * dt));
             if (_boomLift > 0.05f)
             {
-                vp = Mathf.Min(vp + _boomLift, maxPitch);
+                vp = Mathf.Min(vp + _boomLift, Mathf.Max(vp, ViewCap));
                 ViewPitch = vp;
                 look = Quaternion.AngleAxis(vp, right) * _forward;
             }
@@ -266,7 +269,7 @@ namespace Shatterday.Player
                     bool found = false;
                     for (float lift = 8f; lift <= MaxBoomLift + 0.1f && !found; lift += 8f)
                     {
-                        float lp = Mathf.Min(vp + lift, maxPitch);
+                        float lp = Mathf.Min(vp + lift, Mathf.Max(vp, ViewCap));
                         var lk = Quaternion.AngleAxis(lp, right) * _forward;
                         var p = pivot + shoulderOffset - lk * _currentDist;
                         if (world.SampleDensity(p) <= Shatterday.Voxel.VoxelWorld.Iso - 4 && VoxelClear(pivot, p))
@@ -286,6 +289,27 @@ namespace Shatterday.Player
                     if (!found && allowCutaway) { cut = true; _cutBlend = Mathf.Max(_cutBlend, 0.5f); }
                 }
             }
+            // Pip behind a ridge: the boom is clear from the pivot over Pip's head, yet the line from the lens down
+            // to Pip's chest crosses rock (eval13 d3_s041: a hill filled the frame and Pip was nowhere). Slide in
+            // until Pip is in sight. (Not while cutting a window: the cut-away clears that line itself.)
+            if (!cut && world != null && world.IsReady)
+            {
+                var chest = target.transform.position + up * 0.75f;
+                if (!VoxelClear(chest, pos))
+                {
+                    var bd = pos - castStart;
+                    float bl = bd.magnitude;
+                    if (bl > 1e-3f)
+                    {
+                        bd /= bl;
+                        for (float k = bl - 0.3f; k > minDistance; k -= 0.3f)
+                        {
+                            var p = castStart + bd * k;
+                            if (VoxelClear(chest, p)) { pos = p; _currentDist = k; break; }
+                        }
+                    }
+                }
+            }
             _cutBlend = Mathf.MoveTowards(_cutBlend, cut ? 1f : 0f, dt * (cut ? 5f : 2.5f));
             AimOrigin = Vector3.Lerp(pos, pivot + right * shoulder * 0.35f, fromShoulder);
             AimDir = aimDir;
@@ -301,6 +325,10 @@ namespace Shatterday.Player
             // kick spring (stiff, well damped)
             _kickVel += (-_kick * 260f - _kickVel * 24f) * Mathf.Min(dt, 0.05f);
             _kick += _kickVel * Mathf.Min(dt, 0.05f);
+            // pulled in close, Pip's legs dropped under the air bar (eval13 d3_s043, d4_s064): tip the view down a
+            // little as the boom shortens, so Pip rides higher in the frame
+            float closeK = Mathf.InverseLerp(2.4f, minDistance, _currentDist);
+            if (closeK > 0f) look = Quaternion.AngleAxis(closeK * 14f, right) * look;
             var gpPos = pos + _shakeOffset + _kick;
             var gpRot = Quaternion.LookRotation(look, up);
 

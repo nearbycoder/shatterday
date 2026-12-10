@@ -88,6 +88,11 @@ namespace Shatterday.Testing
                 ui.style.visibility = vis;
                 game.HubCam.enabled = hc;
             }
+            // the difficulty picker behind New Game (critics never saw it and asked for one)
+            game.Title.OpenNewGame();
+            yield return Wait(0.4f);
+            yield return Shot("01c_new_game");
+            game.Title.CloseNewGame();
 
             int seed = 4242;
             var args = Environment.GetCommandLineArgs();

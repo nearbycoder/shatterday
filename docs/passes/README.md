@@ -57,6 +57,7 @@ After v1.0.0 the goal moved up: the game should look, run and feel like a top-ti
 | eval10 | 43 | **71.0** | 20.0 | 14.0 | 15.0 | 15.0 | 1.0 | 6.0 |
 | eval11 | 51 | **67.9** | 16.0† | 15.0 | 14.6 | 15.0 | 3.0 | 4.3 |
 | eval12 | 55 | **69.0** | 16.0‡ | 15.0 | 14.9 | 15.0 | 3.0 | 5.1 |
+| eval13 | 59 | **72.9** | 20.0 | 14.0 | 15.0 | 15.0 | 2.0 | 6.9 |
 
 \* eval8: an outside ffmpeg job at 900% CPU during the bot run. † eval11: hitch bursts that a re-run reproduced (pass 53). ‡ eval12: 27 hitches in five bursts, with an outside Chromium at about 1000% CPU and no memory stalls in vmstat.
 
@@ -218,6 +219,37 @@ Then the brief changed: "Do 10 more rounds of performance and quality optimizing
 - **Nothing is at stake:** being caught in an event "has no visible cost".
 - **Numbers contradict each other:** the hub's "+416 m³ yesterday" against the report's "Rock dug by Pip 161 m³", and 110 units brought home against 55 banked.
 
+## What eval13 said (after pass 59)
+
++3.9, the best total so far (eval6 was 72.5). The automated half is 64 of 65:
+- **Performance 20/20:**
+  - 0 hitches (eval12: 27), max frame 22.5 ms, average 3.8 ms, p99 6.8 ms;
+  - the GPU peaked at 57% busy;
+  - the landing probes never fired.
+- **Feel 15/15:** first hit 0.5 s after landing (eval12: 4.5 s); the bot now digs the seam at the door.
+- **Stability 14/15:** one UI issue. The Sprout-1 marker hung off the bottom edge: it reserves 46 px but stands about 60 px tall. This is the stricter audit from pass 57 doing its job, and it is fixed for the next build.
+- **Every sim window passes:** balanced 56, casual 79, novice 80, greedy 54, coached 57, Tough 67.
+
+**Visual critic: 4.8 → 4.5** (lighting 5, materials 4, characters 5, vfx 4, ui 5, composition 4, world 5, overall 4). Remaining:
+- **A regression from pass 56:** the Workbench tabs drew on top of each other in every Workbench frame. A UI Toolkit button with a child element (the new tab dot) stops sizing to its text. Fixed for the next build: the dot now sits in a wrapper beside the button. The audit now flags wrapping text that spills out of its box.
+- **Underground frames are still purple soup,** with "stacked translucent ring smears", no AO and no light source.
+- **The camera still loses Pip:**
+  - terrain hides Pip (d3_s041, d4_s056);
+  - a flagpole spears the frame (d1_s016);
+  - close-ups crop Pip under the air bar.
+- **The Grumble doesn't read as a character:** small, inconsistent features on a noisy blob.
+- **Flat materials, weak effects, a cluttered HUD and a sparse hub.** Station close-ups frame the wrong props (the Buddy Hutch shows a plant pot).
+
+**Fun critic: 5.7 → 6.3** (clarity 7, core_feel 6, rewards 7, progression 5, variety 7, onboarding 6, retention 6). Remaining:
+- **The asteroid never visibly shrinks,** and the gaps between cracks grow: 45, 157, 214, 355, 664, then 996 m³.
+- **Unreadable tunnels.**
+- **Soft digging** with no crunch.
+- **No stakes:** every sim profile wins, the bungee home takes 0–1 s, and no shift ever blacks out.
+- **Upgrade steps too small to feel** (+2–4%).
+- **Day 1 piles text on the player at once.**
+- **A full pouch left idle for 20 s.**
+- **"A curio is nearby!" with no sparkle in sight.**
+
 ## What eval12 said (after pass 55)
 
 +1.1. The automated half is 60.9 of 65:
@@ -310,6 +342,24 @@ Then the brief changed: "Do 10 more rounds of performance and quality optimizing
 | eval8 | 65.4 (≈69.4 on a quiet machine) | 59.6 | 4.25 | 5.4 |
 | eval9 | 70.2 | 64.2 | 4.5 | 5.4 |
 | eval10 | 71.0 | 64.0 | 4.1 | 6.0 |
+
+## Plan for 60–63 (from eval13)
+
+| Pass | Theme |
+|---|---|
+| 60 | Fix eval13's regressions (tabs, marker), show the difficulty picker, remove the scar rings |
+| 61 | Make each crack visible on the Grumble's face |
+| 62 | Never lose Pip behind a ridge or under the HUD; a lamp that shows tunnel shape |
+| 63 | Day 1: one message at a time |
+
+## Plan for 56–59 (from eval12)
+
+| Pass | Theme |
+|---|---|
+| 56 | One set of numbers: crack countdown on the HUD, one next goal, sale-true prices, tab dots |
+| 57 | Labels whole on screen, and ghosting only what blocks |
+| 58 | The first ore within seconds of the door, and find the landing hitch |
+| 59 | A dig camera that keeps the horizon, and no lamp rings |
 
 ## Plan for 52–55 (from eval11)
 
@@ -412,6 +462,14 @@ Evaluations run after passes 4, 8, 12 and 16, then after every 4 passes until th
 | | [53](53.md) | No stalls: dig chunks without world collision; a bot that buys what the goal bar points at |
 | | [54](54.md) | A Grumble you can read from orbit: facet jitter that fades with distance, calmer far ore, cracks laid on the rock |
 | | [55](55.md) | Ore you can pick out: rust-red Rustroot on paler sand |
+| **L: One story** | [56](56.md) | One set of numbers: the HUD counts down to the next crack, one shared next goal, ore priced the way it sells, dots that lead to the deal |
+| | [57](57.md) | Whole labels, honest ghosts: world labels kept on screen, an audit that sees clipped text, the Teacup ghosts only when it really blocks |
+| | [58](58.md) | Ore at the door: the bot digs the door seam first; landing-frame probes; GPU busy in the load log |
+| | [59](59.md) | Off the helmet: a dig camera that tilts less and pulls in instead of craning up; a smooth headlamp, no rings |
+| **M: Readable** | [60](60.md) | Fix what eval13 found: Workbench tabs, the Sprout-1 marker, an audit for squeezed text, the difficulty picker on the tour, no scar rings |
+| | [61](61.md) | A face that keeps score: every crack moves the Grumble's expression; features 30% bigger |
+| | [62](62.md) | Keep Pip in the picture: pull in when a ridge hides Pip, tip the view on close-ups, a headlamp from behind the lens |
+| | [63](63.md) | One voice at a time: tips wait for subtitles and never repeat the controls card |
 
 ## Pass logs
 

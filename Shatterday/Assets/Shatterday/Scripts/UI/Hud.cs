@@ -96,7 +96,7 @@ namespace Shatterday.UI
                 _crackFill[i] = El("crack-pip-fill", _crackPips[i]);
             }
             _day = Text("", "hud-day", pill, true);
-            // the dig ladder: always something a few minutes away
+            // the next crack, counted down in m³ (the hub uses the same number)
             var ms = El("milestone row", pill);
             _msName = Text("", "milestone-name", ms, true);
             var (msb, msf) = Bar("milestone-bar", "gold", ms);
@@ -326,14 +326,16 @@ namespace Shatterday.UI
                 _day.text = deadline ? $"{today} · DAY {S.S.day} · {Mathf.Max(0, S.DaysLeft)} DAYS LEFT" : $"{today} · DAY {S.S.day}";
             }
 
-            // milestone ladder
-            int nm = S.NextMilestone;
-            if (nm != _kMs)
+            // the next crack, counted down in the hub's own words ("next crack in 44 m³"); the old milestone
+            // ladder here ("NEXT First Dent 60 m³") counted a different total, so the two screens disagreed.
+            // Milestones still pay out with their toast; this bar only tracks the goal the pips show.
+            int toGo = stage < th.Length ? Mathf.Max(1, Mathf.CeilToInt((float)((th[stage] - S.Destroyed01) * S.S.initialVolume))) : -1;
+            if (toGo != _kMs)
             {
-                _kMs = nm;
-                _msName.text = nm < GameSession.Milestones.Length ? $"NEXT  {GameSession.Milestones[nm].name}  ·  {GameSession.Milestones[nm].m3:N0} m³" : "EVERY MILESTONE REACHED";
+                _kMs = toGo;
+                _msName.text = toGo < 0 ? "EVERY CRACK OPEN" : $"NEXT CRACK IN  {toGo:N0} m³";
             }
-            SetFill(_msFill, S.MilestoneProgress01);
+            SetFill(_msFill, stage < th.Length ? (_odoShown - (stage == 0 ? 0f : th[stage - 1])) / Mathf.Max(1e-7f, th[stage] - (stage == 0 ? 0f : th[stage - 1])) : 1f);
 
             // request
             var rq = S.S.activeRequest;
@@ -398,7 +400,7 @@ namespace Shatterday.UI
             if (tool && tool.HasTarget && tool.TargetMaterial != 0)
             {
                 var info = VoxelMaterials.Get(tool.TargetMaterial);
-                float price = info.isOre ? S.Price(S.OreIndexOf(tool.TargetMaterial)) : 0f;
+                float price = info.isOre ? S.NextUnitPrice(S.OreIndexOf(tool.TargetMaterial)) : 0f;   // after what you hold, as it sells
                 long kt = ((long)tool.TargetMaterial << 40) | (tool.TargetTooHard ? 1L << 39 : 0) | (uint)Mathf.RoundToInt(price);
                 if (kt != _kTarget)
                 {
@@ -455,8 +457,13 @@ namespace Shatterday.UI
             var tip = Coach.ShiftTip(S, sc, Time.deltaTime);
             // one voice at a time: a tip waits while an event, an alert or a callout has the floor
             bool eventOn = sc.Events != null && (sc.Events.Phase == ShiftEvents.Stage.Warning || sc.Events.Phase == ShiftEvents.Stage.Active);
+            // (and while someone is talking: day 1 opened with Clover's greeting, a tip, the controls card and a
+            // toast all at once, eval13 d1_s010)
             bool showTip = tip != null && !eventOn
-                           && _alert.resolvedStyle.display == DisplayStyle.None && _liveCallouts.Count == 0;
+                           && _alert.resolvedStyle.display == DisplayStyle.None && _liveCallouts.Count == 0
+                           && _subtitle.resolvedStyle.display == DisplayStyle.None
+                           // the controls card already says how to walk and dig: no tip repeating it beside the card
+                           && !((tip.id == "move" || tip.id == "dig") && _hints.resolvedStyle.display == DisplayStyle.Flex && _hints.resolvedStyle.opacity > 0.3f);
             UIKit.Show(_coach, showTip);
             if (showTip) SetText(_coachText, tip.text);
             UpdateCallouts();
@@ -798,6 +805,17 @@ namespace Shatterday.UI
         /// <summary>Claim screen space for a world label: as is, or nudged up/down a few lines. False = hide it.</summary>
         bool Place(ref Vector2 topLeft, Vector2 size)
         {
+            // whole on screen or not at all: labels used to hang half off the edge ("URIO 7m", "DE 4m down",
+            // "ollite"). One whose anchor is off screen is left to the radar; one near the edge slides inside.
+            var scr = root.layout.size;
+            if (!float.IsNaN(scr.x) && scr.x > 10f)
+            {
+                const float m = 14f;
+                var c = topLeft + size * 0.5f;
+                if (c.x < 0f || c.x > scr.x || c.y < 0f || c.y > scr.y) return false;
+                topLeft.x = Mathf.Clamp(topLeft.x, m, Mathf.Max(m, scr.x - m - size.x));
+                topLeft.y = Mathf.Clamp(topLeft.y, m, Mathf.Max(m, scr.y - m - size.y));
+            }
             var r = new Rect(topLeft, size);
             if (!Blocked(r)) { _placed.Add(r); return true; }
             for (int i = 1; i <= 4; i++)
@@ -953,7 +971,7 @@ namespace Shatterday.UI
             Vector2 p = default; bool behind = true;
             var etl = Vector2.zero;
             bool mark = ev != null && ev.Marker.HasValue && sc.Pip && ToPanel(ev.Marker.Value + sc.Pip.Up * 1.6f, out p, out behind) && !behind
-                        && Place(ref etl, new Vector2(140, 46), p + new Vector2(0, -1));
+                        && Place(ref etl, new Vector2(140, 62), p + new Vector2(0, -1));   // the arrow and the label stand ~60 px tall: 46 let it hang off the bottom edge (eval13)
             UIKit.Show(_eventMarker, mark);
             if (mark)
             {
@@ -1080,7 +1098,7 @@ namespace Shatterday.UI
             if (Time.time - _haulLast > 2.5f) { _haulUnits = 0f; _haulValue = 0f; _haulOre = ore; _haulMixed = false; }
             if (ore != _haulOre) _haulMixed = true;
             _haulUnits += units;
-            _haulValue += units * S.Price(ore);
+            _haulValue += S.MarginalValue(ore, units);
             _haulLast = Time.time;
             _haulPulse = 1f;
             int n = Mathf.Max(1, Mathf.RoundToInt(_haulUnits));

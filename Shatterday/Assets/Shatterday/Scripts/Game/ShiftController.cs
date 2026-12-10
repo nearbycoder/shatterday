@@ -267,7 +267,16 @@ namespace Shatterday.Game
             // drawn by the toon shader as a lantern (the URP light itself stays off: its inverse-square falloff
             // left the rock 3 m away a tenth as bright, and one less per-pixel light is cheaper too)
             _lamp.enabled = false;
-            Shader.SetGlobalVector(PipLampId, new Vector4(head.x, head.y, head.z, _lamp.range));
+            // the lamp shines from just behind Pip toward the view (a lantern held up by the lens), so the faces you
+            // look at are the lit ones; from Pip's head it lit the walls round Pip evenly and the tunnel read flat
+            var lampAt = head;
+            if (cam)
+            {
+                var toCam = cam.transform.position - head;
+                float tc = toCam.magnitude;
+                if (tc > 0.1f) lampAt = head + toCam / tc * Mathf.Min(1.4f, tc * 0.6f);
+            }
+            Shader.SetGlobalVector(PipLampId, new Vector4(lampAt.x, lampAt.y, lampAt.z, _lamp.range));
             Shader.SetGlobalColor(PipLampColId, new Color(_lamp.color.r * _lamp.intensity * 0.8f, _lamp.color.g * _lamp.intensity * 0.8f, _lamp.color.b * _lamp.intensity * 0.8f, _lamp.intensity));
         }
 
@@ -387,20 +396,24 @@ namespace Shatterday.Game
             {
                 State = Phase.Playing;
                 PhaseTime = 0;
-                Visual.SetHidden(false);
-                Pip.Teleport(DoorPoint(), PadUp);
-                PaintStarterSeam();
+                // probes: one landing frame took 203 ms in eval12 and the frame named no culprit below this method
+                using (Shatterday.Core.Telemetry.Watch("Land.Show")) Visual.SetHidden(false);
+                using (Shatterday.Core.Telemetry.Watch("Land.Teleport")) Pip.Teleport(DoorPoint(), PadUp);
+                using (Shatterday.Core.Telemetry.Watch("Land.Seam")) PaintStarterSeam();
                 Pip.controlsEnabled = true;
                 Tool.controlsEnabled = true;
                 CamRig.controlsEnabled = true;
-                CamRig.SnapBehind();
+                using (Shatterday.Core.Telemetry.Watch("Land.Snap")) CamRig.SnapBehind();
                 CamRig.ReleaseCinematic(0.7f);
                 CamRig.fadeKeep = null;
                 CamRig.Shake(0.35f);
                 InputReader.Instance.SetCursorLocked(true);
-                Sfx.Play("door_hiss");
-                if (session.S.day == 1) Sfx.Say("clover.intro", true);
-                else if (UnityEngine.Random.value < 0.45f) Sfx.Say("grumble.land");
+                using (Shatterday.Core.Telemetry.Watch("Land.Audio"))
+                {
+                    Sfx.Play("door_hiss");
+                    if (session.S.day == 1) Sfx.Say("clover.intro", true);
+                    else if (UnityEngine.Random.value < 0.45f) Sfx.Say("grumble.land");
+                }
             }
         }
 

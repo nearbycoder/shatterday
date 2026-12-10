@@ -75,7 +75,10 @@ namespace Shatterday.UI
             if (!show && _modal != null) { _modal.RemoveFromHierarchy(); _modal = null; }
         }
 
-        void OpenNewGame()
+        /// <summary>Closes the New Game picker if it is open (the tour shows it, then backs out).</summary>
+        public void CloseNewGame() { if (_modal != null) { _modal.RemoveFromHierarchy(); _modal = null; } }
+
+        public void OpenNewGame()
         {
             if (_modal != null) _modal.RemoveFromHierarchy();
             _modal = El("modal-backdrop", root);
@@ -244,7 +247,7 @@ namespace Shatterday.UI
             var th = Shatterday.Visual.GrumbleCracks.Thresholds;
             int cracks = Shatterday.Visual.GrumbleCracks.StageFor(S.Destroyed01);
             double vol0 = S.S.initialVolume;
-            string nextCrack = cracks < th.Length && vol0 > 0 ? $" · next in {System.Math.Max(1.0, (th[cracks] - S.Destroyed01) * vol0):N0} m³" : "";
+            string nextCrack = cracks < th.Length && vol0 > 0 ? $" · next in {System.Math.Ceiling(System.Math.Max(1.0, (th[cracks] - S.Destroyed01) * vol0)):N0} m³" : "";
             Line(scroll, "The Big Grumble", $"{cracks} of {th.Length} cracks{nextCrack}", "gold");
             float M3(float pct) => (float)(pct / 100.0 * vol0);
             float todayM3 = M3(sum.pctToday);
@@ -290,7 +293,9 @@ namespace Shatterday.UI
             foreach (var f in sum.finds) { var c = Curios.Find(f); if (c != null) gained += c.cash; }
             long now = S.S.money, from = System.Math.Max(0, now - gained);
             long ore = S.StockValue();
-            var next = S.NextTool();
+            // the same goal the hub's goal bar names (tool, cannon, slot or helper, whichever is cheapest),
+            // not always the next tool: "Next cannon" in the hub against "Next: Twirly Drill" here disagreed
+            bool hasGoal = S.NextGoal(out string goalName, out long goalPrice, out _, out _, out _);
 
             var box = El("cashin col", _panel);
             var top = El("row", box);
@@ -298,11 +303,11 @@ namespace Shatterday.UI
             var purse = Text(Money(from), "cashin-purse grow", top, true);
             if (ore > 0) Text($"+ ore at Mossby's ≈ {Money(ore)}", "cashin-ore", top, true);
             Label goalText = null; VisualElement fill = null;
-            if (next != null)
+            if (hasGoal)
             {
                 var g = El("row", box);
                 g.style.marginTop = 6;
-                Text("Next: " + next.name, "cashin-goal", g, true);
+                Text(goalName, "cashin-goal", g, true);
                 var (bar, f) = Bar("cashin-bar grow", "gold", g);
                 fill = f;
                 goalText = Text("", "cashin-goal-text", g, true);
@@ -321,12 +326,12 @@ namespace Shatterday.UI
                     purse.text = Money(shown);
                     if (k > 0f && k < 1f) Sfx.Play("ui_click", 0.25f, 1.4f + 0.5f * e, 0.06f);
                 }
-                if (next != null)
+                if (hasGoal)
                 {
                     float have = shown + ore;
-                    SetFill(fill, next.price <= 0 ? 1f : Mathf.Clamp01(have / next.price));
-                    bool ready = have >= next.price;
-                    goalText.text = ready ? "you can buy it!" : $"{Money((long)have)} / {Money(next.price)}";
+                    SetFill(fill, goalPrice <= 0 ? 1f : Mathf.Clamp01(have / goalPrice));
+                    bool ready = have >= goalPrice;
+                    goalText.text = ready ? "you can buy it!" : $"{Money((long)have)} / {Money(goalPrice)}";
                     goalText.EnableInClassList("ready", ready);
                 }
             }).Every(16).Until(() => Time.unscaledTime - t0 > dur + 0.5f);

@@ -79,7 +79,6 @@ namespace Shatterday.Visual
         {
             var seg = focus - cam;
             float len = seg.magnitude;
-            var ray = new Ray(cam, len > 1e-4f ? seg / len : Vector3.forward);
             for (int i = _items.Count - 1; i >= 0; i--)
             {
                 var it = _items[i];
@@ -90,11 +89,19 @@ namespace Shatterday.Visual
                     foreach (var r in it.rs)
                     {
                         if (!r || !r.enabled || !r.gameObject.activeInHierarchy || r is ParticleSystemRenderer) continue;
-                        var b = r.bounds;
-                        b.Expand(radius * 2f);
-                        bool inside = b.Contains(cam);
+                        // tested in the mesh's own frame: the world box of a lander tilted on a round asteroid is far
+                        // bigger than the lander, so it ghosted while standing beside the shot, not in it, and a
+                        // half-transparent yellow hull with the sun behind it read as glass rock (eval12 d2_s032)
+                        var t = r.transform;
+                        var lb = r.localBounds;
+                        float sc = Mathf.Max(1e-4f, Mathf.Min(Mathf.Abs(t.lossyScale.x), Mathf.Min(Mathf.Abs(t.lossyScale.y), Mathf.Abs(t.lossyScale.z))));
+                        lb.Expand(radius * 2f / sc);
+                        var lo = t.InverseTransformPoint(cam);
+                        var lseg = t.InverseTransformPoint(focus) - lo;
+                        float llen = lseg.magnitude;
+                        bool inside = lb.Contains(lo);
                         float d = 0f;
-                        if (inside || (b.IntersectRay(ray, out d) && d < len - 0.4f))
+                        if (inside || (llen > 1e-4f && lb.IntersectRay(new Ray(lo, lseg / llen), out d) && (d *= len / llen) < len - 0.4f))
                         {
                             block = true;
                             // right in front of the lens, even a faint ghost washes the whole frame out: all but vanish

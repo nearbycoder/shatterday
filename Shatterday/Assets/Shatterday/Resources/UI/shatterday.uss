@@ -204,6 +204,8 @@
 .station-sub { font-size: 12px; color: rgba(246,241,227,0.6); -unity-text-align: middle-center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin: 4px 0 0 0; padding: 0; max-width: 100%; flex-shrink: 0; }
 .badge-dot { position: absolute; top: 8px; right: 8px; width: 14px; height: 14px; border-radius: 7px; background-color: var(--good); border-width: 2px; border-color: rgba(0,0,0,0.3); display: none; }
 .station-btn.badge .badge-dot { display: flex; }
+.tab-wrap { position: relative; flex-direction: row; }
+.tab-wrap.badge .badge-dot { display: flex; top: 2px; right: 8px; width: 10px; height: 10px; border-radius: 5px; border-width: 1px; }
 .station-btn.launch { flex-grow: 1.45; margin-right: 0; background-color: var(--tangerine); border-color: var(--tangerine-dark); border-bottom-color: var(--tangerine-dark); }
 .station-btn.launch:hover { background-color: #FF8E4D; border-color: #FFFFFF; }
 .station-btn.launch .station-name { font-size: 25px; color: #FFFFFF; -unity-font-style: bold; }

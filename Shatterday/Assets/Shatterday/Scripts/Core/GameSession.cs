@@ -461,6 +461,23 @@ namespace Shatterday.Core
 
         public float PriceAfterSell(int ore, float qty) => Price(ore) / (1 + qty / Demand(ore));
 
+        /// <summary>Units of an ore Pip holds: stock at home, plus the pouch and the Teacup stash on a shift.</summary>
+        public float Held(int ore) => S.oreStock[ore] + (Shift != null ? Shift.cargo[ore] + Shift.stash[ore] : 0f);
+
+        /// <summary>What one more unit adds when everything held is sold together (the shift HUD's price).</summary>
+        public float NextUnitPrice(int ore) => PriceAfterSell(ore, Held(ore));
+
+        /// <summary>
+        /// What the last <paramref name="qty"/> units held add at the Trade Post, sold with the rest. The haul
+        /// ticker sums this, so its dollars match the sale: at the spot price "+38 Rustroot · $226" sold for $194.
+        /// </summary>
+        public float MarginalValue(int ore, float qty)
+        {
+            if (qty <= 0f) return 0f;
+            float d = Demand(ore), hi = Mathf.Max(Held(ore), qty), lo = hi - qty;
+            return Price(ore) * d * (Mathf.Log(1f + hi / d) - Mathf.Log(1f + lo / d));
+        }
+
         public long Sell(int ore, float qty)
         {
             qty = Mathf.Min(qty, S.oreStock[ore]);
@@ -523,6 +540,14 @@ namespace Shatterday.Core
         public void BeginShift()
         {
             EnsureArrays();
+            // prices move when Pip launches, not overnight: the price on the haul ticker is then the price the
+            // ore sells for at the Trade Post next morning ("+38 Rustroot · $226" sold for $194 after the
+            // overnight swing). Same daily seed as before, so the walk is the same; day 1 opens at list prices.
+            if (S.day > 1 && S.marketDay < S.day)
+            {
+                S.marketDay = S.day;
+                TickMarket(new System.Random(S.seed * 7919 + S.day * 104729));
+            }
             var sh = new ShiftState
             {
                 cargo = new float[OreCount],
@@ -788,8 +813,6 @@ namespace Shatterday.Core
             S.day++;
             S.ritualsToday.Clear();
             S.activeRequest = null;
-            var rng = new System.Random(S.seed * 7919 + S.day * 104729);
-            TickMarket(rng);
             if (Diff.deadline && S.day > Data.days && !S.won) S.lost = true;
             OfferRequests();
         }

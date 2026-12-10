@@ -373,7 +373,21 @@ namespace Shatterday.Testing
         {
             _targetSince = t;
             _hasTarget = true;
-            // a visible curio close by beats everything
+            // the seam painted by the door comes first, as the day-1 tip says ("See the glowing, colourful rock?
+            // That's ore!"): a curio 20 m off used to pull the bot past it into 28 s of bare Fluffstone (eval12)
+            if (t < 25f && S.CargoUsed() < 1f && S.Shift.banked < 1f)
+            {
+                Scanner.FindOre(game.World, p, 12f, 1, S.ToolTier, _ore, 24);
+                float bd = float.MaxValue; Vector3 bo = default;
+                foreach (var o in _ore)
+                {
+                    if (game.World.SampleDensity(o) < VoxelWorld.Iso) continue;
+                    float d = Vector3.Distance(o, p) + Mathf.Max(0, Vector3.Dot(p - o, up)) * 1.1f;
+                    if (d < bd) { bd = d; bo = o; }
+                }
+                if (bd < 14f) { _target = bo; _targetKind = "ore"; return; }
+            }
+            // a visible curio close by beats everything else
             if (sc.Finds != null)
                 foreach (var it in sc.Finds.Items)
                     if (it.t && it.t.gameObject.activeInHierarchy && !it.buried && !it.floating && Vector3.Distance(it.anchor, p) < 30f)

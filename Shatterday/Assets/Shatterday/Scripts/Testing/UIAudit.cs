@@ -12,12 +12,13 @@ namespace Shatterday.Testing
     {
         public struct Issue { public string kind, a, b; }
 
-        struct Item { public TextElement el; public Rect r; public int order; }
+        struct Item { public TextElement el; public Rect r, full; public bool scrolled; public int order; }
         struct Occluder { public VisualElement el; public Rect r; public int order; }
 
         static readonly List<Item> _items = new List<Item>();
         static readonly List<Occluder> _occluders = new List<Occluder>();
         static int _order;
+        static Rect _screen;
 
         public static void Run(VisualElement root, List<Issue> issues)
         {
@@ -26,6 +27,7 @@ namespace Shatterday.Testing
             _order = 0;
             if (root == null || root.panel == null) return;
             var screen = root.worldBound;
+            _screen = screen;
             Collect(root, 1f, true, screen);
             // text covered by an opaque panel drawn later isn't visible: drop it
             _items.RemoveAll(it =>
@@ -41,7 +43,10 @@ namespace Shatterday.Testing
             // off-screen and overflowing text
             foreach (var it in _items)
             {
-                if (it.r.xMin < screen.xMin - 2 || it.r.yMin < screen.yMin - 2 || it.r.xMax > screen.xMax + 2 || it.r.yMax > screen.yMax + 2)
+                // the full text box, not the part left after clipping to the screen (which never stuck out, so a
+                // world label cut in half by the edge, "URIO 7m", went unreported); text in a scroll view is exempt
+                var fr = it.full;
+                if (!it.scrolled && (fr.xMin < screen.xMin - 2 || fr.yMin < screen.yMin - 2 || fr.xMax > screen.xMax + 2 || fr.yMax > screen.yMax + 2))
                     issues.Add(new Issue { kind = "offscreen", a = Describe(it.el) });
                 var ws = it.el.resolvedStyle.whiteSpace;
                 if (ws == WhiteSpace.NoWrap)
@@ -49,6 +54,17 @@ namespace Shatterday.Testing
                     var size = it.el.MeasureTextSize(it.el.text, 0, VisualElement.MeasureMode.Undefined, 0, VisualElement.MeasureMode.Undefined);
                     if (size.x > it.el.contentRect.width + 3f && it.el.resolvedStyle.textOverflow != TextOverflow.Ellipsis)
                         issues.Add(new Issue { kind = "overflow", a = Describe(it.el) });
+                }
+                else if (it.el.resolvedStyle.textOverflow != TextOverflow.Ellipsis && it.el.style.overflow.value != Overflow.Hidden)
+                {
+                    // wrapping text that needs more lines than its box holds spills out over its neighbours (a
+                    // squeezed button: the Workbench tabs collapsed into one smear in eval13)
+                    var cr = it.el.contentRect;
+                    if (cr.width > 1f)
+                    {
+                        var size = it.el.MeasureTextSize(it.el.text, cr.width, VisualElement.MeasureMode.Exactly, 0, VisualElement.MeasureMode.Undefined);
+                        if (size.y > cr.height * 1.6f + 6f) issues.Add(new Issue { kind = "overflow", a = Describe(it.el) });
+                    }
                 }
             }
             // text on text
@@ -87,7 +103,7 @@ namespace Shatterday.Testing
             {
                 var r = TextRect(te);
                 var vis = Intersect(r, clip);
-                if (vis.width > 1 && vis.height > 1) _items.Add(new Item { el = te, r = vis, order = order });
+                if (vis.width > 1 && vis.height > 1) _items.Add(new Item { el = te, r = vis, full = r, scrolled = clip != _screen, order = order });
             }
             int n = e.hierarchy.childCount;
             for (int i = 0; i < n; i++) Collect(e.hierarchy[i], opacity, visible, clip);

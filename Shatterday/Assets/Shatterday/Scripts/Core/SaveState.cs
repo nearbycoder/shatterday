@@ -50,6 +50,7 @@ namespace Shatterday.Core
         public int seed;
         public string difficulty = "classic";
         public int day = 1;
+        public int marketDay;          // last day the ore market moved (it moves at launch; see GameSession.BeginShift)
         public long money;
         public long totalEarned;
         public string currentTool = "pebble_pick";

@@ -224,7 +224,7 @@ namespace Shatterday.UI
             }
             // in cubic metres, the unit the shift HUD counts in ("next crack at 0.16%" said nothing you could feel)
             double vol0 = S.S.initialVolume;
-            string nextAt = stage < th.Length ? $"{Math.Max(1.0, (th[stage] - dd) * vol0):N0} m³" : "";
+            string nextAt = stage < th.Length ? $"{Math.Ceiling(Math.Max(1.0, (th[stage] - dd) * vol0)):N0} m³" : "";
             // yesterday's dent, right under the total: the number that actually moves day to day
             var hist = S.S.history;
             double before = hist.Count >= 2 ? hist[hist.Count - 2].remaining : S.S.initialVolume;
@@ -425,16 +425,30 @@ namespace Shatterday.UI
             RenderStation();
         }
 
-        void Tabs(params (string id, string label)[] tabs)
+        void Tabs(params (string id, string label)[] tabs) => Tabs(null, tabs);
+
+        /// <param name="deal">Which tabs hold something affordable. They get the station's green dot, and a
+        /// station opens on the first of them: a lit Workbench dot that opened on a Tools page where nothing
+        /// was affordable (the deal was under "Tool upgrades") read as a bug.</param>
+        void Tabs(Func<string, bool> deal, params (string id, string label)[] tabs)
         {
             _modalTabs.Clear();
-            if (_tab == null || tabs.All(t => t.id != _tab)) _tab = tabs[0].id;
+            if (_tab == null || tabs.All(t => t.id != _tab))
+            {
+                _tab = tabs[0].id;
+                if (deal != null && !deal(_tab))
+                    foreach (var t in tabs) if (deal(t.id)) { _tab = t.id; break; }
+            }
             if (tabs.Length < 2) return;
             foreach (var (id, label) in tabs)
             {
                 var tid = id;
-                var b = Btn(label, () => { _tab = tid; RenderStation(); }, "btn tab small-btn", _modalTabs);
+                // the dot sits beside the button in a wrapper: a button with a child element stops sizing to its
+                // text, and the dotted tabs collapsed into one smear of labels (eval13 02c_workbench)
+                var wrap = El("tab-wrap", _modalTabs);
+                var b = Btn(label, () => { _tab = tid; RenderStation(); }, "btn tab small-btn", wrap);
                 b.EnableInClassList("active", id == _tab);
+                if (deal != null && deal(id)) { wrap.AddToClassList("badge"); El("badge-dot", wrap).pickingMode = PickingMode.Ignore; }
             }
         }
 
@@ -476,7 +490,7 @@ namespace Shatterday.UI
         // ─────────────────────────── stations ───────────────────────────
         void RenderTrade()
         {
-            Tabs(("sell", "Sell ore"), ("market", "Market upgrades"));
+            Tabs(t => t == "sell" ? S.StockValue() > 0 : GroupAffordable("market"), ("sell", "Sell ore"), ("market", "Market upgrades"));
             if (_tab == "market") { Group("market"); return; }
             var top = El("row", _modalBody);
             long all = S.StockValue();
@@ -529,7 +543,8 @@ namespace Shatterday.UI
 
         void RenderWorkbench()
         {
-            Tabs(("tools", "Tools"), ("upgrades", "Tool upgrades"), ("poppers", "Poppers"));
+            Tabs(t => t == "tools" ? (S.NextTool() is ToolDef nt && S.S.money >= nt.price) : t == "upgrades" && GroupAffordable("tools"),
+                ("tools", "Tools"), ("upgrades", "Tool upgrades"), ("poppers", "Poppers"));
             if (_tab == "upgrades") { Group("tools"); return; }
             if (_tab == "poppers") { RenderPoppers(); return; }
             var next = S.NextTool();
@@ -604,7 +619,10 @@ namespace Shatterday.UI
 
         void RenderGarden()
         {
-            Tabs(("slots", "Deck slots"), ("cannons", "Cannons"), ("systems", "Systems & upgrades"));
+            Tabs(t => t == "slots" ? S.SlotPrice >= 0 && S.FreeSlot() < 0 && S.S.money >= S.SlotPrice
+                    : t == "cannons" ? S.FreeSlot() >= 0 && S.Data.cannons.Any(c => S.CannonPrice(c.id) <= S.S.money)
+                    : GroupAffordable("garden_systems") || GroupAffordable("garden_upgrades"),
+                ("slots", "Deck slots"), ("cannons", "Cannons"), ("systems", "Systems & upgrades"));
             if (_tab == "systems") { Group("garden_systems"); Group("garden_upgrades"); return; }
             if (_tab == "cannons")
             {
