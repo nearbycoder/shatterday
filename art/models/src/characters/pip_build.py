@@ -313,9 +313,12 @@ SPEC = {
         'reorient': {'ToolSocket': [0, 0, 0, 1]},
         'exclude_bones': ['Root', 'ToolSocket'],
         'material_order': ['Pip_Suit', 'Pip_Orange', 'Pip_Teal', 'Pip_Fur', 'Pip_FurLight', 'Pip_Eyes',
-                           'Pip_EyeShine', 'Pip_Visor'],
-        'materials': {'Pip_Visor': {'alpha': 0.25, 'roughness': 0.1},
+                           'Pip_EyeShine', 'Pip_Visor', 'Pip_Blush', 'Pip_Lamp'],
+        # the visor imports at 14%: places that spawn Pip without PipVisual's glass (the hub, portraits, model shots)
+        # showed the face through a 25% milky shell as a grey ball
+        'materials': {'Pip_Visor': {'alpha': 0.14, 'roughness': 0.1},
                       'Pip_EyeShine': {'emissive': [0.3, 0.3, 0.3]},
+                      'Pip_Lamp': {'emissive': [0.3, 1.0, 0.85]},
                       'Pip_Eyes': {'roughness': 0.4}},
         'parts': {
             'Pip_Suit': {'allow': BODY, 'zones': [Z_LEGS, Z_ARMS]},
@@ -326,6 +329,8 @@ SPEC = {
             'Pip_PackTrim': {'rigid': 'Backpack'},
             'Pip_Fur': {'rigid': 'Head'}, 'Pip_Muzzle': {'rigid': 'Head'}, 'Pip_Eyes': {'rigid': 'Head'},
             'Pip_EyeShine': {'rigid': 'Head'}, 'Pip_EarSleeves': {'rigid': 'Head'}, 'Pip_Visor': {'rigid': 'Head'},
+            'Pip_Blush': {'rigid': 'Head'}, 'Pip_Helmet': {'rigid': 'Head'}, 'Pip_VisorRim': {'rigid': 'Head'},
+            'Pip_LampRing': {'rigid': 'Head'}, 'Pip_Lamp': {'rigid': 'Head'}, 'Pip_HelmetStripe': {'rigid': 'Head'},
             'Pip_Ears': {'allow': ['Head'] + EARS},
             'Pip_EarTips': {'allow': ['Ear_L_3', 'Ear_R_3'], 'rigid_pick': True},
         },

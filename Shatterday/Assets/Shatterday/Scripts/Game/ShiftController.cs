@@ -411,6 +411,7 @@ namespace Shatterday.Game
                 _loadStart = 0f; _lastLoad = 60f;
                 // probes: one landing frame took 203 ms in eval12 and the frame named no culprit below this method
                 using (Shatterday.Core.Telemetry.Watch("Land.Show")) Visual.SetHidden(false);
+                Visual.Greet();   // pass 79: Pip turns round and waves hello, so the face shows once a shift
                 using (Shatterday.Core.Telemetry.Watch("Land.Teleport")) Pip.Teleport(DoorPoint(), PadUp);
                 using (Shatterday.Core.Telemetry.Watch("Land.Seam")) PaintStarterSeam();
                 Pip.controlsEnabled = true;
