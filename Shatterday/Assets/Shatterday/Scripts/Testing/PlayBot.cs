@@ -264,7 +264,9 @@ namespace Shatterday.Testing
             int hits0 = _hits, stuck0 = _stuck, blocked0 = _blocked, rewards0 = _rewardTimes.Count;
             int finds0 = S.S.finds.Count;
             var request = S.S.activeRequest;            // AdvanceDay clears it, so keep it for the report
-            _rampDir = Vector3.zero; _rampGaveUp = false; _rampLogAt = -10f;
+            var shiftState = S.Shift;                   // (EndShift drops it: keep it for the event costs)
+            int shells0 = Automation.ShellsInView;
+            _rampDir = Vector3.zero; _rampGaveUp = false; _rampLogAt = -10f; _bankPauseUntil = -1f; _shelterSet = false; _geodeSide = 0; _curioSide = 0;
             var shiftEvents = new List<string>();
             _hasTarget = false; _lastPos = sc.Pip.transform.position; _stillTime = 0;
             float nextScan = 0, nextAudit = 2f, nextPopper = 15f;
@@ -309,9 +311,14 @@ namespace Shatterday.Testing
                 var sh = S.Shift;
                 float eta = sc.BungeeEta + 6f;
                 bool full = S.CargoUsed() >= S.CargoCapacity * 0.97f;
+                // Clover's request still in hand and air to spare: a full pouch doesn't end the shift (eval18's day 2
+                // banked mid-ramp at 2 of 6 m down, the walk back stuck, and the bungee ended the day). A ramp request
+                // keeps digging with a full pouch; the others bank and go out again.
+                bool reqBusy = RequestBusy(sc, S, sh, t);
+                bool rampBusy = reqBusy && (S.S.activeRequest.kind == "depth" || S.S.activeRequest.kind == "curio");
                 // a full pouch with plenty of air left: walk it back to the Teacup, bank it, and go out again
                 // (the same test the game's prompt uses: a trip that leaves no air for another load is a dead tail)
-                if (!goingHome && full && !banking && sc.WorthBankTrip && t < 200f)
+                if (!goingHome && full && !banking && sc.WorthBankTrip && t < 200f && !rampBusy && t >= _bankPauseUntil)
                 { banking = true; bankSince = t; _hasTarget = true; _target = sc.BoardPoint; _targetKind = "bank"; _forRequest = false; _targetSince = t; _bankBest = float.MaxValue; _bankBestAt = t; }
                 if (banking)
                 {
@@ -320,14 +327,33 @@ namespace Shatterday.Testing
                     // eval16's day 4 stood 28 s against a ledge with a full pouch
                     float dHome = Vector3.Distance(p, sc.BoardPoint);
                     if (dHome < _bankBest - 1f) { _bankBest = dHome; _bankBestAt = t; }
-                    else if (t - _bankBestAt > 6f) { banking = false; goingHome = true; Log($"bank walk blocked day {S.S.day} t={t:0}, bungee"); }
-                    if (S.CargoUsed() < 0.5f) { banking = false; _hasTarget = false; _banks++; if (!sc.WorthGoingOut) goingHome = true; }
-                    else if (t - bankSince > 25f || sh.air < eta) { banking = false; goingHome = true; }
+                    else if (t - _bankBestAt > 6f)
+                    {
+                        banking = false; _hasTarget = false;
+                        if (reqBusy) { _bankPauseUntil = t + 20f; Log($"bank walk blocked day {S.S.day} t={t:0}, back to the request"); }
+                        else { goingHome = true; Log($"bank walk blocked day {S.S.day} t={t:0}, bungee"); }
+                    }
+                    if (S.CargoUsed() < 0.5f) { banking = false; _hasTarget = false; _banks++; if (!sc.WorthGoingOut && !reqBusy) goingHome = true; }
+                    else if (t - bankSince > 25f || sh.air < eta) { banking = false; _hasTarget = false; if (!reqBusy || sh.air < eta) goingHome = true; else _bankPauseUntil = t + 20f; }
                 }
-                if (!goingHome && ((full && !banking) || sh.air < eta || t > 240f)) goingHome = true;
+                if (!goingHome && ((full && !banking && !reqBusy) || sh.air < eta || t > 240f)) goingHome = true;
                 if (goingHome)
                 {
                     inp.bungee = true; inp.move = Vector2.zero; inp.mine = false;
+                    yield return null;
+                    continue;
+                }
+
+                // ── trouble: ride it out under rock when Clover asked for that ──
+                var ev = sc.Events;
+                bool satDown = ev != null && ev.Current == ShiftEvents.Kind.Satellite && ev.Marker.HasValue;
+                bool shelterReq = S.S.activeRequest != null && !S.S.activeRequest.complete && S.S.activeRequest.kind == "shelter";
+                if (shelterReq && ev != null && ev.ShowShelter && ev.Sheltered)
+                {
+                    // under cover: wait it out (the shower thumps the roof; the sneeze can't reach 4 m down)
+                    inp.move = Vector2.zero; inp.mine = false; _stillTime = 0f;
+                    if (t >= nextAudit) { Audit(); nextAudit = t + 2.5f; }
+                    if (Time.realtimeSinceStartup - _lastShotTime > 7f) StartCoroutine(Shot($"d{day}_s{_shotIndex:000}"));
                     yield return null;
                     continue;
                 }
@@ -336,7 +362,11 @@ namespace Shatterday.Testing
                 if (t >= nextScan) { inp.scanPressed = true; nextScan = t + 12f; }
                 bool reached = _hasTarget && (_targetKind == "ore" && game.World.SampleDensity(_target) < VoxelWorld.Iso
                                               || _forRequest && (S.S.activeRequest == null || S.S.activeRequest.complete)
-                                              || _targetKind == "ramp" && Vector3.Dot(p - _target, _rampUp) < 0.8f);
+                                              || _targetKind == "ramp" && Vector3.Dot(p - _target, _rampUp) < 0.8f
+                                              // a satellite down: a player drops everything and races for the salvage
+                                              || satDown && _targetKind != "satellite" && _targetKind != "bank" && Vector3.Distance(ev.Marker.Value, p) < 50f
+                                              || _targetKind == "satellite" && !satDown
+                                              || shelterReq && ev != null && ev.ShowShelter && _targetKind != "shelter");
                 if (!_hasTarget || reached || t - _targetSince > 20f) PickTarget(sc, S, p, up, t);
 
                 // ── steer camera at the target and walk/dig toward it ──
@@ -369,7 +399,16 @@ namespace Shatterday.Testing
                 if (_jumpHold > 0) { _jumpHold -= dt; inp.jump = true; if (_jumpHold > 0.55f) inp.jumpPressed = true; }
                 if (_stillTime > 8f) { _stuck++; Log($"stuck day {S.S.day} t={t:0} at depth {sc.Depth:0.0} target {_targetKind}"); _stillTime = 0; _hasTarget = false; if (_targetKind == "ramp") _rampGaveUp = true; }
                 // (an anchored ramp re-picks the same spot, so rock too hard for the tool ends the ramp for the day)
-                if (sc.Tool.TargetTooHard && sc.Tool.Firing && t - _targetSince > 3f) { _hasTarget = false; if (_targetKind == "ramp") _rampGaveUp = true; }
+                // (a curio ramp tries two other sides first, like a geode approach: bot_r3's day 5 met a vein its tool couldn't
+                // cut 10 m from the curio, gave the request up without a word and filled the pouch instead)
+                if (sc.Tool.TargetTooHard && sc.Tool.Firing && t - _targetSince > 3f)
+                {
+                    _hasTarget = false;
+                    bool curioRamp = S.S.activeRequest != null && S.S.activeRequest.kind == "curio" && (_targetKind == "ramp" || _targetKind == "curio-dig");
+                    if (curioRamp && _curioSide < 2) { _curioSide++; _rampDir = Vector3.zero; Log($"day {S.S.day} t={t:0} curio ramp: rock too hard, trying side {_curioSide + 1} of 3"); }
+                    else if (_targetKind == "ramp" || _targetKind == "curio-dig") { _rampGaveUp = true; Log($"day {S.S.day} t={t:0} gave up the {_targetKind}: rock too hard for the tool"); }
+                    if (_targetKind == "geode") _geodeSide++;
+                }
 
                 // ── gadgets ──
                 if (t >= nextPopper && near && !banking)
@@ -405,8 +444,21 @@ namespace Shatterday.Testing
             rec["destroyedPct"] = S.Destroyed01 * 100f;
             rec["maxDepth"] = S.S.history.Count > 0 ? S.S.history[S.S.history.Count - 1].maxDepth : 0f;
             rec["events"] = shiftEvents;
+            // what the trouble cost or paid (pass 88), and the cannon shells that landed in view
+            if (shiftState != null)
+            {
+                rec["bonks"] = shiftState.bonks;
+                rec["bonkAir"] = shiftState.bonkAir;
+                rec["bonkOre"] = shiftState.bonkOre;
+                rec["sunAir"] = shiftState.sunAir;
+                rec["salvage"] = shiftState.salvage;
+                rec["satRaced"] = shiftState.satRaced;
+                rec["eventClean"] = shiftState.eventClean;
+            }
+            rec["shellsInView"] = Automation.ShellsInView - shells0;
             if (request != null)
             {
+                _requestKinds.Add(request.kind);
                 rec["request"] = request.text;
                 rec["requestKind"] = request.kind;
                 rec["requestProgress"] = request.progress;
@@ -420,7 +472,31 @@ namespace Shatterday.Testing
         }
 
         float _bankBest = float.MaxValue, _bankBestAt;
+        float _bankPauseUntil = -1f;   // a bank walk that got stuck mid-request: don't try again for a while
+        bool _shelterSet; Vector3 _shelterTarget;
+        float _rampDepth = -1f;        // a curio ramp ends at the curio's own depth below its start
+        int _curioSide;                // sides of the curio tried so far today (hard rock on the way)
+        int _geodeSide;                // approaches to the geode blocked by hard rock so far today
         int _requestsDone, _requestsTried;
+        readonly List<string> _requestKinds = new List<string>();
+
+        /// <summary>
+        /// Clover's request is still in play and there's air to chase it: a ramp or a geode not reached yet, or
+        /// today's trouble (the satellite race, riding out the shower) still to come.
+        /// </summary>
+        bool RequestBusy(ShiftController sc, GameSession S, ShiftState sh, float t)
+        {
+            var rq = S.S.activeRequest;
+            if (rq == null || rq.complete || t > 200f || sh.air < sh.airMax * 0.4f) return false;
+            switch (rq.kind)
+            {
+                case "depth": case "curio": return !_rampGaveUp;
+                case "geode": return true;
+                case "satellite": case "shelter":
+                    return sc.Events != null && sc.Events.Planned != ShiftEvents.Kind.None && sc.Events.Phase != ShiftEvents.Stage.Done;
+            }
+            return false;
+        }
         Vector3 _rampDir;   // a depth request's heading, kept for the shift
         Vector3 _rampOrigin, _rampUp;   // where the ramp starts and "down" there: the ramp is a fixed slope from that spot
         bool _rampGaveUp;   // strayed or short of air: leave the request for the day
@@ -433,6 +509,29 @@ namespace Shatterday.Testing
             _targetSince = t;
             _hasTarget = true;
             _forRequest = false;
+            var rq = S.S.activeRequest;
+            var ev = sc.Events;
+            // a satellite down within reach: race for it (the salvage cools by the second)
+            if (ev != null && ev.Current == ShiftEvents.Kind.Satellite && ev.Marker.HasValue && Vector3.Distance(ev.Marker.Value, p) < 50f)
+            {
+                _target = ev.Marker.Value; _targetKind = "satellite"; _forRequest = rq != null && rq.kind == "satellite";
+                Log($"day {S.S.day} t={t:0} racing for the satellite, {Vector3.Distance(_target, p):0} m");
+                return;
+            }
+            // "ride out the shower": dig in the moment it's announced, a short steep tunnel ahead (rock overhead
+            // is a roof; 4 m down is shade from the sneeze)
+            if (rq != null && !rq.complete && rq.kind == "shelter" && ev != null && ev.ShowShelter)
+            {
+                if (!_shelterSet)
+                {
+                    var f = Vector3.ProjectOnPlane(game.Cam.transform.forward, up);
+                    f = f.sqrMagnitude > 0.01f ? f.normalized : Vector3.ProjectOnPlane(p - sc.PadPos, up).normalized;
+                    _shelterTarget = p + f * 2.5f - up * 4.5f; _shelterSet = true;
+                    Log($"day {S.S.day} t={t:0} digging in for \"{rq.text}\"");
+                }
+                _target = _shelterTarget; _targetKind = "shelter"; _forRequest = true;
+                return;
+            }
             // the seam painted by the door comes first, as the day-1 tip says ("See the glowing, colourful rock?
             // That's ore!"): a curio 20 m off used to pull the bot past it into 28 s of bare Fluffstone (eval12)
             if (t < 25f && S.CargoUsed() < 1f && S.Shift.banked < 1f)
@@ -447,15 +546,61 @@ namespace Shatterday.Testing
                 }
                 if (bd < 14f) { _target = bo; _targetKind = "ore"; return; }
             }
-            // a visible curio close by beats everything else
-            if (sc.Finds != null)
+            // a visible curio close by beats everything else, except the curio Clover asked for (bot_r4's day 5 walked to
+            // a TV remote and the satellite first and reached its request's ramp at t=76 with 30% air)
+            bool curioJob = rq != null && !rq.complete && rq.kind == "curio" && !_rampGaveUp && t > 10f;
+            if (sc.Finds != null && !curioJob)
                 foreach (var it in sc.Finds.Items)
                     if (it.t && it.t.gameObject.activeInHierarchy && !it.buried && !it.floating && Vector3.Distance(it.anchor, p) < 30f)
                     { _target = it.anchor; _targetKind = "curio"; return; }
+            // "dig up the curio: under Frown Crater, 10 m down": find the hinted curio's spot and ramp down to it from
+            // the side away from the pad (Padstone can't be dug), at the same 53° slope as a depth ramp
+            if (rq != null && !rq.complete && rq.kind == "curio" && !_rampGaveUp && t > 10f && sc.Finds != null)
+            {
+                CurioField.Pickup cp = null;
+                foreach (var it in sc.Finds.Items) if (it.def.id == rq.target && it.t) { cp = it; break; }
+                if (cp == null) { _rampGaveUp = true; Log($"day {S.S.day} curio {rq.target} isn't at this site"); }
+                else
+                {
+                    var w = game.World;
+                    var cUp = (cp.anchor - w.Center).normalized;
+                    if (_rampDir.sqrMagnitude < 0.5f)
+                    {
+                        var away = Vector3.ProjectOnPlane(cp.anchor - sc.PadPos, cUp);
+                        away = away.sqrMagnitude > 0.25f ? away.normalized : Vector3.ProjectOnPlane(p - cp.anchor, cUp).normalized;
+                        if (_curioSide > 0) away = Quaternion.AngleAxis(_curioSide * 120f, cUp) * away;
+                        float depthC = Mathf.Max(1f, Vector3.Dot(w.SurfacePoint(cUp) - cp.anchor, cUp));
+                        _rampOrigin = w.SurfacePoint((cp.anchor + away * Mathf.Max(2f, depthC * 0.75f) - w.Center).normalized);
+                        _rampUp = cUp; _rampDir = -away;
+                        _rampDepth = Mathf.Max(1f, Vector3.Dot(_rampOrigin - cp.anchor, cUp));
+                        Log($"day {S.S.day} t={t:0} curio {rq.target}: {_rampDepth:0.0} m down, ramp from {Vector3.Distance(p, _rampOrigin):0} m away");
+                    }
+                    float sideways = Vector3.ProjectOnPlane(p - _rampOrigin, _rampUp).magnitude;
+                    if (sideways > 40f || S.Shift.air < S.Shift.airMax * 0.4f)
+                    {
+                        _rampGaveUp = true;
+                        Log($"day {S.S.day} t={t:0} gave up the curio ramp: {sideways:0} m off its start, air {S.Shift.air:0}");
+                    }
+                    else
+                    {
+                        // targets 3 m deeper than Pip on a 53° line that ends at the curio itself, followed until Pip is
+                        // nearly on it (the pickup reaches 2.1 m) and up to 2 m past its depth. Aiming at the curio from
+                        // 4 m out put it steeper than the camera's 44° limit, so the dig ran over its top (bot_r4's day 2
+                        // spent its last 20 s 3.6 m from the Rubber Chicken)
+                        float below0 = Vector3.Dot(_rampOrigin - p, _rampUp);
+                        float down = Mathf.Min(Mathf.Max(0f, below0) + 3f, _rampDepth + 2f);
+                        bool last = Vector3.Distance(p, cp.anchor) < 2.6f || below0 >= _rampDepth + 1f;
+                        _target = last ? cp.anchor : cp.anchor - _rampDir * ((_rampDepth - down) * 0.75f) + _rampUp * (_rampDepth - down);
+                        _targetKind = last ? "curio-dig" : "ramp";
+                        _forRequest = true;
+                        if (t - _rampLogAt > 2f) { _rampLogAt = t; Log($"day {S.S.day} t={t:0} curio ramp: {Vector3.Distance(p, cp.anchor):0.0} m from it"); }
+                        return;
+                    }
+                }
+            }
             // a "reach N m below the pad" request: a player tunnels down for it from 10 s in (it was 25 s, with a
             // target 6 m under wherever Pip stood) and keeps going until the request is done. Eval16 and eval17 both
             // missed "Reach 8 m below the pad"
-            var rq = S.S.activeRequest;
             if (rq != null && !rq.complete && rq.kind == "depth" && !_rampGaveUp && t > 10f)
             {
                 // a ramp: a fixed 53° slope from where it starts (near the pad, away from it: Padstone can't be dug),
@@ -485,7 +630,9 @@ namespace Shatterday.Testing
                     return;
                 }
             }
-            // "crack open a hollow geode": head for the nearest one and dig into the top of its crystal lining
+            // "crack open a hollow geode": head for the nearest one and dig into the top of its crystal lining. Rock
+            // too hard for the tool on the way in (a Starjam vein over a day-1 geode, bot_r1) swings the approach a
+            // third of the way round the geode, to its shoulder on another side
             if (rq != null && !rq.complete && rq.kind == "geode")
             {
                 float gd = float.MaxValue; Vector3 gp = default;
@@ -494,6 +641,11 @@ namespace Shatterday.Testing
                     if (g.cracked) continue;
                     var gUp = (g.pos - game.World.Center).normalized;
                     var top = g.pos + gUp * (g.radius - 0.5f);
+                    if (_geodeSide > 0)
+                    {
+                        var round = Quaternion.AngleAxis(_geodeSide * 120f, gUp) * Vector3.ProjectOnPlane(p - g.pos, gUp).normalized;
+                        top = g.pos + (gUp * 0.55f + round * 0.85f).normalized * (g.radius - 0.4f);
+                    }
                     float d = Vector3.Distance(top, p);
                     if (d < gd) { gd = d; gp = top; }
                 }
@@ -726,7 +878,7 @@ namespace Shatterday.Testing
             if (rig) sb.Append($"  \"camClose\": {{\"pull\": {rig.ClosePull}, \"rock\": {rig.CloseRock}, \"ridge\": {rig.CloseRidge}, \"stoneLift\": {rig.StoneLift}}},\n");
             sb.Append($"  \"pipView\": {{\"frames\": {_camFrames}, \"hiddenPct\": {F(_camFrames > 0 ? 100f * _pipHidden / _camFrames : 0)}, \"offscreenPct\": {F(_camFrames > 0 ? 100f * _pipOff / _camFrames : 0)}, \"beatFrames\": {_beatFrames}, \"beatLostPct\": {F(_beatFrames > 0 ? 100f * _beatLost / _beatFrames : 0)}}},\n");
             sb.Append($"  \"eventsSeen\": [{string.Join(", ", _eventsSeen.Select(e => $"\"{e}\""))}],\n");
-            sb.Append($"  \"requestsDone\": {_requestsDone}, \"requestsTried\": {_requestsTried},\n");
+            sb.Append($"  \"requestsDone\": {_requestsDone}, \"requestsTried\": {_requestsTried}, \"requestKinds\": [{string.Join(", ", _requestKinds.Select(k => $"\"{k}\""))}],\n");
             sb.Append($"  \"uiIssues\": [{string.Join(",\n    ", _uiIssueKeys.Select(k => $"\"{Esc(k)}\""))}],\n");
             sb.Append($"  \"errors\": [{string.Join(",\n    ", _errors.Select(e => $"\"{Esc(e)}\""))}],\n");
             sb.Append("  \"hubs\": [" + string.Join(", ", _hubs.Select(Obj)) + "],\n");

@@ -12,8 +12,8 @@ namespace Shatterday.Core
     [Serializable]
     public class RequestState
     {
-        public string kind;      // dig, ore, depth, distance, rock, geode
-        public string target;    // ore id / rock id
+        public string kind;      // dig, ore, depth, distance, rock, geode, curio, satellite, shelter
+        public string target;    // ore id / rock id / curio id / event kind
         public float amount;
         public long reward;
         public string difficulty; // easy / medium / hard
@@ -41,6 +41,7 @@ namespace Shatterday.Core
         public double remaining;
         public double dent;      // m³ the Grumble lost during this day's shift (0 in older saves)
         public bool blackout;
+        public string request;   // the kind of Clover's request taken that day (the next two days offer other kinds)
     }
 
     /// <summary>Everything that persists between sessions (except the voxel grid, saved separately).</summary>

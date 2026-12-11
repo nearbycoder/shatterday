@@ -513,6 +513,8 @@ namespace Shatterday.Testing
                     case "depth": expect = 6f + mShiftSec * 0.35f; break;
                     case "geode": expect = NearestGeode(s.S.pads[Mathf.Clamp(s.AutoSite(), 0, s.S.pads.Count - 1)], 35f, out _) ? 1f : 0f; break;
                     case "distance": expect = mShiftSec * 1.2f; break;
+                    // (curios, events and the satellite aren't simulated: the sim takes another of the three offers)
+                    case "curio": case "satellite": case "shelter": expect = 0f; break;
                     default: expect = (mHandDug + mAutoDug) * 0.35f; break;
                 }
                 float p = Mathf.Clamp01((expect / Mathf.Max(1f, need) - 0.6f) / 0.8f);

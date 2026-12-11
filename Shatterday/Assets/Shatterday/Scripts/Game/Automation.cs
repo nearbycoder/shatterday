@@ -47,9 +47,15 @@ namespace Shatterday.Game
         const float SafeFromPad = 13f;
         const float SafeFromPip = 9f;
 
+        // Nothing in a shift ever called Begin (only the economy sim does, headless), so the deck cannons and buddies
+        // bought in the hub never fired or showed up in play: eval18's day-5 Pea Shooter dug nothing. Start once
+        // ShiftController has wired the fields (it adds this component and sets them in the same frame).
+        void Start() { if (!headless && !running && session != null && world != null) Begin(); }
+
         public void Begin()
         {
             _rng = new System.Random(session.S.seed * 31 + session.S.day);
+            _showAt = Time.time + 4f; _shells.Clear();
             _sweepAxis = Random.onUnitSphere;
             _sweepDir = Vector3.Cross(_sweepAxis, Random.onUnitSphere).normalized;
             SpawnBuddies();
@@ -69,7 +75,66 @@ namespace Shatterday.Game
         void Update()
         {
             using var __probe = Shatterday.Core.Telemetry.Watch("Automation.Update");
-            if (!headless) Tick(Time.deltaTime);
+            if (!headless) { Tick(Time.deltaTime); StepShells(); }
+        }
+
+        // ─────────────── shells you can see ───────────────
+        // Eval18: "The Pea Shooter cannon bought on day 4 never appears in a day-5 frame; it shows up only as 'craters &
+        // events 219' in d5_summary." Cannons aim anywhere on the rock, so nearly every shot lands over the horizon.
+        // Every second or two, one shot is steered onto ground the camera can see, 10–26 m out: a glowing shell
+        // streaks down along the line from the Turnip, a ring in the cannon's colour marks where it will land, and it
+        // lands with a flash, a ring of dust and a puff of smoke. Same shot, same dig: only where it lands changes.
+        struct Shell { public Vector3 a, b; public float t, dur; public Color c; public float size; }
+        readonly List<Shell> _shells = new List<Shell>(8);
+        float _showAt;
+        /// <summary>Shells steered into view since the game started (the play bot reports it per shift).</summary>
+        public static int ShellsInView;
+
+        /// <summary>A spot 10–26 m from Pip in front of the camera, with a clear line from the lens, or false.</summary>
+        bool PickInView(out Vector3 point, out Vector3 normal)
+        {
+            point = normal = Vector3.zero;
+            var cam = Camera.main;
+            if (!cam || !pip) return false;
+            var up = PipUp;
+            var fwd = Vector3.ProjectOnPlane(cam.transform.forward, up);
+            if (fwd.sqrMagnitude < 0.01f) return false;
+            fwd.Normalize();
+            float rad = Mathf.Max(10f, (PipPos - world.Center).magnitude);
+            for (int tries = 0; tries < 4; tries++)
+            {
+                var t = (Quaternion.AngleAxis(Random.Range(-38f, 38f), up) * fwd).normalized;
+                var dir = Quaternion.AngleAxis(Random.Range(10f, 26f) / rad * Mathf.Rad2Deg, Vector3.Cross(up, t)) * up;
+                var p = world.SurfacePoint(dir);
+                if ((p - world.Center).sqrMagnitude < 1f) continue;
+                if ((p - padPos).sqrMagnitude < SafeFromPad * SafeFromPad || (p - PipPos).sqrMagnitude < SafeFromPip * SafeFromPip) continue;
+                var n = (p - world.Center).normalized;
+                var eye = cam.transform.position;
+                var see = p + n * 0.6f - eye;
+                float sl = see.magnitude;
+                if (sl < 2f || Vector3.Dot(see / sl, cam.transform.forward) < 0.45f) continue;   // inside the frame, roughly
+                if (world.RaycastVoxels(eye, see / sl, sl - 0.8f, out _, out _)) continue;
+                point = p; normal = n;
+                return true;
+            }
+            return false;
+        }
+
+        void StepShells()
+        {
+            float dt = Time.deltaTime;
+            for (int i = _shells.Count - 1; i >= 0; i--)
+            {
+                var s = _shells[i];
+                s.t += dt;
+                float k = Mathf.Clamp01(s.t / s.dur);
+                var head = Vector3.Lerp(s.a, s.b, k);   // (in step with FX.Shot's streak, which moves linearly)
+                // a glowing shell: a hard bright core in a halo of the cannon's colour, redrawn every frame
+                FX.Flash(head, new Color(s.c.r, s.c.g, s.c.b, 0.9f), s.size * 2.4f, 0.09f);
+                FX.Flash(head, new Color(1f, 1f, 0.9f, 1f), s.size, 0.06f);
+                if (k >= 1f) { _shells.RemoveAt(i); continue; }
+                _shells[i] = s;
+            }
         }
 
         public void Tick(float dt)
@@ -205,8 +270,25 @@ namespace Shatterday.Game
         {
             if (headless) { Impact(c, target, dmg, rad); return; }
             var col = CannonColor(c.id);
+            // one shot every second or two comes down where Pip can watch it land
+            bool shown = false;
+            if (Time.time >= _showAt && c.pattern != "sweep" && PickInView(out var vp, out var vn))
+            {
+                _showAt = Time.time + Random.Range(1.2f, 2.2f);
+                target = vp; normal = vn; shown = true;
+                flight = Mathf.Max(flight, 0.85f);
+                ShellsInView++;
+            }
             var from = muzzleFor != null ? muzzleFor(_firingSlot, target, col) : turnipPos + Random.insideUnitSphere * 4f;
-            bool nearCam = Camera.main && (target - Camera.main.transform.position).sqrMagnitude < 70f * 70f;
+            if (shown)
+            {
+                // the shell streaks in along the line from the Turnip, starting where the camera can follow it
+                var line = from - target;
+                from = target + (line.sqrMagnitude > 1f ? line.normalized : normal) * 42f;
+                _shells.Add(new Shell { a = from, b = target, t = 0f, dur = flight, c = col, size = Mathf.Clamp(rad * 0.45f, 0.7f, 1.6f) });
+                FX.Marker(target, normal, Mathf.Max(1.6f, rad * 1.1f), new Color(col.r, col.g, col.b, 1f), flight);
+            }
+            bool nearCam = shown || Camera.main && (target - Camera.main.transform.position).sqrMagnitude < 70f * 70f;
             System.Action impact = () =>
             {
                 if (!running || session.Shift == null) return;
@@ -221,11 +303,18 @@ namespace Shatterday.Game
                     FX.Debris(target, normal, VoxelMaterials.Get(m == 0 ? VoxelMaterials.Grumblestone : m).color, Mathf.Clamp((int)(rad * 6), 6, 40), rad * 2f, 0.2f + rad * 0.03f);
                     if (rad > 3f) FX.Puff(target, new Color(1, 0.92f, 0.8f, 0.7f), 6, rad, rad, rad * 0.4f);
                 }
-                if (sound && pip)
+                if (shown)
+                {
+                    // a landing you can see in a still: a flash in the cannon's colour, a dust ring, a smoke plume
+                    FX.Flash(target + normal * 0.4f, new Color(col.r, col.g, col.b, 1f), rad * 2.6f, 0.3f);
+                    FX.Ring(target, normal, rad * 1.3f, new Color(0.95f, 0.88f, 0.8f, 0.6f), 14);
+                    FX.Smoke(target + normal * 0.5f, normal, new Color(0.88f, 0.82f, 0.78f, 0.55f), rad * 0.9f, 2.4f, 1.8f);
+                }
+                if ((sound || shown) && pip)
                 {
                     float dist = Vector3.Distance(target, pip.transform.position);
                     if (dist < 60f) Sfx.Play(CannonSfx(c.id), Mathf.Clamp01(1.2f - dist / 60f));
-                    if (dist < 25f && rad > 3f) CameraShake(Mathf.Lerp(0.6f, 0.1f, dist / 25f));
+                    if (dist < 25f && (rad > 3f || shown)) CameraShake(Mathf.Lerp(rad > 3f ? 0.6f : 0.22f, 0.06f, dist / 25f));
                 }
             };
             if (nearCam) FX.Shot(from, target, col, flight, c.pattern == "sweep" ? 0.5f : 0.22f, impact);
