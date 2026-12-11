@@ -53,7 +53,8 @@ namespace Shatterday.Testing
         readonly HashSet<string> _eventsSeen = new HashSet<string>();
         float _playClock;            // seconds spent in shift Playing
         int _hits, _hitsWithFx, _hitsWithSfx, _hitsWithShakeOrFx;
-        static readonly string[] ImpactKeys = { "breakCavity", "breakChunk", "rubble", "pebbleInFrame", "satInSky", "wreck", "wreckInView" };
+        static readonly string[] ImpactKeys = { "breakCavity", "breakChunk", "rubble", "pebbleInFrame", "satInSky", "wreck", "wreckInView",
+            "spillDrop", "spillBack", "spillLost", "tradeUpFx", "pouchFullFx", "sunBurnFx" };   // (pass 104: what trouble and a full pouch cost, on screen)
         int _stuck, _blocked, _camInRockFrames, _camFrames, _blackouts, _banks;
         int _pipHidden, _pipOff, _beatFrames, _beatLost;   // frames where Pip is not in the picture (and during camera beats)
         float _firstHitAfterLaunch = -1f, _landingSeconds = -1f;
@@ -266,6 +267,9 @@ namespace Shatterday.Testing
             return pick != null && S.Buy(pick.id) == BuyResult.Ok ? pick.id : null;
         }
         string _lastHomeWhy;
+        // pass 104: a full pouch trading up, and ore a bonk spilled
+        bool _tradeOk = true, _fullPicked; int _spillSeen;
+        bool SpillNews(ShiftController sc) { int n = sc.Costs ? sc.Costs.Count : 0; bool more = n > _spillSeen; _spillSeen = n; return more; }
         string _lastReqKind;   // yesterday's request kind: the bot takes the dive only after a day off curios
 
         List<string> Shop(GameSession S)
@@ -330,6 +334,7 @@ namespace Shatterday.Testing
             var imp0 = new long[ImpactKeys.Length];
             for (int i = 0; i < ImpactKeys.Length; i++) imp0[i] = Telemetry.Get(ImpactKeys[i]);
             _rampDir = Vector3.zero; _rampGaveUp = false; _rampLogAt = -10f; _bankPauseUntil = -1f; _shelterSet = false; _geodeSide = 0; _curioSide = 0;
+            _tradeOk = true; _fullPicked = false; _spillSeen = 0;
             var shiftEvents = new List<string>();
             _hasTarget = false; _lastPos = sc.Pip.transform.position; _stillTime = 0;
             _progPos = _lastPos; _progAt = 0f; _progHits = _hits;
@@ -376,6 +381,10 @@ namespace Shatterday.Testing
                 var sh = S.Shift;
                 float eta = sc.BungeeEta + 6f;
                 bool full = S.CargoUsed() >= S.CargoCapacity * 0.97f;
+                // a full pouch trades up (pass 104): with air to spare the bot hunts ore worth more than the pouch's
+                // cheapest and swaps it in, until nothing better is in reach or the air says go
+                if (!full) { _fullPicked = false; _tradeOk = true; }
+                bool trading = full && _tradeOk && sh.air > eta + 10f && sh.elapsed - sh.lastGainAt < 12f;
                 // Clover's request still in hand and air to spare: a full pouch doesn't end the shift (eval18's day 2
                 // banked mid-ramp at 2 of 6 m down, the walk back stuck, and the bungee ended the day). A ramp request
                 // keeps digging with a full pouch; the others bank and go out again.
@@ -401,7 +410,7 @@ namespace Shatterday.Testing
                     if (S.CargoUsed() < 0.5f) { banking = false; _hasTarget = false; _banks++; if (!sc.WorthGoingOut && !reqBusy) goingHome = true; }
                     else if (t - bankSince > 25f || sh.air < eta) { banking = false; _hasTarget = false; if (!reqBusy || sh.air < eta) goingHome = true; else _bankPauseUntil = t + 20f; }
                 }
-                if (!goingHome && ((full && !banking && !reqBusy) || sh.air < eta || t > 240f)) goingHome = true;
+                if (!goingHome && ((full && !banking && !reqBusy && !trading) || sh.air < eta || t > 240f)) goingHome = true;
                 // what sent Pip home, for telemetry (pass 87: air, not the pouch, should end most shifts)
                 if (goingHome && homeWhy == null)
                 {
@@ -438,7 +447,10 @@ namespace Shatterday.Testing
                                               // a satellite down: a player drops everything and races for the salvage
                                               || satDown && _targetKind != "satellite" && _targetKind != "bank" && Vector3.Distance(ev.Marker.Value, p) < 50f
                                               || _targetKind == "satellite" && !satDown
-                                              || shelterReq && ev != null && ev.ShowShelter && _targetKind != "shelter");
+                                              || shelterReq && ev != null && ev.ShowShelter && _targetKind != "shelter"
+                                              // (pass 104) a pouch just full looks again for ore worth swapping in; ore a bonk spilled is worth a dash
+                                              || full && !_fullPicked && !banking
+                                              || SpillNews(sc) || _targetKind == "spill" && (sc.Costs == null || !sc.Costs.Nearest(_target, 0.6f, out _)));
                 if (!_hasTarget || reached || t - _targetSince > 20f) PickTarget(sc, S, p, up, t);
 
                 // ── steer camera at the target and walk/dig toward it ──
@@ -531,6 +543,17 @@ namespace Shatterday.Testing
             rec["curios"] = S.S.finds.Count - finds0;
             rec["bankTrips"] = _banks - banks0;
             rec["firstHit"] = firstHitClock;
+            // pass 104: the shift's own reward rhythm (eval20's day 1 had 24 rewards against 68-90 later)
+            {
+                float gapMax = 0f, firstAt = -1f; int jackpots = 0;
+                for (int i = rewards0; i < _rewardTimes.Count; i++)
+                {
+                    if (i == rewards0) firstAt = _rewardTimes[i] - startClock;
+                    else gapMax = Mathf.Max(gapMax, _rewardTimes[i] - _rewardTimes[i - 1]);
+                    if (_rewardKinds[i] == "toast:JACKPOT!") jackpots++;
+                }
+                rec["rewardGapMax"] = gapMax; rec["firstRewardAt"] = firstAt; rec["jackpots"] = jackpots;
+            }
             rec["destroyedPct"] = S.Destroyed01 * 100f;
             rec["maxDepth"] = S.S.history.Count > 0 ? S.S.history[S.S.history.Count - 1].maxDepth : 0f;
             rec["events"] = shiftEvents;
@@ -546,6 +569,9 @@ namespace Shatterday.Testing
                 rec["salvage"] = shiftState.salvage;
                 rec["satRaced"] = shiftState.satRaced;
                 rec["eventClean"] = shiftState.eventClean;
+                rec["tradeUps"] = shiftState.tradeUps;
+                rec["tossed"] = shiftState.tossedUnits;
+                rec["spillBackUnits"] = shiftState.spillBack;
             }
             rec["shellsInView"] = Automation.ShellsInView - shells0;
             for (int i = 0; i < ImpactKeys.Length; i++) rec[ImpactKeys[i]] = Telemetry.Get(ImpactKeys[i]) - imp0[i];
@@ -600,6 +626,7 @@ namespace Shatterday.Testing
         {
             using var __probe = Telemetry.Watch("PlayBot.PickTarget");
             _targetSince = t;
+            if (S.CargoUsed() >= S.CargoCapacity * 0.97f) _fullPicked = true;
             _hasTarget = true;
             _forRequest = false;
             var rq = S.S.activeRequest;
@@ -625,6 +652,9 @@ namespace Shatterday.Testing
                 _target = _shelterTarget; _targetKind = "shelter"; _forRequest = true;
                 return;
             }
+            // ore a bonk knocked out lies glowing nearby: scoop it back up before it fades (pass 104, TroubleCosts)
+            if (sc.Costs != null && sc.Costs.Nearest(p, 10f, out var spill))
+            { _target = spill; _targetKind = "spill"; Log($"day {S.S.day} t={t:0} scooping up spilled ore, {Vector3.Distance(spill, p):0.0} m"); return; }
             // the seam painted by the door comes first, as the day-1 tip says ("See the glowing, colourful rock?
             // That's ore!"): a curio 20 m off used to pull the bot past it into 28 s of bare Fluffstone (eval12)
             if (t < 25f && S.CargoUsed() < 1f && S.Shift.banked < 1f)
@@ -753,17 +783,21 @@ namespace Shatterday.Testing
             // the climb down against the richer ore
             Scanner.FindOre(game.World, p, 26f, 1, S.ToolTier, _ore, 48);
             float best = float.MaxValue; Vector3 bp = default;
+            bool fullNow = S.CargoUsed() >= S.CargoCapacity * 0.97f;
             // a player who took "bring back 20 Rustroot" goes after Rustroot first
             byte reqOre = rq != null && !rq.complete && rq.kind == "ore" ? VoxelMaterials.FromKey(rq.target) : (byte)0;
             foreach (var o in _ore)
             {
                 if (game.World.SampleDensity(o) < VoxelWorld.Iso) continue;
+                // a full pouch only goes after ore it would swap in (pass 104)
+                if (fullNow) { int oi = S.OreIndexOf(game.World.MaterialAt(o)); if (oi < 0 || !S.WouldTradeUp(oi)) continue; }
                 float depth = Mathf.Max(0, Vector3.Dot(p - o, up));
                 float d = (Vector3.Distance(o, p) + depth * 1.1f) / GameSession.DeepMulAt(sc.Depth + depth);
                 if (reqOre != 0 && game.World.MaterialAt(o) == reqOre) d *= 0.4f;
                 if (d < best) { best = d; bp = o; }
             }
             if (best < 60f) { _target = bp; _targetKind = "ore"; return; }
+            if (fullNow) { _tradeOk = false; Log($"day {S.S.day} t={t:0} pouch full, nothing better in reach"); }
             // nothing scanned in reach: dig down a little way off to the side
             var side = Vector3.ProjectOnPlane(UnityEngine.Random.onUnitSphere, up).normalized;
             _target = p + side * 3f - up * 4f;

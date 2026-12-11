@@ -42,7 +42,7 @@ namespace Shatterday.Game
                 // average the surface normal over a few nearby rays so the pad sits level-ish
                 var up = dir.normalized;
                 AsteroidGenerator.StampPad(w, p, up, PadRadius);
-                AsteroidGenerator.ThinOreNear(w, p);
+                AsteroidGenerator.ThinOreNear(w, p, most: ThinMost(session.Data, site));
                 s.pads.Add(p + up * 0.5f);
                 s.padUps.Add(up);
             }
@@ -71,6 +71,10 @@ namespace Shatterday.Game
             for (int i = 0; i < sites.Length; i++) dirs[i] = sites[i].Dir;
             return dirs;
         }
+
+        /// <summary>How much of the ore round a pad is worked out already (AsteroidGenerator.ThinOreNear). Day 1's pad
+        /// keeps more of its veins (pass 104): eval20's first shift dug bare rock from 20 s to 90 s.</summary>
+        public static float ThinMost(GameData d, SiteDef site) => d.sites.Length > 0 && site == d.sites[0] ? 0.45f : 0.8f;
 
         public static Vector3 PadPosition(GameSession s, int site) => site < s.S.pads.Count ? s.S.pads[site] : Vector3.up * Radius;
         public static Vector3 PadUp(GameSession s, int site) => site < s.S.padUps.Count ? s.S.padUps[site].normalized : Vector3.up;

@@ -71,6 +71,7 @@ namespace Shatterday.Core
         public List<string> ritualsToday = new List<string>();
         public int fittedDay;          // the day Clover last fitted an upgrade (one fitting a morning, GameSession.FittingOffer)
         public string fittedId = "";   // which one
+        public List<string> fittedMore = new List<string>();   // the bench's others fitted the same morning at a rush price (pass 104)
         public List<RequestState> offeredRequests = new List<RequestState>();
         public RequestState activeRequest;
         public int site;

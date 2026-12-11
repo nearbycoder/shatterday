@@ -33,6 +33,8 @@ namespace Shatterday.Game
         public Poppers Gadgets { get; private set; }
         public ShiftEvents Events { get; private set; }
         public CurioField Finds { get; private set; }
+        /// <summary>Bonked-out ore on the ground and the sun's visible burn (pass 104).</summary>
+        public TroubleCosts Costs { get; private set; }
         public Transform Teacup { get; private set; }
         public Vector3 PadPos { get; private set; }
         public Vector3 PadUp { get; private set; }
@@ -135,6 +137,8 @@ namespace Shatterday.Game
             Events = _shiftRoot.AddComponent<ShiftEvents>();
             Events.session = session; Events.world = world; Events.shift = this; Events.curios = Finds;
             Events.Begin();
+            Costs = _shiftRoot.AddComponent<TroubleCosts>();
+            Costs.session = session; Costs.world = world; Costs.shift = this;
 
             _airLowSaid = _airCritSaid = _cargoFullSaid = _headHomeSaid = false;
             _digTalkTimer = 20f;
@@ -162,7 +166,7 @@ namespace Shatterday.Game
             if (Auto) Auto.End();
             if (Gadgets) Gadgets.ClearAll();
             if (Events) Events.End();
-            Events = null; Finds = null;
+            Events = null; Finds = null; Costs = null;
             _flagObjects.Clear();
             if (State != Phase.Idle) session.Toast -= OnToast;
             if (AudioManager.Instance) AudioManager.Instance.StopAllLoops();
@@ -303,8 +307,19 @@ namespace Shatterday.Game
                 byte want = VoxelMaterials.FromKey(req.target);
                 if (VoxelMaterials.IsOre(want) && VoxelMaterials.Get(want).hardness <= session.ToolTier) ore = want;
             }
-            int n = world.PaintSphere(surf - dir * 0.6f, 2.1f, ore);
+            // day 1 (pass 104; eval20: "seed soft, high-value ore within 3-4 m of the pad on day 1", where the pouch sat
+            // at 11/120 for 70 s): Rustroot, twice Pebblite's price and as soft, in a fatter seam with Frostcandy
+            // round it, so the first minute fills the pouch
+            bool firstDay = session.S.day <= 1;
+            if (firstDay && ore == VoxelMaterials.Pebblite) ore = VoxelMaterials.Rustroot;
+            int n = world.PaintSphere(surf - dir * 0.6f, firstDay ? 2.4f : 2.1f, ore);
             n += world.PaintSphere(surf - dir * 1.8f + fwd * 1.4f, 1.5f, ore, 0.8f);
+            if (firstDay)
+            {
+                var side = Vector3.Cross(dir, fwd).normalized;
+                n += world.PaintSphere(surf - dir * 1.0f + side * 2.2f, 1.6f, VoxelMaterials.Frostcandy, 0.85f);
+                n += world.PaintSphere(surf - dir * 1.0f - side * 2.2f, 1.4f, VoxelMaterials.Frostcandy, 0.85f);
+            }
             Debug.Log($"[SHATTERDAY] starter seam: {n} voxels of {VoxelMaterials.Get(ore).displayName}");
         }
 
@@ -670,6 +685,11 @@ namespace Shatterday.Game
             var n = (Tool.MuzzlePosition - point).normalized;
             byte rockMat = 0; float rockAmt = 0;
             float oreUnits = 0f; byte richOre = 0; float richAmt = 0f;
+            // a full pouch (pass 104): what this hit swapped out, and what bounced off (GameSession.CollectOre)
+            var shp = session.Shift;
+            int lostOre = shp.fxLostOre, tossOre = shp.fxTossOre;
+            float lostUnits = shp.fxLostUnits, tossUnits = shp.fxTossUnits;
+            shp.fxLostOre = shp.fxTossOre = -1; shp.fxLostUnits = shp.fxTossUnits = 0f;
             for (byte m = 1; m < VoxelMaterials.MaxMaterials; m++)
             {
                 float v = r.removedByMaterial[m];
@@ -677,12 +697,21 @@ namespace Shatterday.Game
                 if (VoxelMaterials.IsOre(m))
                 {
                     var oc = VoxelMaterials.Get(m).color;
+                    float dug = v * session.Data.unitsPerM3 * session.Shift.groove * session.DeepMul;
+                    float keep = session.OreIndexOf(m) == lostOre ? Mathf.Clamp01(1f - lostUnits / Mathf.Max(0.01f, dug)) : 1f;
+                    if (keep < 0.05f)
+                    {
+                        // nothing went in: the gems bounce off the full pouch and drop in the dirt
+                        FX.Debris(point + n * 0.2f, n, oc, Mathf.Clamp((int)(v * 5) + 2, 2, 7), 2.6f, 0.13f);
+                        _dryFor = 0f;
+                        continue;
+                    }
                     FX.OreSparks(point, toPip, oc, Mathf.Clamp((int)(v * 3), 1, 4));
-                    FX.Gems(point + n * 0.2f, toPip, Pip.Up, oc, Mathf.Clamp((int)(v * 4) + 1, 1, 6));
+                    FX.Gems(point + n * 0.2f, toPip, Pip.Up, oc, Mathf.Clamp((int)(v * 4 * keep) + 1, 1, 6));
                     oreUnits += v * session.Data.unitsPerM3;
                     if (v > richAmt) { richAmt = v; richOre = m; }
                     _dryFor = 0f;
-                    _popupAccum[m] += v * session.Data.unitsPerM3 * session.Shift.groove * session.DeepMul;
+                    _popupAccum[m] += dug * keep;
                     _popupPos = point;
                     if (_popupTimer <= 0) _popupTimer = 0.45f;
                     int ore = session.OreIndexOf(m);
@@ -694,6 +723,7 @@ namespace Shatterday.Game
                 else if (v > rockAmt) { rockAmt = v; rockMat = m; }
             }
             if (crit) Popup?.Invoke(point, "CRIT!", new Color(1f, 0.8f, 0.25f));
+            PouchFullFx(point, n, lostOre, lostUnits, tossOre, tossUnits);
             // chips, dust, the fresh mark and each tool's own look and sound (pass 83)
             long fx0 = System.Diagnostics.Stopwatch.GetTimestamp();
             HitFx.Play(world, CamRig, session, point, n, Tool.TargetNormal, Tool.MuzzlePosition, crit, rockMat, rockAmt, r.totalRemoved, richOre, oreUnits);
@@ -713,6 +743,46 @@ namespace Shatterday.Game
                     _hollowHinted = hollow;
                     Callout?.Invoke("That sounds hollow… keep digging!", new Color(1f, 0.62f, 0.86f));
                     Sfx.Play("hammer_thump", 0.35f, 0.62f, 0.3f);
+                }
+            }
+        }
+
+        float _fullFxAt = -10f, _swapFxAt = -10f, _fullLost, _swapTossed;
+        int _swapOre = -1;
+
+        /// <summary>
+        /// A full pouch you can see (pass 104; eval20: "the 'Pouch full!' banner stays up ... while digging goes on for
+        /// nothing"). Better ore swapping in: the cheap ore it pushes out tumbles from Pip's pouch, "SWAP! −6 Pebblite".
+        /// Ore that isn't better: a red flash on the rock and "POUCH FULL −4 Rustroot" (summed, at most one a second).
+        /// </summary>
+        void PouchFullFx(Vector3 point, Vector3 n, int lostOre, float lostUnits, int tossOre, float tossUnits)
+        {
+            var pc = Pip.transform.position + Pip.Up * 0.9f;
+            if (tossOre >= 0 && tossUnits > 0.01f)
+            {
+                Color tc = VoxelMaterials.DisplayColor(session.MaterialOfOre(tossOre));
+                _swapTossed += tossUnits; _swapOre = tossOre;
+                FX.Debris(pc, Pip.Up, (Color32)tc, Mathf.Clamp(Mathf.RoundToInt(tossUnits * 2f), 2, 8), 3.2f, 0.15f);
+                if (Time.time - _swapFxAt > 1.1f && _swapTossed >= 0.5f)
+                {
+                    _swapFxAt = Time.time;
+                    Popup?.Invoke(pc + Pip.Up * 0.9f, $"SWAP! −{Mathf.Max(1, Mathf.RoundToInt(_swapTossed))} {session.Data.ores[_swapOre].name}", tc);
+                    _swapTossed = 0f;
+                    Sfx.Play("ore_pickup", 0.4f, 0.8f, 0.1f);
+                    Shatterday.Core.Telemetry.Count("tradeUpFx");
+                }
+            }
+            if (lostOre >= 0 && lostUnits > 0.01f)
+            {
+                _fullLost += lostUnits;
+                FX.Flash(point + n * 0.3f, new Color(1f, 0.25f, 0.3f, 0.8f), 1.1f, 0.12f);
+                if (Time.time - _fullFxAt > 1.0f && _fullLost >= 0.5f)
+                {
+                    _fullFxAt = Time.time;
+                    Popup?.Invoke(point + n * 0.6f, $"POUCH FULL · −{Mathf.Max(1, Mathf.RoundToInt(_fullLost))} {session.Data.ores[lostOre].name}", new Color(1f, 0.36f, 0.4f));
+                    _fullLost = 0f;
+                    Sfx.Play("cant_afford", 0.3f, 1.2f, 0.2f);
+                    Shatterday.Core.Telemetry.Count("pouchFullFx");
                 }
             }
         }
@@ -825,14 +895,8 @@ namespace Shatterday.Game
 
         void OnBlocked(byte mat)
         {
-            var info = VoxelMaterials.Get(mat);
             if (mat == VoxelMaterials.Padstone) LastBlockedText = "That's the landing pad — it doesn't budge!";
-            else
-            {
-                string need = "a stronger tool";
-                foreach (var t in session.Data.tools) if (t.tier >= info.hardness) { need = "the " + t.name; break; }
-                LastBlockedText = $"{info.displayName} is too hard! You need {need}.";
-            }
+            else LastBlockedText = MiningTool.TooHardLine(session, mat);
             LastBlockedTime = Time.time;
             Sfx.Play("cant_afford", 0.5f);
         }

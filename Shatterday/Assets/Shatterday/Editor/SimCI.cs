@@ -52,6 +52,16 @@ namespace Shatterday.EditorTools
                     var names = only.Split(',');
                     m = m.Where(c => names.Any(n => c.name.StartsWith(n))).ToList();
                 }
+                // -sim-tweaks "a|b=1.2;c=0.9": each tweak set runs the whole matrix again (EconomySim.Config.tweak, for tuning)
+                string tweaks = Arg("-sim-tweaks", "");
+                if (tweaks != "")
+                {
+                    var all = new List<EconomySim.Config>();
+                    foreach (var tw in tweaks.Split('|'))
+                        foreach (var c in m)
+                            all.Add(new EconomySim.Config { name = c.name + (tw == "" ? "" : "~" + tw.Replace(';', '+')), difficulty = c.difficulty, strategy = c.strategy, skill = c.skill, seed = c.seed, maxDays = c.maxDays, followsCoach = c.followsCoach, tweak = tw });
+                    m = all;
+                }
                 EconomySim.RunMatrix(m, outDir);
                 CI.Log("SIM done → " + outDir);
             }

@@ -509,7 +509,7 @@ namespace Shatterday.UI
                     if ((kt >> 38) != (_kTarget >> 38)) _targetAt = Time.time;
                     _kTarget = kt;
                     // the live price with today's arrow, as the NEW ORE! card and Mossby's board say it
-                    _target.text = !named ? "" : tool.TargetTooHard ? info.displayName + " — too hard!" : info.displayName + (oreIx >= 0 ? "  ·  " + S.PriceTag(oreIx) : "");
+                    _target.text = !named ? "" : tool.TargetTooHard ? MiningTool.TooHardTag(S, tool.TargetMaterial) : info.displayName + (oreIx >= 0 ? "  ·  " + S.PriceTag(oreIx) : "");
                     _target.style.color = tool.TargetTooHard ? new Color(1f, 0.42f, 0.48f) : (Color)VoxelMaterials.DisplayColor(tool.TargetMaterial);
                 }
             }

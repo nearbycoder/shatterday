@@ -42,6 +42,13 @@ namespace Shatterday.Core
         public bool eventClean;              // it ended without a bonk or a sunburn (Clover's "ride it out" request)
         public bool satRaced;                // the satellite was grabbed inside its race window
         public long salvage;                 // the satellite's hot-salvage bounty, paid on the grab
+        // ── a full pouch (pass 104): better ore pushes the cheapest out; ore that isn't better bounces off ──
+        public int tradeUps;                 // swaps a full pouch made (cheap ore out, better in)
+        public float tossedUnits;            // cheap ore thrown out for better
+        public float lastGainAt;             // shift clock when the pouch last took ore in (or swapped up)
+        public int fxTossOre = -1; public float fxTossUnits;   // the latest swap and spill, for the hit's popup (ShiftController reads and clears them)
+        public int fxLostOre = -1; public float fxLostUnits;
+        public float spillBack;              // bonked-out ore Pip picked back up off the ground
     }
 
     /// <summary>NotToday: a fitting that isn't on Clover's bench this morning. Fitted: today's one fitting is done.</summary>
@@ -327,7 +334,9 @@ namespace Shatterday.Core
             return Data.Upgrade(u.requires)?.name ?? u.requires;
         }
 
-        public long Price(UpgradeDef u) => u.PriceForLevel(Lv(u.id));
+        /// <summary>What the next level costs. The bench's other fittings, once today's is on, cost a rush price
+        /// (<see cref="RushMul"/>).</summary>
+        public long Price(UpgradeDef u) => (long)Math.Round(u.PriceForLevel(Lv(u.id)) * (IsFitting(u) ? RushMul : 1f));
 
         public BuyResult CanBuy(UpgradeDef u)
         {
@@ -335,7 +344,7 @@ namespace Shatterday.Core
             if (!Requirement(u)) return BuyResult.Locked;
             if (IsFitting(u))
             {
-                if (FittedToday) return BuyResult.Fitted;
+                if (FittedTodayId(u.id)) return BuyResult.Fitted;
                 if (!FittingOffer().Contains(u)) return BuyResult.NotToday;
             }
             if (u.group == "garden_systems" && FreeSlot() < 0) return BuyResult.NoSlot;
@@ -350,7 +359,12 @@ namespace Shatterday.Core
             if (r != BuyResult.Ok) return r;
             Spend(Price(u));
             S.SetLevel(u.id, Lv(u.id) + 1);
-            if (IsFitting(u)) { S.fittedDay = S.day; S.fittedId = u.id; }
+            if (IsFitting(u))
+            {
+                S.fittedMore ??= new List<string>();
+                if (FittedToday) S.fittedMore.Add(u.id);
+                else { S.fittedDay = S.day; S.fittedId = u.id; S.fittedMore.Clear(); }
+            }
             if (u.group == "garden_systems") S.slots[FreeSlot()] = u.id;
             CheckPurchaseAchievements(u.id);
             return BuyResult.Ok;
@@ -365,6 +379,19 @@ namespace Shatterday.Core
         public static bool IsFitting(UpgradeDef u) => u != null && (u.group == "tools" || u.group == "suit" || u.group == "teacup");
         public bool FittedToday => S != null && S.fittedDay == S.day && !string.IsNullOrEmpty(S.fittedId);
         public bool OnBenchToday(UpgradeDef u) => IsFitting(u) && FittingOffer().Contains(u);
+
+        // ── a rush job (pass 104): eval20's d5_workbench sat on $3,025 with $150-250 fittings "back on the shelf", and
+        // the bot's mornings had three affordable things left untouched. The morning's first fitting is at the list price;
+        // Clover will fit the bench's others the same morning, at three times the list price, then five: spend now, or
+        // save for the tool. (Step 1, double then triple, made the sim's balanced player win on day 61; step 2 gives 68.) ──
+        /// <summary>Fittings Clover has done this morning (0 before the first).</summary>
+        public int FitsToday => FittedToday ? 1 + (S.fittedMore?.Count ?? 0) : 0;
+        public bool FittedTodayId(string id) => FittedToday && (S.fittedId == id || (S.fittedMore != null && S.fittedMore.Contains(id)));
+        /// <summary>The price multiplier on a fitting right now: 1 for the morning's first, then 3, then 5.</summary>
+        public float RushMul => 1f + FitsToday * RushStep;
+        public const float RushStepDefault = 2f;
+        /// <summary>Only the economy sim's tuning tweaks (EconomySim.Config.tweak) change these; the game keeps the defaults.</summary>
+        public static bool SimNoTradeUp; public static float RushStep = RushStepDefault;
 
         readonly List<UpgradeDef> _fitOffer = new List<UpgradeDef>(3);
         int _fitDay = -1, _fitSeed; SaveState _fitFor;
@@ -754,10 +781,87 @@ namespace Shatterday.Core
             return n;
         }
 
+        // ── what trouble costs (pass 104). Eval20: "bonks and sun exposure cost something the player feels (dropped ore
+        // you can see ...)". A bonk knocks a real share of the pouch out onto the ground (SpilledOre: grab it back
+        // before it fades), and the sneeze's sun burns air five times as fast. ──
+        /// <summary>Share of the pouch (by slots) one bonk knocks out, from its most valuable ore.</summary>
+        public const float BonkSpillShare = 0.15f;
+        /// <summary>Extra air burned a second in the sun sneeze's open sun (on top of breathing: 5× in all).</summary>
+        public const float SunBurnDrain = 4f;
+        /// <summary>Spilled ore lies on the ground this long before it fades away.</summary>
+        public const float SpillSeconds = 12f;
+
+        /// <summary>Units of <paramref name="ore"/> a bonk knocks out of the pouch: a share of the whole pouch, at least 3.</summary>
+        public float BonkSpillUnits(int ore)
+        {
+            if (Shift == null || ore < 0) return 0f;
+            float want = Mathf.Max(3f, Mathf.Round(CargoUsed() * BonkSpillShare * SquishMul(ore)));
+            return Mathf.Min(Mathf.Floor(Shift.cargo[ore]), want);
+        }
+
+        /// <summary>Spilled ore picked back up off the ground: straight back into the pouch.</summary>
+        public float RecoverSpill(int ore, float units)
+        {
+            if (Shift == null) return 0f;
+            float got = CollectOre(ore, units, false);
+            Shift.spillBack += got;
+            Shift.bonkOre = Mathf.Max(0f, Shift.bonkOre - got);
+            return got;
+        }
+
         /// <summary>Cutting it fine pays: a load brought home on the last fifth of the air earns a fifth more ore
         /// (Clover's "danger money"), so pushing your luck out in the rich ground is worth the risk.</summary>
         public const float CloseCallAir = 0.2f, CloseCallBonus = 0.2f;
         public bool CloseCallNow => Shift != null && Shift.air > 0f && Shift.air < Shift.airMax * CloseCallAir;
+
+        // ── a full pouch (pass 104) ──
+        // Eval20: "The pouch, not air, ends almost every shift ... with 28-76 s of air left", and digging on into a full
+        // pouch did nothing you could see. Now a full pouch is a choice: ore worth more a slot than the cheapest in the
+        // pouch pushes that out (you watch the Pebblite tumble out as the Starjam goes in), and ore that isn't better
+        // bounces off. A good day ends with a pouch of the best you could reach and the air running out.
+        /// <summary>A swap needs the new ore to be worth this much more a slot (no churn between two near-equal ores).</summary>
+        public const float TradeUpMargin = 1.15f;
+
+        /// <summary>What one pouch slot of an ore sells for today: its price times how many units squeeze into a slot.</summary>
+        public float SlotValue(int ore) => Price(ore) * SquishMul(ore);
+
+        /// <summary>The cheapest ore in the pouch by slot value, or -1 when the pouch is empty.</summary>
+        public int CheapestInPouch()
+        {
+            if (Shift == null) return -1;
+            int worst = -1; float wv = float.MaxValue;
+            for (int i = 0; i < OreCount; i++)
+                if (Shift.cargo[i] > 0.01f) { float v = SlotValue(i); if (v < wv) { wv = v; worst = i; } }
+            return worst;
+        }
+
+        /// <summary>True if a full pouch would take <paramref name="ore"/> in, swapping the cheapest out.</summary>
+        public bool WouldTradeUp(int ore)
+        {
+            int w = CheapestInPouch();
+            return w >= 0 && w != ore && SlotValue(ore) > SlotValue(w) * TradeUpMargin;
+        }
+
+        /// <summary>Swaps cheap ore out of a full pouch for up to <paramref name="units"/> of a better one. Returns the units taken in.</summary>
+        float TradeUp(int ore, float units)
+        {
+            if (SimNoTradeUp) return 0f;
+            var sh = Shift;
+            float got = 0f, sq = SquishMul(ore);
+            for (int guard = 0; guard < OreCount && units > 0.01f; guard++)
+            {
+                int worst = CheapestInPouch();
+                if (worst < 0 || worst == ore || SlotValue(ore) <= SlotValue(worst) * TradeUpMargin) break;
+                float sw = SquishMul(worst);
+                float slots = Mathf.Min(units / sq, sh.cargo[worst] / sw);
+                if (slots <= 0f) break;
+                float toss = slots * sw, add = slots * sq;
+                sh.cargo[worst] -= toss; sh.lost[worst] += toss; sh.tossedUnits += toss;
+                sh.cargo[ore] += add; got += add; units -= add;
+                sh.tradeUps++; sh.fxTossOre = worst; sh.fxTossUnits += toss;
+            }
+            return got;
+        }
 
         /// <summary>Adds dug ore to cargo (overflow → hold → lost). Returns units actually kept.</summary>
         public float CollectOre(int ore, float units, bool fromAutomation)
@@ -771,6 +875,10 @@ namespace Shatterday.Core
                 float space = Mathf.Max(0, CargoCapacity - CargoUsed()) * squish;
                 float take = Mathf.Min(space, units);
                 sh.cargo[ore] += take; kept += take; units -= take;
+                // a full pouch trades up: ore worth more a slot pushes the cheapest out (pass 104)
+                if (units > 0.01f) { float up = TradeUp(ore, units); kept += up; units -= up; }
+                if (kept > 0.01f) sh.lastGainAt = sh.elapsed;
+                if (units > 0.01f) { sh.fxLostOre = ore; sh.fxLostUnits += units; }
             }
             if (units > 0 && HoldCapacity > 0)
             {

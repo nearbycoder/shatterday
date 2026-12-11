@@ -37,6 +37,38 @@ namespace Shatterday.Testing
             public int maxDays = 140;
             public float dt = 0.05f;
             public bool followsCoach;   // does what Clover's hub advice says (Coach.AdviceTip) when it shows up
+            public string tweak = "";   // tuning knobs for this run only ("notrade;rush=2;latecannon=0.9", SimCI -sim-tweaks)
+        }
+
+        /// <summary>
+        /// Tuning knobs (pass 104), so one editor run can A/B a change: notrade, rush=&lt;step&gt;, cannon=&lt;mul&gt; (all
+        /// cannons' damage), latecannon=&lt;mul&gt; (cannons from $75k), ore=&lt;mul&gt; (ore prices), buddy=&lt;mul&gt;,
+        /// tool:&lt;id&gt;=&lt;price&gt;, slot=&lt;mul&gt;, tough.dig / tough.air / tough.price=&lt;value&gt;.
+        /// </summary>
+        static void ApplyTweaks(GameData d, string tweak)
+        {
+            GameSession.SimNoTradeUp = false; GameSession.RushStep = GameSession.RushStepDefault;
+            if (string.IsNullOrEmpty(tweak)) return;
+            foreach (var kv in tweak.Split(';'))
+            {
+                var parts = kv.Split('=');
+                string k = parts[0].Trim();
+                float v = parts.Length > 1 ? float.Parse(parts[1], CultureInfo.InvariantCulture) : 1f;
+                if (k == "notrade") GameSession.SimNoTradeUp = true;
+                else if (k == "rush") GameSession.RushStep = v;
+                else if (k == "cannon") foreach (var c in d.cannons) c.damage *= v;
+                else if (k == "latecannon") { foreach (var c in d.cannons) if (c.price >= 75000) c.damage *= v; }
+                else if (k == "ore") foreach (var o in d.ores) o.usual *= v;
+                else if (k == "buddy") { d.buddies.digger.damage *= v; d.buddies.prospector.damage *= v; }
+                else if (k == "slot") for (int i = 0; i < d.slots.Length; i++) d.slots[i] = (long)(d.slots[i] * v);
+                else if (k.StartsWith("tool:")) { var t = d.Tool(k.Substring(5)); if (t != null) t.price = (long)v; }
+                else if (k.StartsWith("tough."))
+                {
+                    var t = d.Difficulty("tough");
+                    if (k == "tough.dig") t.digMul = v; else if (k == "tough.air") t.airMul = v; else if (k == "tough.price") t.priceMul = v;
+                }
+                else Debug.LogWarning($"[SHATTERDAY] sim: unknown tweak {k}");
+            }
         }
 
         public class Result
@@ -86,7 +118,9 @@ namespace Shatterday.Testing
             csv = new StringBuilder();
             csv.AppendLine("day,money,earnedToday,spentToday,tool,toolRate,air,cargoCap,shiftSec,tMine,tMove,tIdle,tReturn,handDug,autoDug,oreUnits,lostUnits,cargoFullAt,rubble,sales,request,reqDone,reqReward,destroyedPct,blackout,purchases");
 
-            s = new GameSession(GameData.Load());
+            var data = GameData.Load();
+            ApplyTweaks(data, cfg.tweak);
+            s = new GameSession(data);
             s.NewGame(cfg.difficulty, cfg.seed);
             var go = new GameObject("SimWorld") { hideFlags = HideFlags.HideAndDontSave };
             w = go.AddComponent<VoxelWorld>();
@@ -97,7 +131,7 @@ namespace Shatterday.Testing
                 var dir = site.Dir;
                 var p = w.SurfacePoint(dir);
                 AsteroidGenerator.StampPad(w, p, dir.normalized, WorldBuilder.PadRadius);
-                AsteroidGenerator.ThinOreNear(w, p);
+                AsteroidGenerator.ThinOreNear(w, p, most: WorldBuilder.ThinMost(s.Data, site));
                 s.S.pads.Add(p + dir.normalized * 0.5f);
                 s.S.padUps.Add(dir.normalized);
             }
@@ -588,6 +622,9 @@ namespace Shatterday.Testing
             float margin = Mathf.Lerp(9f, 2.5f, cfg.skill);   // seconds of air a player keeps in reserve
             float speed = 5.2f * s.MoveMul * 0.7f;
             var req = s.S.activeRequest;
+            // the day's trouble (pass 104): the sim used to skip events. A careful player shelters; the rest get caught
+            string trouble = s.PlannedEvent();
+            float troubleAt = trouble != "" ? Mathf.Max(18f, sh.airMax * 0.3f) : -1f;
 
             while (true)
             {
@@ -598,6 +635,7 @@ namespace Shatterday.Testing
                 auto.simPipMining = false;
 
                 if (cargoFullAt < 0 && s.CargoUsed() >= s.CargoCapacity - 0.5f) cargoFullAt = t;
+                if (troubleAt > 0f && t >= troubleAt) { Trouble(trouble); troubleAt = -1f; }
 
                 float distHome = Vector3.Distance(pos, board);
                 if (!returning)
@@ -751,6 +789,42 @@ namespace Shatterday.Testing
             SimWorldCurios(site, sh);
             var sum = s.EndShift();
             return sum;
+        }
+
+        /// <summary>
+        /// The day's trouble, priced by skill (pass 104). ShiftEvents plays it in the game: a pebble shower bonks a player
+        /// caught in the open (4 s of air and GameSession.BonkSpillUnits of the best ore, some scooped back up), and the
+        /// sun sneeze burns GameSession.SunBurnDrain extra air a second on an exposed one for its 7 s. A careful player
+        /// (skill 0.85) gets caught about a fifth as often as a novice (0.4).
+        /// </summary>
+        void Trouble(string kind)
+        {
+            var sh = s.Shift;
+            var erng = new System.Random(cfg.seed * 31 + s.S.day * 977);
+            s.RecordEvent(kind);
+            s.S.SetFlag(kind == "PebbleShower" ? "evt_met_pebble" : kind == "Satellite" ? "evt_met_satellite" : "evt_met_sneeze");
+            float caught = Mathf.Clamp01((1f - cfg.skill) * 1.3f);
+            if (kind == "SunSneeze")
+            {
+                float burn = GameSession.SunBurnDrain * 7f * caught;
+                sh.air -= burn; sh.sunAir += burn;
+            }
+            else if (kind == "PebbleShower")
+            {
+                int bonks = (int)(caught * 2.4f + (float)erng.NextDouble());
+                for (int b = 0; b < bonks; b++)
+                {
+                    sh.air = Mathf.Max(0.5f, sh.air - 4f); sh.bonks++; sh.bonkAir += 4f;
+                    int best = -1; float bv = 0f;
+                    for (int i = 0; i < s.OreCount; i++) if (sh.cargo[i] >= 1f) { float v = sh.cargo[i] * s.Price(i); if (v > bv) { bv = v; best = i; } }
+                    if (best < 0) continue;
+                    float knocked = s.BonkSpillUnits(best);
+                    sh.cargo[best] -= knocked; sh.bonkOre += knocked;
+                    // a careful player runs back for the spilled gems before they fade
+                    s.RecoverSpill(best, knocked * cfg.skill * 0.8f);
+                }
+            }
+            Trace($"trouble {kind}: caught {caught:0.00}, air {sh.air:0}, bonks {sh.bonks}, sun {sh.sunAir:0}");
         }
 
         /// <summary>

@@ -821,7 +821,12 @@ namespace Shatterday.UI
             var offer = S.FittingOffer();
             if (offer.Count == 0) return;
             bool fitted = S.FittedToday;
-            Section(fitted ? "Today's fitting · done! Three new ones tomorrow" : "Today's fitting · Clover fits one a morning: pick one");
+            // pass 104: once the morning's fitting is on, Clover will rush the others at ×3, then ×5 (eval20's
+            // d5_workbench: $3,025 in hand and two $150-250 fittings "back on the shelf")
+            int rushLeft = 0; foreach (var o in offer) if (!S.FittedTodayId(o.id) && S.Lv(o.id) < o.maxLevel) rushLeft++;
+            Section(!fitted ? "Today's fitting · Clover fits one a morning at list price: pick one"
+                  : rushLeft > 0 ? $"Today's fitting · done! A rush job on another costs ×{S.RushMul:0}"
+                  : "Today's fittings · all done! Three new ones tomorrow");
             var row = El("row", _modalBody);
             row.style.flexWrap = Wrap.Wrap;
             row.style.alignItems = Align.Stretch;
@@ -829,8 +834,8 @@ namespace Shatterday.UI
             {
                 var u = offer[i];
                 var st = S.CanBuy(u);
-                bool mine = fitted && S.S.fittedId == u.id;
-                var card = El("card col" + (mine ? " selected" : st == BuyResult.Ok ? " affordable" : fitted ? " locked" : ""), row);
+                bool mine = S.FittedTodayId(u.id);
+                var card = El("card col" + (mine ? " selected" : st == BuyResult.Ok ? " affordable" : ""), row);
                 card.style.flexGrow = 1; card.style.flexShrink = 1; card.style.flexBasis = 0; card.style.minWidth = 200;
                 if (i < offer.Count - 1) card.style.marginRight = 8;
                 Text(u.group == "tools" ? "TOOLS" : u.group == "suit" ? "SUIT" : "TEACUP", "tiny gold", card, true);
@@ -838,10 +843,10 @@ namespace Shatterday.UI
                 var e = Text(mine ? u.desc : FitEffect(u), "small", card);
                 e.style.whiteSpace = WhiteSpace.Normal;
                 e.style.flexGrow = 1;
-                if (mine) { Text("Fitted today", "h3 teal", card, true); continue; }
-                if (fitted) { Text("Back on the shelf", "tiny", card); continue; }
+                if (mine) { Text(S.S.fittedId == u.id ? "Fitted today" : "Rushed today", "h3 teal", card, true); continue; }
+                if (st == BuyResult.Maxed) { Text("MAX", "h3 teal", card, true); continue; }
                 var id = u.id; var nm = u.name;
-                var b = Btn(Money(S.Price(u)), () =>
+                var b = Btn(fitted ? $"Rush ×{S.RushMul:0} · {Money(S.Price(u))}" : Money(S.Price(u)), () =>
                 {
                     string what = $"{nm}: {FitEffect(S.Data.Upgrade(id))}";
                     Bought(S.Buy(id), what);

@@ -77,6 +77,41 @@ namespace Shatterday.Player
         public const float MoonmilkPopCooldown = 1.5f;
         public const float MoonmilkPopRadius = 2.4f;
 
+        // ── "too hard" says what will break it (pass 104). Eval20 d1_s018: "Starjam: too hard!" on day 1, with nothing
+        // to say what would cut it. The crosshair tag and the blocked-hit alert name the tool, and its price until
+        // it's owned. ──
+        static string[] _tagCache; static int _tagTier = -1, _tagOwned = -1;
+
+        /// <summary>The crosshair's short tag on rock the tool in hand can't cut: "Starjam · needs the Twirly Drill ($800)".
+        /// Cached per material and tool, so the HUD's per-frame read allocates nothing.</summary>
+        public static string TooHardTag(GameSession s, byte mat)
+        {
+            int owned = s.S.toolsOwned.Count;
+            if (_tagCache == null || _tagTier != s.ToolTier || _tagOwned != owned)
+            {
+                _tagCache = new string[VoxelMaterials.MaxMaterials]; _tagTier = s.ToolTier; _tagOwned = owned;
+            }
+            if (mat >= _tagCache.Length) return "too hard!";
+            return _tagCache[mat] ??= Needs(s, mat, false);
+        }
+
+        /// <summary>The longer alert for a swing that bounced off: "Starjam is too hard for the Pebble Pick: the Twirly Drill ($800 at the Workbench) cuts it."</summary>
+        public static string TooHardLine(GameSession s, byte mat) => Needs(s, mat, true);
+
+        static string Needs(GameSession s, byte mat, bool line)
+        {
+            var info = VoxelMaterials.Get(mat);
+            ToolDef need = null;
+            foreach (var t in s.Data.tools) if (t.tier >= info.hardness) { need = t; break; }
+            string name = info.displayName;
+            if (need == null) return line ? $"{name} is too hard for any tool!" : $"{name} · too hard!";
+            bool own = s.Owns(need.id);
+            if (line)
+                return own ? $"{name} is too hard for the {s.CurrentTool.name}: switch to the {need.name} at the Workbench."
+                           : $"{name} is too hard for the {s.CurrentTool.name}: the {need.name} ({GameSession.PriceText(need.price)} at the Workbench) cuts it.";
+            return own ? $"{name} · needs the {need.name}" : $"{name} · needs the {need.name} ({GameSession.PriceText(need.price)})";
+        }
+
         /// <summary>True while the reticle rests on the landing pad (nothing to dig there).</summary>
         public bool OnPad { get; private set; }
 

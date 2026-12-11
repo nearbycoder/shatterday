@@ -448,18 +448,15 @@ namespace Shatterday.Game
             string spill = "";
             if (best >= 0)
             {
-                float knocked = Mathf.Min(BonkOre, Mathf.Floor(sh.cargo[best]));
+                // a real share of the pouch (pass 104: GameSession.BonkSpillUnits), and it lands round Pip's feet as
+                // glowing clumps you can scoop back up before they fade (TroubleCosts)
+                float knocked = session.BonkSpillUnits(best);
                 sh.cargo[best] -= knocked;
                 sh.bonkOre += knocked;
                 Color32 oc = VoxelMaterials.DisplayColor(session.MaterialOfOre(best));
-                // the gems tumble out of the pouch and land round Pip's feet, where they're lost in the dust
                 var side = Vector3.ProjectOnPlane(pc - at, pip.Up);
                 side = side.sqrMagnitude > 0.01f ? side.normalized : Vector3.ProjectOnPlane(pip.transform.forward, pip.Up).normalized;
-                for (int g = 0; g < 3; g++)
-                {
-                    var land = pip.transform.position + (Quaternion.AngleAxis(-50f + 50f * g, pip.Up) * side) * Random.Range(1.6f, 2.8f);
-                    FX.Gems(pc + pip.Up * 0.3f, land, pip.Up, oc, 4);
-                }
+                if (shift.Costs) shift.Costs.Drop(pip.transform.position, pip.Up, side, best, knocked);
                 FX.Debris(pc + pip.Up * 0.4f, pip.Up, oc, 12, 4.5f, 0.2f);
                 spill = $" · −{knocked:0} {session.Data.ores[best].name}";
             }
@@ -499,7 +496,7 @@ namespace Shatterday.Game
             float burst = Mathf.Clamp01(k * 6f) * Mathf.Clamp01((1f - k) * 3f);
             SunPulse(1f + burst * 0.1f, burst);   // hot and orange, but you can still see where you're going
             if (SunBillboard.Instance) { SunBillboard.Instance.Inhale = 0f; SunBillboard.Instance.Burst = Mathf.Max(burst, 0.35f); }
-            AirDrain = Sheltered ? 0f : 3f;
+            AirDrain = Sheltered ? 0f : GameSession.SunBurnDrain;
             if (session.Shift != null) session.Shift.sunAir += AirDrain * Time.deltaTime;
             Heat(Mathf.Max(burst, 0.3f) * (Sheltered ? 0.5f : 1f));
             if (!Sheltered) _exposedDuringActive = true;
