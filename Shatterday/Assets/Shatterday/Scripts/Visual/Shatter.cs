@@ -81,11 +81,13 @@ namespace Shatterday.Visual
                 motion[k] = s.Motion(b.center, faceDir, R, 1f);
                 if (k == 0)
                 {
-                    // the face's boulder: first to go, drifting out slowly and only rolling about the face direction, so
-                    // the Grumble keeps looking at you as it leaves; it crumbles last
+                    // the face's boulder: first to go, rising up out of the middle (so the light behind it shows) and
+                    // only rolling about the face direction, so the Grumble keeps looking at you, grinning, as it leaves.
+                    // Up, not out at the lens: the camera drifts in to 62 m for the pebble, and a boulder thrown at it
+                    // filled the frame with rock (pass 96's first build)
                     var m = motion[0];
                     m.delay = 0.02f;
-                    m.v = m.v.normalized * 4.5f;
+                    m.v = (FaceMid(faceDir) * 0.25f + Vector3.up).normalized * 10f;
                     m.axis = (FaceMid(faceDir) + Random.insideUnitSphere * 0.25f).normalized;
                     m.spin = 7f * (R() < 0.5f ? -1f : 1f);
                     m.crumble = 3.4f;
@@ -157,7 +159,9 @@ namespace Shatterday.Visual
                 c0 = c,
                 // the break runs as a wave from the face round to the back of the Grumble
                 delay = (1f - Vector3.Dot(dir, faceDir)) * 0.22f + R() * 0.08f,
-                v = (dir * Mathf.Lerp(6f, 13f, R()) + Random.insideUnitSphere * 2f) * speedMul,
+                // (fast: at 6-13 m/s the shards had barely parted 2 s in, and the ending read as "bulging orange lumps",
+                // eval19 20a/20b; now the gaps open metres wide in the first second and let the core's light out)
+                v = (dir * Mathf.Lerp(16f, 27f, R()) + Random.insideUnitSphere * 3f) * speedMul,
                 axis = axis.sqrMagnitude < 1e-3f ? Vector3.up : axis.normalized,
                 spin = Mathf.Lerp(6f, 22f, R()),
                 puff = R() * 0.4f,
@@ -184,7 +188,7 @@ namespace Shatterday.Visual
                 float tt = t - p.delay;
                 if (tt <= 0f) continue;
                 // a sharp kick that eases into a slow drift
-                var c = p.c0 + p.v * ((1f - Mathf.Exp(-tt * 0.7f)) / 0.7f);
+                var c = p.c0 + p.v * ((1f - Mathf.Exp(-tt * 0.55f)) / 0.55f);
                 var q = Quaternion.AngleAxis(p.spin * tt, p.axis);
                 // then each piece crumbles to dust, shrinking round its own centre (a shard's pivot is the
                 // asteroid's origin, so scaling the transform alone slid it across the sky as it shrank)

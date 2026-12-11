@@ -59,35 +59,33 @@ namespace Shatterday.UI
 
             var col = El(null, this);
             col.style.flexGrow = 1; col.style.flexShrink = 1; col.style.marginLeft = 18; col.style.justifyContent = Justify.Center;
+            // one story, in cracks (pass 96): every crack knocks a chunk off the rim the next morning. The heading said
+            // "A chunk breaks off at dawn!" over "No chunks knocked off it so far", and "5 of 14 cracks" sat beside
+            // "4 chunks knocked off" (eval19)
             string head, body;
-            int taken = v.bitesTaken, pending = v.bitesPending;
+            int taken = v.bitesTaken, pending = v.bitesPending, cracks = taken + pending;
+            int total = GrumbleCracks.Thresholds.Length;
             if (pending > 0)
             {
-                head = pending == 1 ? "A chunk breaks off at dawn!" : $"{pending} chunks break off at dawn!";
-                body = $"Today's digging cracked the Grumble. {Chunks(taken)} knocked off it so far: look out of the Turnip's window tomorrow.";
+                head = pending == 1 ? $"Crack {cracks}! A chunk breaks off at dawn" : $"Cracks {taken + 1}-{cracks}! {pending} chunks break off at dawn";
+                body = $"Every crack knocks a chunk off the Grumble's rim. Look up through the Turnip's dome in the morning. ({cracks} of {total} cracks)";
             }
             else if (v.next.Count > 0)
             {
-                head = $"Next chunk: {v.nextProgress * 100f:0}% loose";
-                body = $"{Chunks(taken)} knocked off so far. Every crack breaks another one off the rim.";
+                head = $"Crack {cracks + 1}: {v.nextProgress * 100f:0}% of the way";
+                body = cracks == 0 ? "Dig, and the Grumble cracks: every crack knocks a chunk off its rim."
+                    : $"{cracks} of {total} cracks so far, each a chunk off the rim. The next one breaks off the dotted ring.";
             }
             else
             {
-                head = "Every chunk is off!";
-                body = $"{Chunks(taken)} knocked off. Keep digging the Grumble down to a pebble.";
+                head = "Every crack is open!";
+                body = $"All {total} chunks are off. Keep digging the Grumble down to a pebble.";
             }
             var h = Text(head, null, col, true);
             h.style.fontSize = 24; h.style.color = new Color(1f, 0.79f, 0.24f); h.style.whiteSpace = WhiteSpace.Normal;
             var b = Text(body, null, col);
             b.style.fontSize = 17; b.style.color = new Color(0.96f, 0.94f, 0.89f, 0.85f); b.style.whiteSpace = WhiteSpace.Normal; b.style.marginTop = 4;
-            if (v.scars.Count > 0)
-            {
-                var k = Text("Dark rings: where your digging went (drawn big).", null, col);
-                k.style.fontSize = 14; k.style.color = new Color(0.96f, 0.94f, 0.89f, 0.6f); k.style.marginTop = 4; k.style.whiteSpace = WhiteSpace.Normal;
-            }
         }
-
-        static string Chunks(int n) => n == 0 ? "No chunks" : n == 1 ? "1 chunk" : $"{n} chunks";
 
         static void Round(VisualElement e, float r)
         {

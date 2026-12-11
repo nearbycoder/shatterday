@@ -227,7 +227,10 @@ namespace Shatterday.Game
             {
                 int was = Session.S.cracksSeen;
                 Session.S.cracksSeen = cracks;
-                Session.Notify("NEW CRACK!", $"The Grumble's face has cracked: {cracks} of {GrumbleCracks.Thresholds.Length}");
+                // (one story for cracks and chunks: every crack knocks a chunk off the rim, pass 96)
+                int len = GrumbleCracks.Thresholds.Length;
+                Session.Notify("NEW CRACK!", cracks - was > 1 ? $"Cracks {was + 1}-{cracks} of {len}: {cracks - was} chunks broke off!"
+                                                              : $"Crack {cracks} of {len}: a chunk broke off!");
                 StartCoroutine(CrackBeat(was));
             }
         }
@@ -240,21 +243,58 @@ namespace Shatterday.Game
             yield return new WaitForSecondsRealtime(0.5f);
             if (Current != Mode.Hub || !Diorama.Built || !Face) { Debug.Log($"[SHATTERDAY] crack beat skipped: mode {Current}, room {Diorama.Built}"); yield break; }
             Diorama.View(null, out var p, out _, out _);
-            var look = Face.transform.position;
+            // (pass 96) up a little and zoomed in on the face hanging in the dome, so the chunk that breaks off the
+            // outline fills a good part of the frame
+            if (_hubFov <= 0f) _hubFov = Cam.fieldOfView;
+            p += Vector3.up * 1.2f;
+            var look = World.SurfacePoint(GrumbleSculpt.Dir(0f, 6f));
             HubCam.SetRoomGoal(p, Vector3.Lerp(p, look, 0.08f), Vector3.zero, false);
             Hub.Cinematic(true);
+            StartCoroutine(BeatZoom(_hubFov * 0.58f));
             yield return new WaitForSecondsRealtime(0.7f);
             if (Current != Mode.Hub) { Hub.Cinematic(false); yield break; }
             Cracks.Reveal(from);
+            // the Grumble winces as the crack tears, then glares at the Turnip over the hole
+            Face.Beat(GrumbleFace.Mood.Ouch, 1.7f);
             Sfx.Play("grumble_rumble", 0.9f, 1.1f);
             // ...and the crack takes a bite out of the rim, the boulder left hanging beside the notch
             if (Bites.Carve(Session, GrumbleCracks.StageFor(Session.Destroyed01)) > 0) Sfx.Play("rock_crumble", 1f, 0.55f);
             Sfx.Play("rock_crumble", 0.8f, 0.8f);
             yield return new WaitForSecondsRealtime(GrumbleCracks.RevealSeconds * 0.4f);
             Sfx.Play("rock_crumble", 0.7f, 0.65f);
-            yield return new WaitForSecondsRealtime(GrumbleCracks.RevealSeconds * 0.6f + 1.1f);
+            yield return new WaitForSecondsRealtime(GrumbleCracks.RevealSeconds * 0.6f);
+            Face.Beat(GrumbleFace.Mood.Glare, 3.5f);
+            yield return new WaitForSecondsRealtime(0.5f);
+            _beatZoom = false;
+            yield return new WaitForSecondsRealtime(0.6f);
             Hub.Cinematic(false);
             if (Current == Mode.Hub && Diorama.Built && !Diorama.Focused) FocusStation(null);
+        }
+
+        float _hubFov;
+        bool _beatZoom;
+
+        /// <summary>The crack beat's zoom: eases the hub lens in to <paramref name="to"/>° and holds it until the beat
+        /// clears <see cref="_beatZoom"/>, then eases back out. Leaving the hub, or anything else taking the camera
+        /// (the hub camera switched off), puts the lens straight back.</summary>
+        System.Collections.IEnumerator BeatZoom(float to)
+        {
+            _beatZoom = true;
+            float from = Cam.fieldOfView;
+            bool Lost() => Current != Mode.Hub || !HubCam.enabled;
+            for (float t = 0f; _beatZoom; t += Time.unscaledDeltaTime)
+            {
+                if (Lost()) { _beatZoom = false; Cam.fieldOfView = _hubFov; yield break; }
+                Cam.fieldOfView = Mathf.Lerp(from, to, Mathf.SmoothStep(0f, 1f, t / 0.9f));
+                yield return null;
+            }
+            from = Cam.fieldOfView;
+            for (float t = 0f; t < 0.6f && !Lost(); t += Time.unscaledDeltaTime)
+            {
+                Cam.fieldOfView = Mathf.Lerp(from, _hubFov, Mathf.SmoothStep(0f, 1f, t / 0.6f));
+                yield return null;
+            }
+            Cam.fieldOfView = _hubFov;
         }
 
         /// <summary>Point the hub camera at a station prop (null = whole room) and send Pip over.</summary>
@@ -318,15 +358,21 @@ namespace Shatterday.Game
             HubCam.SetFinaleOrbit();
             var c = World.Center;
             const float R = 56f;
-            // 1) the last of the Grumble shudders, and cracks of light run across it
+            // 1) the last of the Grumble shudders: every crack left tears open and flares white-hot, the light inside
+            // pouring out of them, and the Grumble panics
             Sfx.Play("grumble_rumble", 1f, 0.8f);
-            for (int i = 0; i < 16; i++)
+            Face.Beat(GrumbleFace.Mood.Panic, 3f);
+            Cracks.TearAll();
+            for (int i = 0; i < 12; i++)
             {
+                Cracks.Flare((i + 1) / 12f);
                 var d = UnityEngine.Random.onUnitSphere;
                 FX.Flash(c + d * R * UnityEngine.Random.Range(0.25f, 0.8f), new Color(1f, 0.82f, 0.5f, 1f), UnityEngine.Random.Range(9f, 18f), 0.4f);
                 if (i % 4 == 0) Sfx.Play("rock_crumble", 0.6f, UnityEngine.Random.Range(0.7f, 0.9f));
-                yield return new WaitForSecondsRealtime(0.09f);
+                yield return new WaitForSecondsRealtime(0.08f);
             }
+            // ...and it's free: the face grins as its boulder flies off
+            Face.Beat(GrumbleFace.Mood.Happy, 600f);
             // 2) SHATTER: a white flash, shock rings, and it's gone
             FX.Flash(c, new Color(1f, 0.96f, 0.86f, 1f), 260f, 0.7f);
             for (int k = 0; k < 3; k++) FX.Ring(c, UnityEngine.Random.onUnitSphere, 60f + k * 30f, new Color(1f, 0.9f, 0.75f, 0.7f), 56);
@@ -341,7 +387,7 @@ namespace Shatterday.Game
             var shards = World.BuildShards(seeds);
             _shatter = Shatter.Begin(shards, seeds, World, Face, c, GrumbleFace.FaceDir);
             Cracks.gameObject.SetActive(false);
-            FX.Flash(c, new Color(1f, 0.8f, 0.45f, 1f), 150f, 2.8f);
+            FX.Flash(c, new Color(1f, 0.9f, 0.7f, 1f), 150f, 2.8f);   // (pass 96: whiter, the light through the gaps)
             FX.Flash(c, new Color(1f, 0.95f, 0.8f, 1f), 70f, 3.6f);
             _finale = Finale.Burst(transform, c, R);
             Sfx.Music("victory_festival");
@@ -374,7 +420,8 @@ namespace Shatterday.Game
             Mats.Terrain.SetFloat(CullId, 2f);
             Shader.SetGlobalColor(CapGlowId, Color.clear);
             if (World) World.RebuildSurface();
-            if (Cracks) Cracks.gameObject.SetActive(true);
+            if (Cracks) { Cracks.Flare(0f); Cracks.gameObject.SetActive(true); }
+            if (Face) Face.Beat(GrumbleFace.Mood.None, 0f);
             if (_finale) Destroy(_finale.gameObject);
             _finale = null;
             FinalePlaying = false;
