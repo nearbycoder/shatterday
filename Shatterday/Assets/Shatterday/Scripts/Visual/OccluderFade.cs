@@ -42,6 +42,13 @@ namespace Shatterday.Visual
         readonly MaterialPropertyBlock _mpb = new MaterialPropertyBlock();
 
         public float minFade = 0.22f;
+        /// <summary>Anything upright within this many metres of the lens and ahead of it goes too, on the line to the
+        /// subject or not (0 = off). The beacon pole and the lander's hull sat in the frame's edge as big blurred slabs
+        /// (eval18 12b_pebble_shower, 13_sneeze_warning, 14_sneeze_active). Flat things (the pad ring) stay.</summary>
+        public float nearLens;
+        /// <summary>How far short of the subject a line must enter a thin thing (under a metre across) for it to count as
+        /// in the way; wide things keep 1.2 m. 1.2 everywhere (the hub) unless set.</summary>
+        public float thinGraze = 1.2f;
 
         public void Register(Transform root)
         {
@@ -95,15 +102,27 @@ namespace Shatterday.Visual
                         var t = r.transform;
                         var lb = r.localBounds;
                         float sc = Mathf.Max(1e-4f, Mathf.Min(Mathf.Abs(t.lossyScale.x), Mathf.Min(Mathf.Abs(t.lossyScale.y), Mathf.Abs(t.lossyScale.z))));
-                        lb.Expand(radius * 2f / sc);
                         var lo = t.InverseTransformPoint(cam);
+                        // sizes in metres, smallest to largest: a disc (the pad ring) is thin one way and wide two ways
+                        var ext = lb.size * sc;
+                        float e0 = Mathf.Min(ext.x, Mathf.Min(ext.y, ext.z)), e2 = Mathf.Max(ext.x, Mathf.Max(ext.y, ext.z));
+                        float e1 = ext.x + ext.y + ext.z - e0 - e2;
+                        bool disc = e0 < 0.3f && e1 > 2f;
+                        if (nearLens > 0f && !disc && e2 > 0.6f && lb.SqrDistance(lo) * sc * sc < nearLens * nearLens
+                            && Vector3.Dot(t.TransformPoint(lb.center) - cam, seg) > 0f)
+                        { block = true; near = true; break; }
+                        // grazing allowance: a body as wide as the Teacup only blocks if the line enters it 1.2 m short
+                        // of the subject; a thin pole right beside Pip still cuts across Pip (eval18 bot d2_s037: the
+                        // beacon and its pennant over Pip at the foot of the pad)
+                        float graze = e0 < 1f ? thinGraze : 1.2f;
+                        lb.Expand(radius * 2f / sc);
                         var lseg = t.InverseTransformPoint(focus) - lo;
                         float llen = lseg.magnitude;
                         bool inside = lb.Contains(lo);
                         float d = 0f;
                         // (entering the box in the last 1.2 m before the focus is grazing a corner, not hiding it:
                         // Pip at the foot of the Teacup's ramp ghosted the whole lander beside it, eval17 04_on_pad)
-                        if (inside || (llen > 1e-4f && lb.IntersectRay(new Ray(lo, lseg / llen), out d) && (d *= len / llen) < len - 1.2f))
+                        if (inside || (llen > 1e-4f && lb.IntersectRay(new Ray(lo, lseg / llen), out d) && (d *= len / llen) < len - graze))
                         {
                             block = true;
                             // right in front of the lens, even a faint ghost washes the whole frame out: all but vanish
