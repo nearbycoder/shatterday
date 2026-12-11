@@ -6,10 +6,11 @@ using UnityEngine;
 namespace Shatterday.Visual
 {
     /// <summary>
-    /// The Big Grumble's face, stuck onto the asteroid around Nose Ridge: two huge rock eyes that
-    /// follow Pip (or the camera), brows that slide from smug to worried as the dig % climbs, and
-    /// four mouths swapped by mood. Pieces are re-seated on the surface each morning, so craters
-    /// slowly pull the face apart.
+    /// The Big Grumble's face around Nose Ridge. The rock itself is carved into brow ridges, eye sockets, cheeks and
+    /// a scowling mouth groove (<see cref="GrumbleSculpt"/>); two huge eyes sit in the sockets and follow Pip (or the
+    /// camera) under glowering lids, and the brows and the mouth are ink strokes laid into the carved rock that morph
+    /// from a grumpy scowl to worried to panic as the cracks pile up. Everything is re-seated on the surface each
+    /// morning, so craters slowly pull the face apart.
     /// </summary>
     public class GrumbleFace : MonoBehaviour
     {
@@ -35,8 +36,10 @@ namespace Shatterday.Visual
             public float hide;
         }
 
-        Piece _eyeL, _eyeR, _browL, _browR, _mouth;
+        Piece _eyeL, _eyeR;
         Piece[] _all = new Piece[0];
+        /// <summary>The ink strokes laid into the carved rock: [0] the mouth (with its teeth), [1] and [2] the brows.</summary>
+        Stroke[] _strokes = new Stroke[0];
         /// <summary>
         /// The crystal crown from the Grumble's portrait: big glowing gems jutting out of the brow, high above the
         /// face. It doubles as a landmark you can see from the Nose Ridge pad. (model, yaw, pitch from the face
@@ -50,7 +53,7 @@ namespace Shatterday.Visual
         };
         Transform[] _gaze = new Transform[4];          // iris + pupil for each eye
         Transform[] _lidUp = new Transform[2], _lidLo = new Transform[2];
-        GameObject[] _mouths = new GameObject[4];
+        Renderer[] _lidR = new Renderer[4];
         float _worry, _blinkAt, _blinkT = -1f;
         float _flinch, _flinchCooldown;
 
@@ -75,7 +78,6 @@ namespace Shatterday.Visual
                 Shatterday.Audio.Sfx.Play("grumble_rumble", Mathf.Lerp(0.35f, 0.8f, amount), UnityEngine.Random.Range(0.9f, 1.1f));
             }
         }
-        int _mood = -1;
         Quaternion[] _gazeRot = { Quaternion.identity, Quaternion.identity };
 
         public float Worry => _worry;
@@ -94,38 +96,10 @@ namespace Shatterday.Visual
 
         void Build()
         {
-            // spread wide around Nose Ridge so the landing pad has room
-            _eyeL = MakePiece("GrumbleEye", -15f, 18f, 1.5f, 10f);
-            _eyeR = MakePiece("GrumbleEye", 15f, 18f, 1.5f, 10f);
-            // heavy brows low over the eyes: at rest the Grumble glowers instead of looking surprised
-            _browL = MakePiece("GrumbleBrow", -15.5f, 26f, -0.2f, 14f);
-            _browR = MakePiece("GrumbleBrow", 15.5f, 26f, -0.2f, 14f);
-            if (_browL?.t) _browL.t.localScale *= 1.35f;
-            if (_browR?.t) _browR.t.localScale *= 1.35f;
-            // a brow is 4 model units long (pass 79: seated across its width, see Reproject)
-            if (_browL != null) _browL.halfWidth = 2f * Scale * 1.35f * 0.9f;
-            if (_browR != null) _browR.halfWidth = 2f * Scale * 1.35f * 0.9f;
-            // the brow model shares the lids' mauve, so on a pink-and-sage face the glower got lost: ink them darker
-            var browMat = Mats.Toon(new Color(0.24f, 0.13f, 0.2f));
-            foreach (var b in new[] { _browL, _browR })
-                if (b?.t) foreach (var r in b.t.GetComponentsInChildren<Renderer>(true)) r.sharedMaterial = browMat;
-            _mouth = MakePiece("GrumbleMouth", 0f, -19f, 0.3f, 12f);
-            // the mouth in the same dark ink as the brows, and bigger: a thin mauve curve on a pink face read as
-            // "a faint line" (eval14). Only the lips change; the teeth and the mouth's inside keep their colours.
-            if (_mouth?.t)
-            {
-                _mouth.t.localScale *= 1.4f;
-                _mouth.halfWidth = 1.75f * Scale * 1.4f * 0.9f;   // the smug smirk spans x -1.7..1.85: ~22 m across
-                foreach (var r in _mouth.t.GetComponentsInChildren<Renderer>(true))
-                {
-                    var ms = r.sharedMaterials;
-                    // Mats.Spawn has already swapped the imported materials for unnamed toon ones, so go by slot:
-                    // every mouth mesh lists the lips (Grumble_Rock) first, then the inside and the teeth.
-                    if (ms.Length > 0) ms[0] = browMat;
-                    r.sharedMaterials = ms;
-                }
-            }
-            var all = new System.Collections.Generic.List<Piece> { _eyeL, _eyeR, _browL, _browR, _mouth };
+            // the eyes sit in the carved sockets (sink is set per rock in Reproject: a stuck-on face on older saves)
+            _eyeL = MakePiece("GrumbleEye", -GrumbleSculpt.EyeX, GrumbleSculpt.EyeY, 1.5f, 10f);
+            _eyeR = MakePiece("GrumbleEye", GrumbleSculpt.EyeX, GrumbleSculpt.EyeY, 1.5f, 10f);
+            var all = new System.Collections.Generic.List<Piece> { _eyeL, _eyeR };
             foreach (var c in Crown)
             {
                 var gem = MakeGem(c.ore, c.ax, c.ay, c.h, c.lean);
@@ -140,12 +114,24 @@ namespace Shatterday.Visual
                 _gaze[e * 2 + 1] = PipVisual.FindDeep(eye.t, "Pupil");
                 _lidUp[e] = PipVisual.FindDeep(eye.t, "Lid_Upper");
                 _lidLo[e] = PipVisual.FindDeep(eye.t, "Lid_Lower");
+                _lidR[e * 2] = _lidUp[e] ? _lidUp[e].GetComponent<Renderer>() : null;
+                _lidR[e * 2 + 1] = _lidLo[e] ? _lidLo[e].GetComponent<Renderer>() : null;
             }
-            if (_mouth?.t != null)
+            // the brows and the mouth: ink laid into the carved ridges and groove. The models were "flat extruded
+            // brow and mouth slabs", and the mouth "two disconnected strokes that don't read as grumpy" (eval18)
+            var ink = new Material(Mats.Toon(new Color(0.2f, 0.1f, 0.15f))) { name = "Face Ink" };
+            ink.SetFloat("_OutlineWidth", 0f);
+            ink.SetFloat("_Bands", 1f);
+            ink.SetFloat("_ViewBias", 1.4f);
+            var tooth = new Material(Mats.Toon(new Color(0.97f, 0.92f, 0.8f))) { name = "Face Teeth" };
+            tooth.SetFloat("_OutlineWidth", 0f);
+            tooth.SetFloat("_ViewBias", 1.8f);
+            _strokes = new[]
             {
-                string[] names = { "Mouth_Smug", "Mouth_Frown", "Mouth_Worried", "Mouth_Panic" };
-                for (int i = 0; i < 4; i++) _mouths[i] = PipVisual.FindDeep(_mouth.t, names[i])?.gameObject;
-            }
+                new Stroke(transform, "MouthStroke", new[] { ink, tooth }, 0f, GrumbleSculpt.MouthY + 2f),
+                new Stroke(transform, "BrowStroke_L", new[] { ink }, -14f, 26f),
+                new Stroke(transform, "BrowStroke_R", new[] { ink }, 14f, 26f),
+            };
             foreach (var c in GetComponentsInChildren<Collider>(true)) Destroy(c);
             _blinkAt = Time.time + 3f;
         }
@@ -227,8 +213,28 @@ namespace Shatterday.Visual
         /// <summary>Re-seat every piece on the current surface. Call after generation/load and each morning.</summary>
         public void Reproject()
         {
+            // a new scene opens on the glare, eyes open: with the heavy squint a blink caught in the hub's first
+            // seconds read as the Grumble asleep (bot d5_hub)
+            _blinkT = -1f;
+            _blinkAt = Mathf.Max(_blinkAt, Time.time + 3f);
             if (world == null || !world.IsReady) return;
             var basis = Quaternion.LookRotation(FaceDir, Vector3.up);
+            // in a carved socket the ray finds the bowl's floor, about 6 m under the old surface: lift the eyeball so
+            // its middle sits a little under the old surface and the brow, the cheek and the socket's rim frame it
+            bool carved = session?.S != null && session.S.faceSculpted;
+            float eyeSink = carved ? -(GrumbleSculpt.SocketR - GrumbleSculpt.SocketOut - 2.6f) : 1.5f;
+            if (_eyeL != null) _eyeL.sink = eyeSink;
+            if (_eyeR != null) _eyeR.sink = eyeSink;
+            // the lids in the rock's own colour, a shade darker, so a closed eye reads as rock and not as a slab
+            {
+                byte m = world.MaterialAt(world.SurfacePoint(GrumbleSculpt.Dir(0f, 12f)) - GrumbleSculpt.Dir(0f, 12f) * 1.5f);
+                if (!VoxelMaterials.IsRock(m)) m = VoxelMaterials.Grumblestone;
+                // (the material's own colour is a cool mauve the terrain shader warms from orbit: lids in it read as
+                // lilac goggles round the eyes, so they take the warm tone the hub sees)
+                var lid = Mats.Toon(Color.Lerp(VoxelMaterials.DisplayColor(m), new Color(0.86f, 0.68f, 0.6f), 0.65f) * 0.9f);
+                foreach (var r in _lidR) if (r) r.sharedMaterial = lid;
+            }
+            foreach (var st in _strokes) st?.Seat(world);
             foreach (var p in _all)
             {
                 if (p?.t == null) continue;
@@ -244,7 +250,6 @@ namespace Shatterday.Visual
                 p.dir = dir;
                 holder.SetPositionAndRotation(p.basePos - dir * (p.hide * p.size * 1.1f), Quaternion.LookRotation(fwd, basis * Vector3.up));
             }
-            _mood = -1;
         }
 
         /// <summary>
@@ -273,6 +278,34 @@ namespace Shatterday.Visual
 
         static float Sq(float x) => x * x;
 
+        // ── expression ──
+        // Keyframes over worry (0 grumpy, 0.33 annoyed, 0.62 worried, 1 panic):
+        // mouth bend (+ = frown), open, wobble, fangs; brow inner and outer height (degrees above the face's middle), arch;
+        // upper-lid squint (degrees shut), lower-lid lift, lid tilt (+ = inner corners low: a glower).
+        static readonly float[] KeyW = { 0f, 0.33f, 0.62f, 1f };
+        static readonly float[,] Keys =
+        {
+            //  bend  open  wob  fang  bIn   bOut  arch  squint lower tilt
+            {  3.4f, 0f,   0f,  1f,   22.4f, 29.6f, 1.3f, 42f,  -15f, 17f },
+            {  4.4f, 0.16f, 0f, 0.6f, 21.6f, 30.4f, 1.1f, 36f,  -16f, 22f },
+            {  0.9f, 0.42f, 1f, 0f,   30.5f, 26.2f, -0.4f, 6f,   0f,  -12f },
+            { -0.6f, 1f,  0.45f, 0f,  32.5f, 28.5f, 0.6f, -6f,   4f,   0f },
+        };
+        readonly float[] _ex = new float[10];
+
+        void Expression(float w, float fl)
+        {
+            int k = 0;
+            while (k < KeyW.Length - 2 && w > KeyW[k + 1]) k++;
+            float t = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(KeyW[k], KeyW[k + 1], w));
+            for (int i = 0; i < _ex.Length; i++) _ex[i] = Mathf.Lerp(Keys[k, i], Keys[k + 1, i], t);
+            // a flinch: a gasp, brows thrown up, eyes scrunched
+            _ex[1] = Mathf.Max(_ex[1], fl * 0.75f);
+            _ex[3] *= 1f - fl;
+            _ex[4] += fl * 4f; _ex[5] += fl * 2.5f;
+            _ex[9] = Mathf.Lerp(_ex[9], -8f, fl);
+        }
+
         void LateUpdate()
         {
             using var __probe = Shatterday.Core.Telemetry.Watch("GrumbleFace.LateUpdate");
@@ -287,26 +320,28 @@ namespace Shatterday.Visual
 
             _flinch = Mathf.MoveTowards(_flinch, 0f, Time.deltaTime * 1.1f);
             float fl = Mathf.SmoothStep(0f, 1f, _flinch);
+            Expression(w, fl);
+            // trembling near the end
+            float tremble = w > 0.75f ? Mathf.Sin(Time.time * 23f) * 0.5f * (w - 0.75f) * 4f : 0f;
 
-            int mood = w < 0.15f ? 0 : w < 0.4f ? 1 : w < 0.7f ? 2 : 3;
-            if (fl > 0.3f) mood = Mathf.Clamp(mood + 1, 2, 3);
-            if (mood != _mood)
+            // shy: features retreat into the rock while Pip is right next to them
+            Vector3? lt = lookTarget?.Invoke();
+
+            // the ink strokes: rebuilt only when the expression (or the hiding) moves
+            if (!Shattering && world != null && world.IsReady && _strokes.Length == 3)
             {
-                _mood = mood;
-                for (int i = 0; i < 4; i++) if (_mouths[i]) _mouths[i].SetActive(i == mood);
+                for (int i = 0; i < _strokes.Length; i++)
+                {
+                    var st = _strokes[i];
+                    float want = lt.HasValue && (lt.Value - st.Centre).sqrMagnitude < Sq(30f) ? 1f : 0f;
+                    st.hide = Mathf.MoveTowards(st.hide, want, Time.deltaTime * 1.5f);
+                }
+                _strokes[0].Mouth(world, _ex[0], _ex[1], _ex[2], _ex[3]);
+                for (int s = 0; s < 2; s++)
+                    _strokes[1 + s].Brow(world, s == 0 ? -1f : 1f, _ex[4] + tremble, _ex[5] + tremble * 0.5f, _ex[6]);
             }
 
-            // brows: smug/angry (inner ends low) → worried (inner ends high), trembling near the end
-            float tremble = w > 0.75f ? Mathf.Sin(Time.time * 23f) * 2.5f * (w - 0.75f) * 4f : 0f;
-            float ang = Mathf.Lerp(-26f, 20f, w) + tremble + fl * 22f;
-            if (_browL?.t) _browL.t.localRotation = Quaternion.Euler(0, 0, ang);
-            if (_browR?.t) _browR.t.localRotation = Quaternion.Euler(0, 0, -ang);
-            float lift = Mathf.Lerp(-0.9f, 1.4f, w) + fl * 1.2f;
-            if (_browL?.t) _browL.t.localPosition = new Vector3(0, lift, 0);
-            if (_browR?.t) _browR.t.localPosition = new Vector3(0, lift, 0);
-
-            // lids: lazy smug squint early, wide-eyed later, plus blinks
-            float squint = Mathf.Lerp(40f, 0f, Mathf.Clamp01(w * 1.6f));
+            // lids: the glower early (heavy upper lids tilted down to the nose), wide-eyed later, plus blinks
             float blink = 0f;
             if (_blinkT >= 0f)
             {
@@ -318,16 +353,22 @@ namespace Shatterday.Visual
             blink = Mathf.Max(blink, fl * 0.9f); // scrunched shut
             for (int e = 0; e < 2; e++)
             {
-                if (_lidUp[e]) _lidUp[e].localRotation = Quaternion.Euler(Mathf.Lerp(squint, 58f, blink), 0, 0);
-                if (_lidLo[e]) _lidLo[e].localRotation = Quaternion.Euler(Mathf.Lerp(-squint * 0.35f, -62f, blink), 0, 0);
+                var eye = e == 0 ? _eyeL : _eyeR;
+                // shy eyes shut before they sink: a closed lid in the socket reads as rock from the surface, where the
+                // open eye was "a teal disc on the horizon" (eval18 08_look_back)
+                float shut = Mathf.Max(blink, eye != null ? Mathf.Clamp01(eye.hide * 3f) : 0f);
+                // (eye 0 sits at -X, the picture's right from the hub, so its inner corner is toward +X)
+                float tilt = _ex[9] * (e == 0 ? -1f : 1f);
+                if (_lidUp[e]) _lidUp[e].localRotation = Quaternion.Euler(0, 0, tilt) * Quaternion.Euler(Mathf.Lerp(_ex[7], 58f, shut), 0, 0);
+                if (_lidLo[e]) _lidLo[e].localRotation = Quaternion.Euler(0, 0, tilt * 0.4f) * Quaternion.Euler(Mathf.Lerp(_ex[8], -62f, shut), 0, 0);
             }
 
-            // shy: features retreat into the rock while Pip is right next to them
-            Vector3? lt = lookTarget?.Invoke();
             foreach (var p in _all)
             {
                 if (p?.t == null || !p.placed || Shattering) continue;
-                float want = lt.HasValue && (lt.Value - p.basePos).sqrMagnitude < Sq(p.size * 0.5f + ShyDistance) ? 1f : 0f;
+                // (eyes go shy from further: they sit 23 m from the Nose Ridge pad and showed over every rise)
+                float shy = p.radial ? ShyDistance : ShyDistance + 8f;
+                float want = lt.HasValue && (lt.Value - p.basePos).sqrMagnitude < Sq(p.size * 0.5f + shy) ? 1f : 0f;
                 if (Mathf.Approximately(want, p.hide)) continue;
                 p.hide = Mathf.MoveTowards(p.hide, want, Time.deltaTime * 1.2f);
                 p.t.parent.position = p.basePos - p.dir * (Mathf.SmoothStep(0, 1, p.hide) * p.size * 1.1f);
@@ -345,6 +386,177 @@ namespace Shatterday.Visual
                 _gazeRot[e] = Quaternion.Slerp(_gazeRot[e], want, 1f - Mathf.Exp(-5f * Time.deltaTime));
                 if (_gaze[e * 2]) _gaze[e * 2].localRotation = _gazeRot[e];
                 if (_gaze[e * 2 + 1]) _gaze[e * 2 + 1].localRotation = _gazeRot[e];
+            }
+        }
+
+        /// <summary>
+        /// One ink stroke (the mouth and its teeth, or a brow) laid onto the carved rock: every vertex sits on the
+        /// surface under it, a little proud, so the stroke follows the groove and the ridge and never stands up as a
+        /// slab. The holder sits at the stroke's middle so the ending's <see cref="Shatter"/> can carry it on a shard.
+        /// </summary>
+        sealed class Stroke
+        {
+            readonly Transform _holder;
+            readonly Mesh _mesh;
+            readonly MeshRenderer _mr;
+            readonly int _subs;
+            readonly float _ax, _ay;
+            Vector3 _out = Vector3.forward;   // out of the rock at the stroke's middle (the holder isn't rotated)
+            readonly System.Collections.Generic.List<Vector3> _v = new System.Collections.Generic.List<Vector3>(256);
+            readonly System.Collections.Generic.List<int> _ink = new System.Collections.Generic.List<int>(512), _teeth = new System.Collections.Generic.List<int>(256);
+            readonly float[] _last = { float.NaN, 0, 0, 0, 0 };
+            bool _dirty = true;
+            public float hide;
+            public Vector3 Centre => _holder.position;
+
+            public Stroke(Transform parent, string name, Material[] mats, float ax, float ay)
+            {
+                _holder = new GameObject(name).transform;
+                _holder.SetParent(parent, false);
+                _ax = ax; _ay = ay;
+                _mesh = new Mesh { name = name };
+                _mesh.MarkDynamic();
+                _holder.gameObject.AddComponent<MeshFilter>().sharedMesh = _mesh;
+                _mr = _holder.gameObject.AddComponent<MeshRenderer>();
+                _mr.sharedMaterials = mats;
+                _subs = mats.Length;
+                _mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            }
+
+            public void Seat(VoxelWorld w)
+            {
+                _out = GrumbleSculpt.Dir(_ax, _ay);
+                _holder.SetPositionAndRotation(w.SurfacePoint(_out), Quaternion.identity);
+                _holder.gameObject.SetActive(true);
+                _dirty = true;
+            }
+
+            bool Changed(float a, float b, float c, float d)
+            {
+                float h = Mathf.Round(hide * 40f) / 40f;
+                if (!_dirty && Mathf.Abs(_last[0] - a) < 0.02f && Mathf.Abs(_last[1] - b) < 0.006f && Mathf.Abs(_last[2] - c) < 0.02f
+                    && Mathf.Abs(_last[3] - d) < 0.02f && Mathf.Abs(_last[4] - h) < 0.001f) return false;
+                _last[0] = a; _last[1] = b; _last[2] = c; _last[3] = d; _last[4] = h;
+                _dirty = false;
+                return true;
+            }
+
+            Vector3 P(VoxelWorld w, float ax, float ay, float lift)
+            {
+                var d = GrumbleSculpt.Dir(ax, ay);
+                return _holder.InverseTransformPoint(w.SurfacePoint(d) + d * lift);
+            }
+
+            /// <summary>Adds triangle a-b-c to <paramref name="t"/> wound to face out of the rock. (Angle space flips
+            /// handedness across the face, so a mirrored brow came out back-facing and was culled; a tooth wound both
+            /// ways on the same corners had its normals cancel and drew black.)</summary>
+            void Face(int a, int b, int c, System.Collections.Generic.List<int> t)
+            {
+                var n = Vector3.Cross(_v[b] - _v[a], _v[c] - _v[a]);
+                if (Vector3.Dot(n, _out) >= 0f) { t.Add(a); t.Add(b); t.Add(c); }
+                else { t.Add(a); t.Add(c); t.Add(b); }
+            }
+
+            void Quad(int a, int b, int c, int d, System.Collections.Generic.List<int> t) { Face(a, c, b, t); Face(a, d, c, t); }
+
+            void Tri(VoxelWorld w, Vector2 a, Vector2 b, Vector2 c, float lift)
+            {
+                int k = _v.Count;
+                _v.Add(P(w, a.x, a.y, lift)); _v.Add(P(w, b.x, b.y, lift)); _v.Add(P(w, c.x, c.y, lift));
+                Face(k, k + 1, k + 2, _teeth);
+            }
+
+            void Upload()
+            {
+                _mesh.Clear();
+                _mesh.SetVertices(_v);
+                _mesh.subMeshCount = _subs;
+                _mesh.SetTriangles(_ink, 0);
+                if (_mesh.subMeshCount > 1) _mesh.SetTriangles(_teeth, 1);
+                _mesh.RecalculateNormals();
+                _mesh.RecalculateBounds();
+                _mr.enabled = hide < 0.99f && _v.Count > 0;
+            }
+
+            /// <summary>The mouth: a band between an upper and a lower lip line across the carved groove. Closed it is a
+            /// thick brush stroke with two snaggle fangs jutting up from the lower lip; opened, an oval of dark with
+            /// jagged teeth top and bottom.</summary>
+            public void Mouth(VoxelWorld w, float bend, float open, float wobble, float fangs)
+            {
+                if (!Changed(bend, open, wobble, fangs)) return;
+                _v.Clear(); _ink.Clear(); _teeth.Clear();
+                float vis = 1f - Mathf.SmoothStep(0f, 1f, hide);
+                if (vis > 0.01f)
+                {
+                    const int N = 24;
+                    float half = GrumbleSculpt.MouthHalf * (1f - open * 0.22f);
+                    float Mid(float x) => GrumbleSculpt.MouthY + bend * (1f - x * x) + GrumbleSculpt.MouthSneer * x
+                                          + wobble * 0.9f * Mathf.Sin(x * Mathf.PI * 3f) * Mathf.Sqrt(Mathf.Max(0f, 1f - x * x));
+                    float T(float x) => Mathf.Pow(Mathf.Max(0f, 1f - x * x), 0.42f);
+                    // (0.95° each side read as a thin pencil line from the hub and on the portrait; the band also runs
+                    // up the lips' inner slopes, so from three-quarter on (the title) a lip doesn't hide half of it)
+                    float Up(float x) => Mid(x) + (1.8f + open * 2.0f) * T(x) * vis;
+                    float Lo(float x) => Mid(x) - (1.8f + open * 2.8f) * T(x) * vis;
+                    for (int j = 0; j < N; j++)
+                    {
+                        float x = -1f + 2f * j / (N - 1);
+                        _v.Add(P(w, x * half, Up(x), 0.5f));
+                        _v.Add(P(w, x * half, Lo(x), 0.5f));
+                        if (j > 0) Quad(2 * j - 2, 2 * j, 2 * j + 1, 2 * j - 1, _ink);
+                    }
+                    // two fangs over the upper lip: a grumpy underbite
+                    if (fangs > 0.02f)
+                        for (int s = -1; s <= 1; s += 2)
+                        {
+                            float x = s * 0.4f, hw = 0.09f;
+                            float b0 = Lo(x - hw) + 0.25f, b1 = Lo(x + hw) + 0.25f;
+                            float tip = Mathf.Lerp(Lo(x), Up(x) + 2.2f, fangs * vis);
+                            Tri(w, new Vector2((x - hw) * half, b0), new Vector2((x + hw) * half, b1), new Vector2((x + s * 0.02f) * half, tip), 0.65f);
+                        }
+                    // open: a row of jagged teeth hanging from the upper lip and a shorter one rising from the lower
+                    float tk = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.1f, 0.45f, open)) * vis;
+                    if (tk > 0.02f)
+                    {
+                        for (int i = 0; i < 7; i++)
+                        {
+                            float x = -0.72f + 1.44f * i / 6f, hw = 0.085f;
+                            float len = (0.6f + open * 1.6f) * tk * (i % 2 == 0 ? 1f : 0.75f);
+                            Tri(w, new Vector2((x - hw) * half, Up(x - hw) - 0.2f), new Vector2((x + hw) * half, Up(x + hw) - 0.2f), new Vector2(x * half, Up(x) - 0.2f - len), 0.65f);
+                        }
+                        for (int i = 0; i < 6; i++)
+                        {
+                            float x = -0.62f + 1.24f * i / 5f, hw = 0.08f;
+                            float len = (0.5f + open * 1.3f) * tk * (i % 2 == 1 ? 1f : 0.7f);
+                            Tri(w, new Vector2((x - hw) * half, Lo(x - hw) + 0.2f), new Vector2((x + hw) * half, Lo(x + hw) + 0.2f), new Vector2(x * half, Lo(x) + 0.2f + len), 0.65f);
+                        }
+                    }
+                }
+                Upload();
+            }
+
+            /// <summary>A brow: a brush stroke along the carved ridge, blunt and thick at the inner end, tapering out to
+            /// the temple. <paramref name="side"/> -1 or +1 across the face.</summary>
+            public void Brow(VoxelWorld w, float side, float inner, float outer, float arch)
+            {
+                if (!Changed(inner, outer, arch, side)) return;
+                _v.Clear(); _ink.Clear(); _teeth.Clear();
+                float vis = 1f - Mathf.SmoothStep(0f, 1f, hide);
+                if (vis > 0.01f)
+                {
+                    const int N = 12;
+                    for (int j = 0; j < N; j++)
+                    {
+                        float u = j / (float)(N - 1);
+                        float ax = side * Mathf.Lerp(4.6f, 26.5f, u);
+                        float ay = Mathf.Lerp(inner, outer, u) + arch * Mathf.Sin(u * Mathf.PI);
+                        // blunt at the nose end, a point at the temple
+                        float h = Mathf.Lerp(2.1f, 0.2f, Mathf.Pow(u, 1.25f)) * Mathf.Lerp(0.75f, 1f, Mathf.Clamp01(u * 5f)) * vis;
+                        _v.Add(P(w, ax, ay + h, 0.45f));
+                        _v.Add(P(w, ax, ay - h, 0.45f));
+                        if (j > 0) Quad(2 * j - 2, 2 * j, 2 * j + 1, 2 * j - 1, _ink);
+                    }
+                }
+                Upload();
             }
         }
     }

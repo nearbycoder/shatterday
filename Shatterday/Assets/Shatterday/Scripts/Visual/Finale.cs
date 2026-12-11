@@ -333,7 +333,7 @@ namespace Shatterday.Visual
         /// A lumpy rock about a metre across: a jittered, squashed icosphere, flat-shaded with a little per-face shade
         /// jitter in the crust colour; when <paramref name="broken"/>, one side is sheared off flat and glows as hot core.
         /// </summary>
-        static Mesh RockMesh(System.Random rng, Color crust, bool broken)
+        internal static Mesh RockMesh(System.Random rng, Color crust, bool broken, Vector3? cutNormal = null)
         {
             float R() => (float)rng.NextDouble();
             float g = (1f + Mathf.Sqrt(5f)) / 2f;
@@ -367,6 +367,7 @@ namespace Shatterday.Visual
             // the break: everything past a plane is pressed flat onto it
             var n = new Vector3(R() * 2 - 1, R() * 2 - 1, R() * 2 - 1);
             n = n.sqrMagnitude < 1e-3f ? Vector3.up : n.normalized;
+            if (cutNormal.HasValue) n = cutNormal.Value.normalized;   // (GrumbleBites: the break faces back at its notch)
             float cut = Mathf.Lerp(0.05f, 0.22f, R());
             var onCut = new bool[p.Count];
             if (broken)

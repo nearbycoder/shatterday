@@ -38,14 +38,7 @@ namespace Shatterday.Testing
             while (GameRoot.I == null || GameRoot.I.World == null || !GameRoot.I.World.IsReady) yield return null;
             yield return Wait(2f);
             var game = GameRoot.I;
-            // ── the Big Grumble: the live face (eyes, brows, smug mouth, crystal crown) against the real sky ──
-            var w = game.World;
-            float R = 56f;
-            var up = Vector3.up;
-            var aim = Quaternion.AngleAxis(-21f, Vector3.Cross(up, GrumbleFace.FaceDir).normalized) * GrumbleFace.FaceDir; // eyes, brows and crown
-            var surf = w.SurfacePoint(aim);
-            var camPos = surf + aim * 68f + Vector3.Cross(aim, up).normalized * -8f;
-            yield return Render(game.Cam, camPos, surf + up * 2f, 44f, null, "portrait_grumble.png");
+            yield return Grumble(game, Path.Combine(_out, "portrait_grumble.png"));
 
             // ── characters: posed alone far from the asteroid, lit three-quarter by the real sun ──
             yield return Character("Pip", "portrait_pip.png", new Color(0.16f, 0.27f, 0.33f), 0.46f, 0.3f);
@@ -53,6 +46,48 @@ namespace Shatterday.Testing
 
             Log("done");
             Application.Quit(0);
+        }
+
+        /// <summary>
+        /// The Big Grumble's portrait (pass 85): the live carved face, glowering, in a studio shot that sits beside
+        /// Clover's painted one. The rock is drawn in one clean toon colour (the terrain's stains, grit and strata read
+        /// as "a muddy, noisy render", eval18), lit from the upper left on Clover's teal backdrop, three-quarter on.
+        /// Writes <paramref name="path"/>.
+        /// </summary>
+        public static IEnumerator Grumble(GameRoot game, string path)
+        {
+            var w = game.World;
+            var face = game.Face;
+            // settle the expression on the resting glower and re-seat the face on this rock
+            if (face) face.Reproject();
+            for (int i = 0; i < 3; i++) yield return null;
+            // the rock in one clean colour: the warm peach the hub sees, with a soft lilac shade (the first try in the
+            // material's own mauve under the game's warm sun came out "dark and brown")
+            // Two soft bands close in tone: the voxel facets flicker across three hard bands, and that grain is the
+            // "noisy" of eval18. The face's ink, eyes and gems carry the picture.
+            var clean = new Material(Mats.Toon(new Color(0.95f, 0.76f, 0.64f))) { name = "Portrait Rock" };
+            clean.SetFloat("_OutlineWidth", 0f);
+            clean.SetFloat("_Bands", 2f);
+            clean.SetFloat("_RimStrength", 0.3f);
+            if (clean.HasProperty("_ShadowTint")) clean.SetColor("_ShadowTint", new Color(0.86f, 0.76f, 0.88f));
+            var swapped = new System.Collections.Generic.List<(Renderer r, Material m)>();
+            foreach (var r in w.GetComponentsInChildren<MeshRenderer>())
+                if (r.name.StartsWith("Chunk_")) { swapped.Add((r, r.sharedMaterial)); r.sharedMaterial = clean; }
+            // a soft, near-white key light from the upper left of the picture, like Clover's studio light
+            var sun = RenderSettings.sun;
+            Quaternion sun0 = sun ? sun.transform.rotation : Quaternion.identity;
+            Color sunC = sun ? sun.color : Color.white; float sunI = sun ? sun.intensity : 1f;
+            if (sun) { sun.color = new Color(1f, 0.94f, 0.86f); sun.intensity = 1.45f; }
+            var basis = Quaternion.LookRotation(GrumbleFace.FaceDir, Vector3.up);
+            var aim = GrumbleSculpt.Dir(-3f, 6f);
+            var surf = w.SurfacePoint(aim);
+            var view = basis * Quaternion.Euler(-7f, -13f, 0f) * Vector3.forward;   // three-quarter, a touch from above
+            var camPos = surf + view * 134f;   // (a rim of Clover's backdrop round the head, so it reads as a head)
+            if (sun) sun.transform.rotation = Quaternion.LookRotation(-(basis * Quaternion.Euler(-38f, 42f, 0f) * Vector3.forward), Vector3.up);
+            yield return Render(game.Cam, camPos, surf + Vector3.up * 3f, 36f, new Color(0.22f, 0.33f, 0.37f), path, 300f);
+            if (sun) { sun.transform.rotation = sun0; sun.color = sunC; sun.intensity = sunI; }
+            foreach (var (r, mm) in swapped) if (r) r.sharedMaterial = mm;
+            Destroy(clean);
         }
 
         IEnumerator Character(string model, string file, Color bg, float frame, float raise)
@@ -76,11 +111,11 @@ namespace Shatterday.Testing
             float fov = 30f;
             float dist = h * frame * 0.5f / Mathf.Tan(fov * 0.5f * Mathf.Deg2Rad) * 1.15f;
             var camPos = head + d * dist + Vector3.up * h * 0.04f;
-            yield return Render(GameRoot.I.Cam, camPos, head, fov, bg, file);
+            yield return Render(GameRoot.I.Cam, camPos, head, fov, bg, Path.Combine(_out, file));
             Destroy(go);
         }
 
-        IEnumerator Render(Camera cam, Vector3 pos, Vector3 look, float fov, Color? bg, string file)
+        static IEnumerator Render(Camera cam, Vector3 pos, Vector3 look, float fov, Color? bg, string file, float farClip = 0f)
         {
             yield return new WaitForEndOfFrame();
             int size = Out * Super;
@@ -89,7 +124,8 @@ namespace Shatterday.Testing
             var cf = cam.clearFlags; var bc = cam.backgroundColor; var tt = cam.targetTexture; float far = cam.farClipPlane;
             cam.transform.SetPositionAndRotation(pos, Quaternion.LookRotation(look - pos, Vector3.up));
             cam.fieldOfView = fov;
-            cam.farClipPlane = Mathf.Max(far, 6000f);
+            // (a studio shot clips the sky's far props: the planet and the sun's billboard sat behind the crown)
+            cam.farClipPlane = farClip > 0f ? farClip : Mathf.Max(far, 6000f);
             if (bg.HasValue) { cam.clearFlags = CameraClearFlags.SolidColor; cam.backgroundColor = bg.Value; }
             cam.targetTexture = rt;
             cam.Render();
@@ -127,7 +163,7 @@ namespace Shatterday.Testing
             var tex = new Texture2D(Out, Out, TextureFormat.RGBA32, false);
             tex.SetPixels32(dst);
             tex.Apply();
-            File.WriteAllBytes(Path.Combine(_out, file), tex.EncodeToPNG());
+            File.WriteAllBytes(file, tex.EncodeToPNG());
             Destroy(tex); Destroy(big);
             Log("wrote " + file);
         }

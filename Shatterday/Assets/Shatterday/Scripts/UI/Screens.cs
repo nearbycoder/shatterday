@@ -237,6 +237,8 @@ namespace Shatterday.UI
                 var t = Text($"Pip ran out of air and Grandma Clover reeled them home. Half the pouch spilled ({Units(sum.cargoLostToBlackout)}).", "small bad", _panel);
                 t.style.whiteSpace = WhiteSpace.Normal;
             }
+            // the Grumble on day 1 and tonight, with today's chunk breaking off (pass 85)
+            GrumblePicture.Add(_panel, game.World, S);
             var scroll = new ScrollView(); scroll.AddToClassList("scroll"); scroll.AddToClassList("tight"); _panel.Add(scroll);
             var cc = scroll.contentContainer;
             cc.style.flexDirection = FlexDirection.Row; cc.style.flexWrap = Wrap.Wrap; cc.style.justifyContent = Justify.SpaceBetween;

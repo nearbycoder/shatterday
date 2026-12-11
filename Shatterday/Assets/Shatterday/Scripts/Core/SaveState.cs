@@ -84,6 +84,9 @@ namespace Shatterday.Core
         public bool won, lost;
         public int cracksSeen;      // how many of the Grumble's progress cracks the player has been shown
         public int bites;           // how many cracks have taken their bite out of the Grumble's rim (GrumbleBites)
+        public bool faceSculpted;   // the face is carved into this rock (GrumbleSculpt, pass 85); older saves keep stuck-on features
+        public float[] outline0;    // the Grumble's outline from the hub on day 1 (GrumbleBites.Outline), for the shift report
+        public List<Vector4> digSpots = new List<Vector4>();  // where the digging went: xyz = direction from the centre, w = m³
         public int ngPlus;          // New Game+ round (0 = first run); curios + achievements carry over
         public List<Vector3> pads = new List<Vector3>();     // landing pad surface points (world space, asteroid at origin)
         public List<Vector3> padUps = new List<Vector3>();
