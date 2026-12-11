@@ -49,7 +49,57 @@ namespace Shatterday.Player
         // (48 and a rescue at 62 still gave eval19 "looks straight down on Pip's back", d5_s077 at 52°, d5_s088 at 45°:
         // a lift now stops at 38°, the rescue at 46°, and the view itself is held to MaxDown below)
         const float ViewCap = 38f;
-        const float PropPullMin = 1.6f;
+        // (1.6 left the lens 1.3 m behind Pip in front of the Teacup, with dug rock filling the frame, eval20 d3_s053:
+        // a prop that would pull the boom nearer than the close floor is passed through, and the fader takes it away)
+        static float PropPullMin => Legacy ? 1.6f : CloseMin;
+        /// <summary>A/B switch (pass 99): <c>-cam99-off</c> on the command line runs the camera as it was before this pass
+        /// (the counters still count), like pass 90's <c>-deeplight-off</c>.</summary>
+        public static readonly bool Legacy = System.Environment.CommandLine.Contains("-cam99-off");
+        // ── a clear view (pass 99) ──
+        // Eval20: "the in-shift camera clips into terrain or sits behind huge foreground occluders that eat a third to two
+        // thirds of the frame" (d3_s053 a slot of dug rock 1.3 m behind Pip, d5_s077 the pad's hazard plinth beside the
+        // lens, 05_mining and d1_s019 a slope or wall along one side), and "the camera crowds Pip until Pip fills about 40%
+        // of the frame and hides the dig face". A boom spot that is clear of rock can still have rock a metre or two from
+        // the lens across a third of the frame: each try is now scored by how much of the frame that rock would fill
+        // (NearCover), and the boom keeps a floor of CloseMin out in the open before it lets the pull-in have it.
+        /// <summary>Out in the open, the boom is not pulled nearer Pip than this while a crane or a wall window can keep it
+        /// back (at 1.3 m Pip filled 60% of the frame height, eval20 d3_s053; at 2.2 m about 38%).</summary>
+        const float CloseMin = 2.2f;
+        /// <summary>A boom try whose frame has rock within reach of the lens on more than this share of its sample rays is
+        /// crowded: the search goes on to the other sides and lifts and takes the least crowded. The held try gets
+        /// CrowdHold off, so two near-equal tries don't swap every frame.</summary>
+        const float CrowdOk = 0.2f, CrowdHold = 0.1f;
+        /// <summary>Telemetry: a frame counts as having a near occluder when this share of its rays meet rock in reach.</summary>
+        const float CrowdNear = 0.27f;
+        /// <summary>Sample rays through the frame (viewport fractions), the floor row left out: the ground before Pip's feet
+        /// is the floor, not something between the lens and the scene.</summary>
+        static readonly Vector2[] NearRays =
+        {
+            new Vector2(0.06f, 0.3f), new Vector2(0.28f, 0.3f), new Vector2(0.5f, 0.3f), new Vector2(0.72f, 0.3f), new Vector2(0.94f, 0.3f),
+            new Vector2(0.06f, 0.55f), new Vector2(0.28f, 0.55f), new Vector2(0.5f, 0.55f), new Vector2(0.72f, 0.55f), new Vector2(0.94f, 0.55f),
+            new Vector2(0.06f, 0.8f), new Vector2(0.28f, 0.8f), new Vector2(0.5f, 0.8f), new Vector2(0.72f, 0.8f), new Vector2(0.94f, 0.8f),
+        };
+        /// <summary>How far from the lens rock counts as near: half the boom, 0.9 to 2.2 m.</summary>
+        static float NearReach(float boom) => Mathf.Clamp(0.5f * boom, 0.9f, 2.2f);
+        /// <summary>The view's tilt over the boom's own pitch last frame (skyline, safe zone), so a boom try is scored with
+        /// about the view it would really get.</summary>
+        float _tiltPrev;
+        // ── digging down ──
+        // Eval19/20: "pull the camera back slightly so the hole shape reads", and the hole at Pip's feet sat under the air
+        // bar while the skyline tilt held the horizon at 76%. While Pip digs down (the trigger held, the aim 28° or more
+        // down) the boom stays long instead of tucking in, the view follows the aim further down, and the skyline only
+        // has to show near the top of the frame.
+        float _digDown;
+        MiningTool _tool;
+        bool _toolLooked;
+        /// <summary>For the play bot (pass 99): gameplay frames with a near occluder, the cover summed, frames with the boom
+        /// nearer than CloseMin, Pip's body taller than 40% of the frame, the crosshair inside Pip's body, digging down.</summary>
+        public int NearFrames, CloseFrames, PipBigFrames, FaceHidFrames, DigDownFrames;
+        public double NearCoverSum;
+        /// <summary>Beat frames with the target in the frame under the top panels, and with a clear line to it too; sky
+        /// beats and ground beats counted apart; look-at calls (Focus) and those whose point was seen.</summary>
+        public int SkyBeatFrames, SkyBeatIn, GroundBeatFrames, GroundBeatIn, GroundBeatSeen, FocusCalls, FocusSeen, BeatsPending, BeatsResumed, BeatsBlind;
+        float _lastCover;
         /// <summary>The rescue: when no lift up to MaxBoomLift clears the boom and the pull-in would bring the lens
         /// nearer Pip than MinFollow, the boom may crane up to RescueLift, the view to RescueCap.</summary>
         const float MinFollow = 1.6f, RescueLift = 48f, RescueCap = 46f;
@@ -64,7 +114,8 @@ namespace Shatterday.Player
         const float CloseFovAdd = 12f, CloseFovFar = 2.8f, CloseFovNear = 1.6f;
         /// <summary>In a tunnel, boom lengths tried before a window is cut (shorter booms look along the bore at
         /// Pip's back; the shoulder shrinks with them so Pip stays near the middle).</summary>
-        static readonly float[] TunnelShortLens = { 2.5f, 2.05f, 1.7f };
+        // (1.7 m filled the frame with Pip, eval20 d5_s088; under CloseMin a short boom only goes to 2.1 before the cut)
+        static readonly float[] TunnelShortLens = Legacy ? new[] { 2.5f, 2.05f, 1.7f } : new[] { 2.5f, 2.1f };
         /// <summary>In a tunnel, the pitch steps (degrees, + up) tried at the short lengths.</summary>
         static readonly float[] TunnelPitchTry = { 0f, -8f, 8f, -16f, 16f };
         /// <summary>Where a section cut lies: square to the lens-to-pivot line, through the floor this far behind
@@ -86,7 +137,11 @@ namespace Shatterday.Player
         // most of eval18's "top-down into rock walls". Now the lens first slides across behind Pip: toward the
         // middle, then to the other shoulder (Pip on the right third). Only when no side is clear does it lift.
         // _shoulderK is the side the lens is on (1 = right shoulder, the usual; -0.85 = left), eased.
-        static readonly float[] SideTry = { 1f, 0.3f, -0.85f };
+        // (the middle was 0.3: Pip stood over the crosshair and hid the dig face, eval20 d2_s031, d5_s082)
+        static readonly float[] SideTry = { 1f, Legacy ? 0.3f : 0.5f, -0.85f };
+        /// <summary>The lens never sits nearer the line through Pip than this (metres): Pip's half-width and a little, so
+        /// Pip's body stays clear of the crosshair at the frame's centre.</summary>
+        static readonly float MinShoulderM = Legacy ? 0f : 0.55f;
         float _shoulderK = 1f, _shoulderVel, _sideGoal = 1f, _sideHold, _openLift;
         /// <summary>How long a slid-across lens stays put before trying its own shoulder again (no ping-pong).</summary>
         const float SideHoldSeconds = 1.5f;
@@ -172,7 +227,9 @@ namespace Shatterday.Player
         bool _walled;
         /// <summary>Out in the open, a boom that ends nearer Pip than this (with no side or lift clear) cuts a window
         /// through the wall at <see cref="WallWindowDist"/> instead: under 0.8 m Pip is hidden outright.</summary>
-        const float WallWindowBelow = 1.0f, WallWindowDist = 2.4f;
+        // (1.0 left the lens 1.0-1.5 m behind Pip with Pip filling the frame: pass 99 keeps it back from 1.5 m)
+        static readonly float WallWindowBelow = Legacy ? 1.0f : 1.5f;
+        const float WallWindowDist = 2.4f;
 
         static readonly RaycastHit[] Hits = new RaycastHit[16];
 
@@ -187,6 +244,7 @@ namespace Shatterday.Player
             _currentDist = distance;
             _pivotInit = false;
             _shoulderK = _sideGoal = 1f; _shoulderVel = 0f; _sideHold = 0f; _skyAdj = 0f; _safeAdj = 0f; _boomLen = -1f;
+            _digDown = 0f; _tiltPrev = 0f;
             LateUpdate();
         }
 
@@ -256,17 +314,82 @@ namespace Shatterday.Player
             : Mathf.Lerp(4f, -8f, Mathf.InverseLerp(45f, 60f, elev));   // (a high sun: drop, for room over Pip; -4 at 60° needed a 96° lens)
         static float BeatBoomDist(float elev) => Mathf.Lerp(4.4f, 3.2f, Mathf.InverseLerp(0f, 30f, elev));
         float _beatElev;
+        /// <summary>A beat target this high over Pip's horizon (degrees) is a sky threat: the boom stays low and passes
+        /// through the Teacup. (30 until pass 99.)</summary>
+        static readonly float SkyBeatElev = Legacy ? 30f : 12f;
+        float _beatDist = -1f, _beatSideK = 1f;
+        /// <summary>Digging down: the view follows the aim this much past viewMaxDown (0.3 otherwise), the boom is this
+        /// long against its usual length (0.86 when aiming down otherwise), and the skyline need only be this high.</summary>
+        const float DigViewSoft = 0.48f, DigBoomK = 1.08f, DigSkyY = 0.88f;
 
         /// <summary>Swing the follow camera toward <paramref name="target"/> (re-read every frame) for
         /// <paramref name="seconds"/>, as a two-shot: Pip in the lower third, the target up in the frame, looking
         /// up at most <paramref name="maxUp"/> degrees.</summary>
         public void Beat(System.Func<Vector3> target, float seconds, float maxUp = 48f)
         {
-            // (under rock there's no sky to show: a beat there framed the tunnel roof)
-            if (Covered && _beatTarget == null) return;
-            if (_beatTarget == null) { _beatPitch = Pitch; _beatThetaSet = false; _beatElev = 0f; }
+            // (under rock there's no sky to show: a beat there framed the tunnel roof. Pass 99: it waits instead, and starts
+            // if Pip comes out into the open before it would have ended: eval20's satellite fell while the bot was in a
+            // tunnel, and neither the fall nor the wreck was framed)
+            if (Covered && _beatTarget == null && Legacy) return;
+            if (Covered && _beatTarget == null)
+            {
+                _pendTarget = target; _pendEnd = Time.time + seconds; _pendMaxUp = maxUp; BeatsPending++;
+                return;
+            }
+            _pendTarget = null;
+            if (_beatTarget == null) { _beatPitch = Pitch; _beatThetaSet = false; _beatElev = 0f; _beatPlanAt = 0f; _beatSide = 1f; _beatLogged2 = false; }
             _beatTarget = target; _beatStart = Time.time; _beatEnd = Time.time + seconds; _beatMaxUp = maxUp;
         }
+
+        // ── the event camera's simple API (pass 99) ──
+        /// <summary>A two-shot of Pip and a fixed point (a crash site, a landing spot) for <paramref name="seconds"/>.</summary>
+        public void FrameAt(Vector3 point, float seconds, float maxUp = 55f) => Beat(() => point, seconds, maxUp);
+
+        /// <summary>A two-shot of Pip and the sky in direction <paramref name="dir"/> (from Pip, e.g. toward the sun) for
+        /// <paramref name="seconds"/>: Pip low and left, the sky high in the frame, under the top panels.</summary>
+        public void FrameSky(Vector3 dir, float seconds)
+        {
+            var d = dir.normalized;
+            Beat(() => target ? target.transform.position + d * 400f : d * 400f, seconds, 72f);
+        }
+
+        /// <summary>Whether a sky direction is low enough over Pip's horizon to share the frame with Pip (the beat lens is
+        /// 84° tall and Pip's whole body stays in the safe zone: past about 50° the sky goes up behind the top panels),
+        /// and Pip is out in the open. For events choosing their moment and their spot in the sky.</summary>
+        public bool CanFrameSky(Vector3 dir)
+        {
+            if (!target || Covered) return false;
+            float el = Mathf.Asin(Mathf.Clamp(Vector3.Dot(dir.normalized, target.Up), -1f, 1f)) * Mathf.Rad2Deg;
+            return el > -5f && el <= SkyFitDeg;
+        }
+        /// <summary>The highest sky elevation (degrees over Pip's horizon) that the sky beat's low lens fits under the top
+        /// panels on open ground.</summary>
+        public const float SkyFitDeg = 50f;
+
+        /// <summary>A short look-at nudge (not a two-shot): for <paramref name="seconds"/> the view turns and tilts toward
+        /// <paramref name="point"/> as far as Pip's safe zone allows, so a moment beside Pip (a geode cracking open) is in
+        /// the frame. Works under rock too; the mouse only nudges the view meanwhile.</summary>
+        public void Focus(Vector3 point, float seconds)
+        {
+            if (Legacy) { FocusCalls++; return; }
+            _focusPoint = point; _focusStart = Time.time; _focusEnd = Time.time + Mathf.Max(0.3f, seconds); _focusChecked = false;
+            FocusCalls++;
+        }
+        Vector3 _focusPoint;
+        float _focusStart, _focusEnd = -1f;
+        bool _focusChecked;
+        float FocusWeight()
+        {
+            if (Time.time >= _focusEnd) return 0f;
+            return Mathf.Clamp01((Time.time - _focusStart) / 0.3f) * Mathf.Clamp01((_focusEnd - Time.time) / 0.5f);
+        }
+        // a beat asked for under rock, started if Pip comes out in time
+        System.Func<Vector3> _pendTarget;
+        float _pendEnd, _pendMaxUp;
+        // the beat's boom as planned (PlanBeatBoom): pitch, length, side (+1 right shoulder, -1 left), and when to plan again
+        float _beatGoalPitch, _beatGoalDist = -1f, _beatSide = 1f, _beatPlanAt;
+        bool _beatBlind;
+        bool _beatFits, _beatSeesIt, _beatLogged2;
 
         /// <summary>The view direction that puts Pip's chest and the beat's threat where the two-shot wants them,
         /// seen from <paramref name="lens"/> with yaw <paramref name="fwd"/> and vertical field of view
@@ -345,15 +468,37 @@ namespace Shatterday.Player
             if (_forward.sqrMagnitude < 0.01f) _forward = Vector3.ProjectOnPlane(target.transform.forward, up).normalized;
             _prevUp = up;
 
+            // a beat asked for while Pip was under rock starts once Pip is out, if there's still a second of it left
+            if (_pendTarget != null && _beatTarget == null)
+            {
+                if (Time.time > _pendEnd - 1f) _pendTarget = null;
+                else if (!Covered) { BeatsResumed++; Beat(_pendTarget, _pendEnd - Time.time, _pendMaxUp); }
+            }
             float beat = BeatWeight();
+            float focus = beat > 0f ? 0f : FocusWeight();
             // a beat at a threat up in the sky (the sun, the pebbles, the satellite's sky): the boom stays low and may
             // be short, and passes through the Teacup (which the fader takes away) instead of lifting over it
-            bool skyBeat = beat > 0.5f && _beatElev > 30f;
+            // (above 30° only, until pass 99: the satellite coming in at 25° got the ground beat's boom, lifted 16° over
+            // the pad's slope, and Pip's feet held the view down with the wreck behind the crack panel, eval20 15c)
+            bool skyBeat = beat > 0.5f && _beatElev > SkyBeatElev;
             if (controlsEnabled && input != null)
             {
-                float lk = 1f - beat * 0.8f;
+                float lk = 1f - Mathf.Max(beat, focus) * 0.8f;
                 _forward = Quaternion.AngleAxis(input.look.x * lk, up) * _forward;
                 Pitch = Mathf.Clamp(Pitch - input.look.y * lk, minPitch, maxPitch);
+            }
+            // digging down: the trigger held with the aim well down (eased in quickly, out slowly)
+            if (!_toolLooked) { _tool = target.GetComponent<MiningTool>(); _toolLooked = true; }
+            {
+                float dd = _tool && _tool.Firing && controlsEnabled && !Legacy ? Mathf.InverseLerp(26f, 40f, Pitch) : 0f;
+                _digDown = Mathf.Lerp(_digDown, dd, 1f - Mathf.Exp((dd > _digDown ? -5f : -1.5f) * dt));
+            }
+            // a look-at nudge: the view turns toward the point (from where the lens is), so it comes into the frame
+            if (focus > 0f)
+            {
+                var flat = Vector3.ProjectOnPlane(_focusPoint - transform.position, up);
+                if (flat.sqrMagnitude > 0.25f)
+                    _forward = Vector3.ProjectOnPlane(Vector3.Slerp(_forward, flat.normalized, (1f - Mathf.Exp(-6f * dt)) * focus), up).normalized;
             }
             if (beat > 0f)
             {
@@ -367,15 +512,36 @@ namespace Shatterday.Player
                     float k = (1f - Mathf.Exp(-5f * dt)) * beat * Mathf.Clamp01((86f - elev) / 16f);
                     _forward = Vector3.ProjectOnPlane(Vector3.Slerp(_forward, flat.normalized, k), up).normalized;
                 }
-                _beatPitch = Mathf.Lerp(_beatPitch, BeatBoomPitch(elev), 1f - Mathf.Exp(-4f * dt));
+                // (pass 99: the boom is planned from where it can really see the target, four times a second)
+                if (Time.time >= _beatPlanAt) { PlanBeatBoom(up, _beatTarget(), elev); _beatPlanAt = Time.time + 0.25f; }
+                // No lens round Pip can see the sky target (Pip down a pit or a hole, the sky ray into the far wall from
+                // every try): the beat lets go, and the play camera frames Pip on its own. Held, it craned out of the
+                // pit and parked the lens on the pad's plinth (this pass's second tour, 12b_pebble_shower). A pit is
+                // cover, the way a beat waits while Pip is under rock.
+                if (_beatBlind && !Legacy)
+                {
+                    _beatBlind = false;
+                    // (eases out from where it is; counted once, not again while it eases out)
+                    float end = Time.time + 0.7f * Mathf.Clamp01((Time.time - _beatStart) / 0.45f);
+                    if (end < _beatEnd - 0.01f)
+                    {
+                        _beatEnd = end; _beatLogged2 = true; BeatsBlind++;
+                        if (Application.isBatchMode) Debug.Log($"[SHATTERDAY] cam: beat sky elev {elev:0} let go, no lens sees it");
+                    }
+                }
+                _beatPitch = Mathf.Lerp(_beatPitch, _beatGoalDist > 0f ? _beatGoalPitch : BeatBoomPitch(elev), 1f - Mathf.Exp(-4f * dt));
+                _beatDist = _beatDist < 0f ? BeatBoomDist(elev) : Mathf.Lerp(_beatDist, _beatGoalDist > 0f ? _beatGoalDist : BeatBoomDist(elev), 1f - Mathf.Exp(-4f * dt));
+                _beatSideK = Mathf.MoveTowards(_beatSideK, _beatSide, dt * 2.5f);
                 _beatElev = elev;
             }
+            else { _beatDist = -1f; _beatSideK = 1f; }
             // the beat's boom pitch is laid over the player's, never written into it: when the beat ends the view
             // settles back where the player had it (it used to stay pointing at the sky)
             float basePitch = beat > 0f ? Mathf.Lerp(Pitch, _beatPitch, beat) : Pitch;
 
             var right = Vector3.Cross(up, _forward);
-            float vp = basePitch > viewMaxDown ? viewMaxDown + (basePitch - viewMaxDown) * viewSoft : basePitch;
+            // (digging down, the view follows the aim further: the boom rises and the hole in front of Pip's feet shows)
+            float vp = basePitch > viewMaxDown ? viewMaxDown + (basePitch - viewMaxDown) * Mathf.Lerp(viewSoft, DigViewSoft, _digDown) : basePitch;
             ViewPitch = vp;
             var look = Quaternion.AngleAxis(vp, right) * _forward;
             var aimDir = Quaternion.AngleAxis(Pitch, right) * _forward;
@@ -400,14 +566,17 @@ namespace Shatterday.Player
             float down = Mathf.InverseLerp(10f, maxPitch, basePitch);
             float upLook = Mathf.InverseLerp(0f, minPitch, basePitch);
             // (0.74 pulled the lens in over Pip's helmet as you aimed down: eval18's "high, close, top-down")
-            float wantDist = distance * Mathf.Lerp(1f, 0.86f, down * down) * Mathf.Lerp(1f, 1.12f, upLook);
-            if (beat > 0f) wantDist = Mathf.Lerp(wantDist, BeatBoomDist(_beatElev), beat);
+            // (digging down the boom no longer tucks in: it stays long, a touch longer, so the hole's rim reads round Pip)
+            float wantDist = distance * Mathf.Lerp(Mathf.Lerp(1f, 0.86f, down * down), DigBoomK, _digDown) * Mathf.Lerp(1f, 1.12f, upLook);
+            if (beat > 0f) wantDist = Mathf.Lerp(wantDist, _beatDist > 0f ? _beatDist : BeatBoomDist(_beatElev), beat);
             // (in a beat Pip steps further left of centre: the threat takes the middle, the air bar the bottom)
             float shBase = shoulder * Mathf.Lerp(1f, 1.25f, down);
             // (a shorter boom takes a shorter shoulder: a full 1.15 m to the side of a 2 m boom put Pip at the frame's
             // edge, over the minimap)
             float ShoulderFor(float len) => Mathf.Clamp(len / Mathf.Max(wantDist, 1f), 0.45f, 1f);
-            Vector3 SideOffsetAt(float s, float len) => right * Mathf.Lerp(shBase * s * ShoulderFor(len), BeatShoulderM, beat);
+            // (but never so near the line through Pip that Pip covers the crosshair: continuous through s = 0, so a lens
+            // easing from one shoulder to the other doesn't jump)
+            Vector3 SideOffsetAt(float s, float len) => right * Mathf.Lerp(s * Mathf.Max(shBase * ShoulderFor(len), MinShoulderM / Mathf.Max(Mathf.Abs(s), 0.5f)), BeatShoulderM * _beatSideK, beat);
             Vector3 SideOffset(float s) => SideOffsetAt(s, wantDist);
             float boomLen = wantDist;
             _sideHold -= dt;
@@ -434,6 +603,10 @@ namespace Shatterday.Player
                 // the longest boom any try got before rock, for when none is clear all the way
                 float bestScore = float.NegativeInfinity, bestLift = 0f, bestSide = firstSide;
                 Vector3 bestV = default;
+                // pass 99: the least crowded of the clear tries, for when every clear one has rock right at the lens
+                float crowdBest = float.PositiveInfinity, crowdLift = 0f, crowdSide = firstSide;
+                Vector3 crowdV = default;
+                float fovEst = _cam ? _cam.fieldOfView : 68f;
                 // ore gems and loose stones are meshes, not voxels, so the rock tests see straight through them:
                 // a clump of Pebblite on the crest between lens and Pip left two ear tips (this pass's 04_on_pad)
                 GatherStones(chestS, wantDist + 1f);
@@ -465,6 +638,21 @@ namespace Shatterday.Player
                         {
                             // over the stones too, as far as the normal lift goes (the top lift takes what it gets)
                             if (lift < MaxBoomLift && StonesBlock(pivot + v, chestS)) { stones = true; continue; }
+                            // Clear, but is the frame from there full of rock a metre or two from the lens (a slope or
+                            // the pad's plinth along one side, a slot of dug rock)? Then try the other sides and lifts,
+                            // and take the least crowded. (Not in a beat: it plans its own boom.)
+                            if (beat < 0.5f && !Legacy)
+                            {
+                                float cvp = Mathf.Min(vp + lift, Mathf.Max(vp, ViewCap));
+                                var cf = Quaternion.AngleAxis(cvp - _tiltPrev, right) * _forward;
+                                float cover = NearCover(pivot + v, cf, up, fovEst, NearReach(vl), Vector3.zero, 0f);
+                                if (Mathf.Approximately(lift, _openLift) && Mathf.Approximately(s, _sideGoal)) cover -= CrowdHold;
+                                if (cover > CrowdOk)
+                                {
+                                    if (cover < crowdBest) { crowdBest = cover; crowdLift = lift; crowdSide = s; crowdV = v; }
+                                    continue;
+                                }
+                            }
                             clear = true; pickSide = s;
                         }
                         else
@@ -478,6 +666,11 @@ namespace Shatterday.Player
                     }
                 }
                 if (stones && wantLift > 0f) StoneLift++;
+                // every clear try was crowded: the least crowded of them
+                if (!clear && crowdBest < float.PositiveInfinity)
+                {
+                    clear = true; wantLift = crowdLift; pickSide = crowdSide; v = crowdV;
+                }
                 // Nothing clear all the way: rather than the last try (the top lift, on whatever side), take the one
                 // that got furthest back before the rock, so the pull-in brings the lens in least and stays low.
                 // (eval18 d1_s020, d4_s058: the boom craned to 24-38° and still pressed in to 1.4-1.6 m.)
@@ -490,15 +683,25 @@ namespace Shatterday.Player
                 // is hidden, and short of that the frame is helmet and rock (eval16 d2_s033, a red wall and no Pip;
                 // eval17 08_look_back, a wall behind Pip in a fresh pit). Crane higher first: a steep view that
                 // still shows Pip beats no Pip. Only then does the pull-in get the last word.
+                // (Pass 99: it cranes before the boom would come nearer than CloseMin, not 1.6 m, and tries a boom of
+                // 2.8 m as well as the full one: eval20 d3_s053 had the lens 1.3 m behind Pip with Pip filling 60% of
+                // the frame. A beat keeps the old floor and its own boom length.)
                 if (!clear)
                 {
                     var vd = v / Mathf.Max(v.magnitude, 1e-4f);
-                    bool roomy = !TerrainHit(pivot, vd, MinFollow, out _, out _, false) && VoxelClear(pivot, pivot + vd * MinFollow);
-                    for (float lift = MaxBoomLift + 12f; !roomy && lift <= RescueLift + 0.1f; lift += 12f)
+                    float floor = beat < 0.5f && !Legacy ? CloseMin : MinFollow;
+                    bool roomy = !TerrainHit(pivot, vd, floor, out _, out _, false) && VoxelClear(pivot, pivot + vd * floor);
+                    for (int li = 0; li < (beat < 0.5f && !Legacy ? 2 : 1) && !roomy; li++)
                     {
-                        var tryLook = Quaternion.AngleAxis(Mathf.Min(vp + lift, Mathf.Max(vp, RescueCap)), right) * _forward;
-                        var w = SideOffset(_sideGoal) - tryLook * wantDist;
-                        if (!TerrainHit(pivot, w / Mathf.Max(w.magnitude, 1e-4f), w.magnitude, out _, out _, false) && VoxelClear(pivot, pivot + w)) { wantLift = lift; break; }
+                        float bl = li == 0 ? wantDist : Mathf.Max(CloseMin + 0.6f, 0.62f * wantDist);
+                        if (li > 0 && bl >= wantDist - 0.3f) break;
+                        for (float lift = MaxBoomLift + 12f; lift <= RescueLift + 0.1f; lift += 12f)
+                        {
+                            var tryLook = Quaternion.AngleAxis(Mathf.Min(vp + lift, Mathf.Max(vp, RescueCap)), right) * _forward;
+                            var w = SideOffsetAt(_sideGoal, bl) - tryLook * bl;
+                            if (!TerrainHit(pivot, w / Mathf.Max(w.magnitude, 1e-4f), w.magnitude, out _, out _, false) && VoxelClear(pivot, pivot + w))
+                            { wantLift = lift; boomLen = bl; roomy = true; break; }
+                        }
                     }
                 }
             }
@@ -618,6 +821,10 @@ namespace Shatterday.Player
             }
             _currentDist = dist < _currentDist ? dist : Mathf.Lerp(_currentDist, dist, 1f - Mathf.Exp(-6f * dt));
             var pos = castStart + dir.normalized * _currentDist;
+            // Pass 99: pulled in nearer than CloseMin out in the open, the boom cranes up first (to the normal 38° cap),
+            // keeping CloseMin: Pip stays under 40% of the frame and clear of the dig face (eval20 d3_s053, 1.3 m).
+            if (!Legacy && !covered && beat < 0.5f && _currentDist < CloseMin - 0.25f && want > CloseMin && _cineWeight < 0.5f
+                && Crane(pivot, shoulderOffset, right, CloseMin, ref vp, ref pos, ref look, ViewCap)) { _currentDist = CloseMin; ViewPitch = vp; }
             // the pull-in itself on Pip's back out in the open (a wall right behind Pip, the boom lift still rising
             // to meet it): crane up instead, as the slides below do
             if (!covered && _currentDist < 0.8f && _cineWeight < 0.5f
@@ -630,7 +837,10 @@ namespace Shatterday.Player
             // leaves no hole to frame round. Pass 92's bot_s3b lost Pip in 14% of its beat frames, the pebble-shower
             // warning on a ramp down to a curio.)
             // (once cut, it holds until the boom would clear 1.5 m, so a pull-in hovering near 1 m doesn't flicker)
-            float wallBelow = _walled ? WallWindowBelow + 0.5f : WallWindowBelow;
+            // (a beat keeps the old 1.0 m: at 1.5 a beat's boom in the pad's crater cut a window, and the section through
+            // the pad read as a broken yellow slab, this pass's first tour, 14_sneeze_active)
+            float wwb = beat > 0.5f && !Legacy ? 1.0f : WallWindowBelow;
+            float wallBelow = _walled ? wwb + 0.5f : wwb;
             _walled = false;
             if (!covered && allowCutaway && !hitProp && _cineWeight < 0.5f && _currentDist < wallBelow)
             {
@@ -786,13 +996,14 @@ namespace Shatterday.Player
                 if (!float.IsNaN(skyEl) && beat < 0.999f)
                 {
                     float T = Mathf.Tan(halfFov * Mathf.Deg2Rad);
-                    float wantT = AtY(skyEl, SkyY, T);
+                    // (digging down, the skyline need only show near the top: the hole at Pip's feet takes the frame)
+                    float wantT = AtY(skyEl, Mathf.Lerp(SkyY, DigSkyY, _digDown), T);
                     if (wantT > theta0)
                     {
                         // (and never so far that Pip's feet drop under the bottom prompts)
                         float hiT = Mathf.Min(AtY(Elev(target.transform.position + up * BeatPipPoint - pos, up), PipFloorY, T),
                             AtY(Elev(target.transform.position - pos, up), SafeZone.yMin + SafeEdge, T));
-                        adj = Mathf.Clamp(Mathf.Min(wantT, hiT) - theta0, 0f, MaxSkyLift);
+                        adj = Mathf.Clamp(Mathf.Min(wantT, hiT) - theta0, 0f, MaxSkyLift) * (1f - focus);
                     }
                 }
                 _skyAdj = Mathf.Lerp(_skyAdj, adj, 1f - Mathf.Exp(-4f * dt));
@@ -814,6 +1025,8 @@ namespace Shatterday.Player
                 float wish = Mathf.Max(th, -(_boomLift > MaxBoomLift + 1f ? MaxDownRescue : MaxDown));
                 float landT = LanderTheta(pos, look, up, T, th);
                 if (!float.IsNaN(landT)) wish = Mathf.Max(wish, Mathf.Min(landT, th + LanderMaxTilt));
+                // a look-at nudge: the point toward the middle of the frame, as far as Pip's bounds below allow
+                if (focus > 0f) wish = Mathf.Lerp(wish, Mathf.Clamp(Elev(_focusPoint - pos, up), -MaxDown, 30f), focus);
                 _safeAdj = Mathf.Lerp(_safeAdj, wish - th, 1f - Mathf.Exp(-8f * dt));
                 float fin = loE <= hiF ? Mathf.Clamp(th + _safeAdj, loE, hiF) : 0.5f * (loE + hiF);
                 if (Mathf.Abs(fin - th) > 0.01f) look = Quaternion.AngleAxis(th - fin, right) * look;
@@ -834,6 +1047,8 @@ namespace Shatterday.Player
                 look = Vector3.Slerp(look, Quaternion.AngleAxis(-_beatTheta, right) * _forward, beat).normalized;
             }
             else _beatFovExtra = Mathf.MoveTowards(_beatFovExtra, 0f, dt * 10f);
+            // (how far the view tilted over the boom's own pitch this frame: next frame's boom tries are scored with it)
+            if (beat < 0.5f && _cineWeight < 0.5f) _tiltPrev = Mathf.Clamp(Elev(look, up) + vp, -12f, 30f);
             var gpPos = pos + _shakeOffset + _kick;
             var gpRot = Quaternion.LookRotation(look, up);
 
@@ -914,6 +1129,31 @@ namespace Shatterday.Player
                 }
                 if (_boomLift < -1f) DropFrames++;
                 if (_shoulderK < 0.6f) SideFrames++;
+                // pass 99: rock a metre or two from the lens over a share of the frame (past the section when cut), the
+                // boom nearer than CloseMin, Pip taller than 40% of the frame, the dig point behind Pip's body
+                {
+                    float sec = 0f; var ax = Vector3.zero;
+                    float open = _cutBlend * (1f - _cineWeight);
+                    if (open > 0.05f) sec = SectionAt(gpPos, pivot, up, out ax) * Mathf.Clamp01(open * 1.25f);
+                    _lastCover = NearCover(gpPos, gpRot * Vector3.forward, up, fovNow, NearReach(_currentDist), ax, sec);
+                    NearCoverSum += _lastCover;
+                    if (_lastCover >= CrowdNear) NearFrames++;
+                    if (_currentDist < CloseMin - 0.15f) CloseFrames++;
+                    if (body.height > 0.4f) PipBigFrames++;
+                    if (HasAimPoint && body.width > 0f)
+                    {
+                        var la = Quaternion.Inverse(gpRot) * (AimPoint - gpPos);
+                        float ty = Mathf.Tan(halfFov * Mathf.Deg2Rad), tx = ty * (_cam ? _cam.aspect : 16f / 9f);
+                        if (la.z > 0.2f)
+                        {
+                            float ax2 = 0.5f + 0.5f * la.x / (la.z * tx), ay2 = 0.5f + 0.5f * la.y / (la.z * ty);
+                            if (body.Contains(new Vector2(ax2, ay2))) FaceHidFrames++;
+                        }
+                    }
+                    if (_digDown > 0.5f) DigDownFrames++;
+                }
+                if (beat > 0.5f) CountBeatTarget(gpPos, gpRot, up, halfFov);
+                if (focus > 0f && !_focusChecked && Time.time > _focusStart + 0.6f * (_focusEnd - _focusStart)) CheckFocus(gpPos, gpRot, halfFov, body, pivot, up);
                 bool safe = body.width > 0f && !TooClose && InSafe(body);
                 if (safe) SafeFrames++;
                 if (body.width > 0f)
@@ -1033,6 +1273,216 @@ namespace Shatterday.Player
         }
 
         static bool InSafe(Rect r) => r.xMin >= SafeZone.xMin && r.xMax <= SafeZone.xMax && r.yMin >= SafeZone.yMin && r.yMax <= SafeZone.yMax;
+
+        // ─────────────── a clear view (pass 99) ───────────────
+
+        /// <summary>The share of <see cref="NearRays"/> through a frame from <paramref name="lens"/> looking along
+        /// <paramref name="fwd"/> that meet rock within <paramref name="reach"/> of the lens: how much of the picture is
+        /// rock right at the lens. Rock on the lens's side of a section cut (<paramref name="cutAx"/>,
+        /// <paramref name="cutAt"/> metres along it) is cut away and doesn't count. ~100 voxel samples at most.</summary>
+        float NearCover(Vector3 lens, Vector3 fwd, Vector3 up, float fov, float reach, Vector3 cutAx, float cutAt)
+        {
+            if (world == null || !world.IsReady || fwd.sqrMagnitude < 1e-6f) return 0f;
+            var rot = Quaternion.LookRotation(fwd, up);
+            float ty = Mathf.Tan(0.5f * fov * Mathf.Deg2Rad), tx = ty * (_cam ? _cam.aspect : 16f / 9f);
+            int n = 0;
+            for (int i = 0; i < NearRays.Length; i++)
+            {
+                var d = (rot * new Vector3((2f * NearRays[i].x - 1f) * tx, (2f * NearRays[i].y - 1f) * ty, 1f)).normalized;
+                for (float k = 0.2f; k <= reach; k += 0.3f)
+                {
+                    var p = lens + d * k;
+                    if (cutAt > 0f && Vector3.Dot(p - lens, cutAx) < cutAt) continue;
+                    if (world.SampleDensity(p) > Shatterday.Voxel.VoxelWorld.Iso) { n++; break; }
+                }
+            }
+            return n / (float)NearRays.Length;
+        }
+
+        /// <summary>Open air at <paramref name="p"/>, with room under it (a lens low over the ground).</summary>
+        bool OpenAir(Vector3 p, Vector3 up)
+            => world.SampleDensity(p) <= Shatterday.Voxel.VoxelWorld.Iso - 4 && world.SampleDensity(p - up * 0.3f) <= Shatterday.Voxel.VoxelWorld.Iso;
+
+        /// <summary>No rock for 25 m along <paramref name="d"/> from <paramref name="from"/> (the sky is in sight).</summary>
+        bool SkyRayClear(Vector3 from, Vector3 d)
+        {
+            for (float k = 0.6f; k < 25f; k += 1f)
+                if (world.SampleDensity(from + d * k) > Shatterday.Voxel.VoxelWorld.Iso) return false;
+            return true;
+        }
+
+        /// <summary>The Teacup's body stands on the line from <paramref name="a"/> to <paramref name="b"/>.</summary>
+        static bool CupBetween(Vector3 a, Vector3 b)
+        {
+            foreach (var c in Blockers)
+            {
+                if (!(c is BoxCollider bc) || !bc || !bc.enabled || !bc.gameObject.activeInHierarchy) continue;
+                var t = bc.transform;
+                var la = t.InverseTransformPoint(a) - bc.center; var lb = t.InverseTransformPoint(b) - bc.center;
+                var bounds = new Bounds(Vector3.zero, bc.size + Vector3.one * 0.6f);
+                var d = lb - la; float len = d.magnitude;
+                if (len < 1e-3f) continue;
+                if (bounds.Contains(la) || (bounds.IntersectRay(new Ray(la, d / len), out float hd) && hd < len)) return true;
+            }
+            return false;
+        }
+
+        /// <summary>Plans a beat's boom (pitch, length, side) so Pip and the target really share the frame.
+        /// A target in the sky (the sun, the satellite coming in): the lens goes lower and further back until the target
+        /// fits under the top panels with Pip's feet still in the safe zone, and it can see that patch of sky. (The fixed
+        /// boom looked down from over Pip's head: a sun at 52° sat behind the crack panel, eval20 13 and 14.) A target on
+        /// the ground (the wreck): the lens rises and tries either shoulder until it has a clear line to the target and the
+        /// Teacup isn't in the way (eval20 16: the wreck behind the pad's mound, only its marker in the frame).</summary>
+        void PlanBeatBoom(Vector3 up, Vector3 tgt, float elev)
+        {
+            float p0 = BeatBoomPitch(elev), d0 = BeatBoomDist(elev);
+            // (the side it holds is tried first, so a ground beat doesn't swap shoulders between plans)
+            float prevSide = _beatSide < 0f ? -1f : 1f;
+            _beatGoalPitch = p0; _beatGoalDist = d0; _beatSide = 1f; _beatFits = false; _beatSeesIt = false; _beatBlind = false;
+            if (world == null || !world.IsReady || !target || Legacy) return;
+            var feet = target.transform.position;
+            var pivot = feet + up * pivotHeight;
+            var chest = feet + up * BeatPipPoint;
+            var flat = Vector3.ProjectOnPlane(tgt - pivot, up);
+            var fwd = flat.sqrMagnitude > 0.04f ? flat.normalized : _forward;
+            var right = Vector3.Cross(up, fwd);
+            float T = Mathf.Tan(0.5f * (_baseFov > 0f ? _baseFov + BeatFovAdd + BeatFovMore : 84f) * Mathf.Deg2Rad);
+            float Phi(Vector3 d) => Mathf.Atan2(Vector3.Dot(d, up), Vector3.Dot(d, fwd)) * Mathf.Rad2Deg;
+            bool Seen(Vector3 lens) => VoxelClear(pivot, lens) && VoxelClear(chest, lens) && VoxelClear(feet + up * 0.3f, lens);
+            if (elev > SkyBeatElev)
+            {
+                // The lowest lens at each length (shortest first) from which the sky target fits over Pip, with the sky
+                // in sight and no rock crowding the lens. A target too high to fit at all (a sun over ~52°, Pip wins):
+                // the cleanest frame instead, on either shoulder and higher too, where the target gets lowest. (The fixed
+                // boom lifted over a crater wall and filled 13_sneeze_warning with the slope: this pass's first tour.)
+                float bestScore = float.PositiveInfinity;
+                bool anySky = false;
+                var ears = feet + up * PipTop;
+                for (int li = 0; li < 4; li++)
+                {
+                    // (li 3: the fallback's extra tries, higher than the usual and on the other shoulder)
+                    float bl = d0 + (li == 1 ? 1.2f : li == 2 ? 2.2f : 0f);
+                    float bpTop = li == 3 ? p0 + 16f : p0, bpLow = li == 3 ? p0 - 0.1f : -26.1f;
+                    for (float bp = bpTop; bp >= bpLow; bp -= li == 3 ? 8f : 5f)
+                    for (int si = 0; si < (li == 3 ? 2 : 1); si++)
+                    {
+                        float side = si == 0 ? 1f : -1f;
+                        var look = Quaternion.AngleAxis(bp, right) * fwd;
+                        var lens = pivot + right * (BeatShoulderM * side) - look * bl;
+                        if (!OpenAir(lens, up) || !Seen(lens)) continue;
+                        bool skyOk = SkyRayClear(lens, (tgt - lens).normalized);
+                        anySky |= skyOk;
+                        // the steepest the view may look up with Pip's feet on the zone's floor, the lowest with the ears
+                        // under its top, and the target's height at the steepest
+                        float thHi = AtY(Phi(feet - lens), SafeZone.yMin + SafeEdge, T), thLo = AtY(Phi(ears - lens), SafeZone.yMax - SafeEdge, T);
+                        float pX = Phi(tgt - lens);
+                        float y = 0.5f + 0.5f * Mathf.Tan(Mathf.Clamp(pX - thHi, -80f, 80f) * Mathf.Deg2Rad) / T;
+                        bool fits = skyOk && y <= BeatThreatYMax;
+                        float rest = (skyOk ? 0f : 0.3f) + Mathf.Max(0f, Mathf.Min(y, 2f) - BeatThreatYMax) * 0.25f + li * 0.04f + (side < 0f ? 0.05f : 0f);
+                        if (!(li < 3 && fits) && rest >= bestScore) continue;   // (can't win: the rock check is the costly part)
+                        // what the lens will show: the two-shot's tilt, roughly, and the rock at the lens in it
+                        float th = thLo <= thHi ? Mathf.Clamp(AtY(pX, BeatThreatY, T), thLo, thHi) : thHi;
+                        float cover = NearCover(lens, Quaternion.AngleAxis(-th, right) * fwd, up, 84f, NearReach(bl), Vector3.zero, 0f);
+                        if (li < 3 && fits && cover <= CrowdOk)
+                        {
+                            _beatGoalPitch = bp; _beatGoalDist = bl; _beatSide = side; _beatSeesIt = true; _beatFits = true;
+                            return;
+                        }
+                        float score = cover + rest;
+                        if (score < bestScore)
+                        {
+                            bestScore = score; _beatGoalPitch = bp; _beatGoalDist = bl; _beatSide = side; _beatSeesIt = skyOk; _beatFits = fits;
+                        }
+                    }
+                }
+                _beatBlind = !anySky;
+                return;
+            }
+            // on the ground: up and to either side until the target (and the ground under it) is in sight
+            var tUp = (tgt - world.Center).normalized;
+            for (int i = 0; i < GroundTries.Length; i++)
+            {
+                var g = GroundTries[i];
+                float bp = Mathf.Min(p0 + g.x, 40f), bl = d0 + g.y, side = g.z * prevSide;
+                var look = Quaternion.AngleAxis(bp, right) * fwd;
+                var lens = pivot + right * (BeatShoulderM * side) - look * bl;
+                if (!OpenAir(lens, up) || !Seen(lens)) continue;
+                if (!VoxelClear(tgt, lens) || !VoxelClear(tgt - tUp * 1.3f, lens) || CupBetween(lens, tgt - tUp * 0.8f)) continue;
+                _beatGoalPitch = bp; _beatGoalDist = bl; _beatSide = side; _beatSeesIt = true; _beatFits = true;
+                return;
+            }
+        }
+        /// <summary>A ground beat's boom tries: degrees of pitch over the usual, metres of length over it, and the side.</summary>
+        static readonly Vector3[] GroundTries =
+        {
+            new Vector3(0f, 0f, 1f), new Vector3(0f, 0f, -1f), new Vector3(10f, 0f, 1f), new Vector3(10f, 0f, -1f),
+            new Vector3(18f, 0.8f, 1f), new Vector3(18f, 0.8f, -1f), new Vector3(10f, -1.2f, 1f), new Vector3(10f, -1.2f, -1f),
+        };
+
+        /// <summary>Counts a beat frame: the target in the frame under the top panels, and (on the ground) in sight.</summary>
+        void CountBeatTarget(Vector3 lens, Quaternion rot, Vector3 up, float halfFov)
+        {
+            var tgt = _beatTarget();
+            var l = Quaternion.Inverse(rot) * (tgt - lens);
+            float ty = Mathf.Tan(halfFov * Mathf.Deg2Rad), tx = ty * (_cam ? _cam.aspect : 16f / 9f);
+            bool inFrame = false; float x = -1f, y = -1f;
+            if (l.z > 0.1f)
+            {
+                x = 0.5f + 0.5f * l.x / (l.z * tx); y = 0.5f + 0.5f * l.y / (l.z * ty);
+                inFrame = x > 0.03f && x < 0.97f && y > 0.03f && y < 0.83f;
+            }
+            bool sky = _beatElev > SkyBeatElev;
+            bool seen = inFrame && (sky || VoxelClear(tgt, lens));
+            if (sky) { SkyBeatFrames++; if (inFrame) SkyBeatIn++; }
+            else { GroundBeatFrames++; if (inFrame) GroundBeatIn++; if (seen) GroundBeatSeen++; }
+            // one line a beat, half way through, for the tour and the bot (where the target sat, and the boom planned)
+            if (!_beatLogged2 && Application.isBatchMode && Time.time > 0.5f * (_beatStart + _beatEnd))
+            {
+                _beatLogged2 = true;
+                Debug.Log($"[SHATTERDAY] cam: beat {(sky ? "sky" : "ground")} elev {_beatElev:0} target at ({x:0.00}, {y:0.00}) {(inFrame ? "in frame" : "out of frame")}{(sky ? "" : seen ? ", in sight" : ", behind rock")}; boom {_beatGoalPitch:0}°/{_beatGoalDist:0.0} m side {_beatSide:0} fits {_beatFits} sees {_beatSeesIt}, lens {LensPitch:0}° fov {(_cam ? _cam.fieldOfView : 0f):0}");
+            }
+        }
+
+        /// <summary>Was a look-at point seen: in the frame, not behind Pip's body, and no rock in between (past the section
+        /// when one is cut)?</summary>
+        void CheckFocus(Vector3 lens, Quaternion rot, float halfFov, Rect body, Vector3 pivot, Vector3 up)
+        {
+            _focusChecked = true;
+            var l = Quaternion.Inverse(rot) * (_focusPoint - lens);
+            float ty = Mathf.Tan(halfFov * Mathf.Deg2Rad), tx = ty * (_cam ? _cam.aspect : 16f / 9f);
+            bool ok = false; float x = -1f, y = -1f;
+            if (l.z > 0.2f)
+            {
+                x = 0.5f + 0.5f * l.x / (l.z * tx); y = 0.5f + 0.5f * l.y / (l.z * ty);
+                ok = x > 0.05f && x < 0.95f && y > 0.12f && y < 0.85f && !body.Contains(new Vector2(x, y));
+                if (ok && world != null && world.IsReady)
+                {
+                    var d = _focusPoint - lens; float dl = d.magnitude; d /= Mathf.Max(dl, 1e-4f);
+                    float sec = 0f; var ax = Vector3.zero;
+                    float open = _cutBlend * (1f - _cineWeight);
+                    if (open > 0.05f) sec = SectionAt(lens, pivot, up, out ax) * Mathf.Clamp01(open * 1.25f);
+                    for (float k = 0.3f; k < dl - 0.5f && ok; k += 0.3f)
+                    {
+                        var p = lens + d * k;
+                        if (sec > 0f && Vector3.Dot(p - lens, ax) < sec) continue;
+                        if (world.SampleDensity(p) > Shatterday.Voxel.VoxelWorld.Iso) ok = false;
+                    }
+                }
+            }
+            if (ok) FocusSeen++;
+            if (Application.isBatchMode) Debug.Log($"[SHATTERDAY] cam: focus at ({x:0.00}, {y:0.00}) {(ok ? "seen" : "not seen")} " + Describe());
+        }
+
+        /// <summary>The bot's clear-view counts (pass 99) as one JSON object: near occluders (share of frames, mean cover),
+        /// the boom nearer than CloseMin, Pip taller than 40% of the frame, the dig point behind Pip, digging down, beat
+        /// targets in frame (sky, ground, ground in sight), beats that waited for Pip to leave cover, look-at nudges.</summary>
+        public string ClearJson()
+        {
+            float vf = Mathf.Max(1, ViewFrames);
+            string F(double v) => v.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture);
+            string P(int a, int b) => F(100.0 * a / Mathf.Max(1, b));
+            return $"{{\"frames\": {ViewFrames}, \"nearPct\": {F(100.0 * NearFrames / vf)}, \"nearAvg\": {F(100.0 * NearCoverSum / vf)}, \"closePct\": {F(100.0 * CloseFrames / vf)}, \"pipBigPct\": {F(100.0 * PipBigFrames / vf)}, \"faceHidPct\": {F(100.0 * FaceHidFrames / vf)}, \"digDownPct\": {F(100.0 * DigDownFrames / vf)}, \"skyBeatFrames\": {SkyBeatFrames}, \"skyBeatInPct\": {P(SkyBeatIn, SkyBeatFrames)}, \"groundBeatFrames\": {GroundBeatFrames}, \"groundBeatInPct\": {P(GroundBeatIn, GroundBeatFrames)}, \"groundBeatSeenPct\": {P(GroundBeatSeen, GroundBeatFrames)}, \"beatsPending\": {BeatsPending}, \"beatsResumed\": {BeatsResumed}, \"beatsBlind\": {BeatsBlind}, \"focus\": {FocusCalls}, \"focusSeen\": {FocusSeen}}}";
+        }
 
         /// <summary>The bot's safe-zone counts as one JSON object (the share of gameplay frames with Pip's body wholly
         /// in the safe zone, feet under it, ears over it, a shoulder past its sides, the lens over 40° down, Pip's
@@ -1217,13 +1667,13 @@ namespace Shatterday.Player
         /// <summary>Swing the boom up from view pitch <paramref name="vp"/>, keeping <paramref name="dist"/>, until the
         /// lens is in open air with clear lines to the pivot and to Pip's chest; keeps the lift for the next frame.
         /// Out in the open this is the step before a slide that would bring the lens onto Pip's back.</summary>
-        bool Crane(Vector3 pivot, Vector3 shoulderOffset, Vector3 right, float dist, ref float vp, ref Vector3 pos, ref Vector3 look)
+        bool Crane(Vector3 pivot, Vector3 shoulderOffset, Vector3 right, float dist, ref float vp, ref Vector3 pos, ref Vector3 look, float capDeg = RescueCap)
         {
             if (world == null || !world.IsReady || !target) return false;
             var chest = target.transform.position + target.Up * 0.75f;
             for (float lift = 8f; lift <= RescueLift + 0.1f; lift += 8f)
             {
-                float lp = Mathf.Min(vp + lift, Mathf.Max(vp, RescueCap));
+                float lp = Mathf.Min(vp + lift, Mathf.Max(vp, capDeg));
                 var lk = Quaternion.AngleAxis(lp, right) * _forward;
                 var p = pivot + shoulderOffset - lk * dist;
                 if (world.SampleDensity(p) <= Shatterday.Voxel.VoxelWorld.Iso - 4 && VoxelClear(pivot, p) && VoxelClear(chest, p))
@@ -1232,7 +1682,7 @@ namespace Shatterday.Player
                     pos = p; look = lk; vp = lp;
                     return true;
                 }
-                if (lp >= RescueCap) break;
+                if (lp >= capDeg) break;
             }
             return false;
         }
@@ -1273,6 +1723,7 @@ namespace Shatterday.Player
             Shader.SetGlobalVector(CutCamId, Vector4.zero);
             Shader.SetGlobalVector(CutPipId, Vector4.zero);
             fader.Clear();
+            _pendTarget = null; _beatTarget = null; _focusEnd = -1f; _toolLooked = false; _tool = null;
             if (_cam && _baseFov > 0) _cam.fieldOfView = _baseFov;
         }
 
@@ -1294,7 +1745,7 @@ namespace Shatterday.Player
             bool seen = VoxelClear(chest, transform.position);
             var b = BodyRect(transform.position, transform.rotation, _cam.fieldOfView, out _);
             string bs = b.width > 0f ? $"body {b.xMin:0.00}-{b.xMax:0.00} x {b.yMin:0.00}-{b.yMax:0.00} safe {InSafe(b) && !TooClose} " : "body behind safe False ";
-            return $"pip ({v.x:0.00}, {v.y:0.00}{(v.z > 0 ? "" : " behind")}) {bs}dist {_currentDist:0.0} hidden {TooClose} sightline {(seen ? "clear" : "rock")} cut {_cutBlend:0.0} lift {_boomLift:0} covered {Covered} beat {(InBeat ? $"{_beatElev:0}/{_beatTheta:0}" : "False")} cine {_cineWeight:0.0} fov {_cam.fieldOfView:0} pitch {LensPitch:0} sky {SkyInFrame} side {_shoulderK:0.0} sky+ {_skyAdj:0} cov {_covWhy:0.0} rig {(VoxelClear(chest, _rigPos) ? "clear" : "rock")} wall {_walled} why {_closeWhy} len {_boomLen:0.0}{(_cutBlend > 0.05f ? $" cutRock {CutLeavesRock(transform.position, _pivot, up, _cutBlend * (1f - _cineWeight))}" : "")}";
+            return $"pip ({v.x:0.00}, {v.y:0.00}{(v.z > 0 ? "" : " behind")}) {bs}dist {_currentDist:0.0} hidden {TooClose} sightline {(seen ? "clear" : "rock")} cut {_cutBlend:0.0} lift {_boomLift:0} covered {Covered} beat {(InBeat ? $"{_beatElev:0}/{_beatTheta:0}" : "False")} cine {_cineWeight:0.0} fov {_cam.fieldOfView:0} pitch {LensPitch:0} sky {SkyInFrame} side {_shoulderK:0.0} sky+ {_skyAdj:0} cov {_covWhy:0.0} rig {(VoxelClear(chest, _rigPos) ? "clear" : "rock")} wall {_walled} why {_closeWhy} len {_boomLen:0.0} near {_lastCover:0.00} dig {_digDown:0.0}{(_cutBlend > 0.05f ? $" cutRock {CutLeavesRock(transform.position, _pivot, up, _cutBlend * (1f - _cineWeight))}" : "")}";
         }
     }
 }

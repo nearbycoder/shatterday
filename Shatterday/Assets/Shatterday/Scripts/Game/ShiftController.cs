@@ -781,6 +781,7 @@ namespace Shatterday.Game
             _lastHitStop = -10f;
             HitStop(MaxHitStop);
             CamRig.Shake(0.35f);
+            CamRig.Focus(mouth, 1.8f);   // pass 99: the view turns to the open geode ("GEODE JACKPOT!" with no geode, eval20)
             Sfx.Play("collection_complete");
             Sfx.Play("ore_pickup_rare", 1f, 0.85f, 0f);
             int ore = session.OreIndexOf(g.cache);

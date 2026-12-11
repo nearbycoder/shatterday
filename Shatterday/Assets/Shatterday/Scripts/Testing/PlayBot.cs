@@ -982,6 +982,7 @@ namespace Shatterday.Testing
             // the lens over the shift (pass 82): mean tilt below Pip's horizon, frames steeper than 30°, frames with sky
             if (rig) { float vf = Mathf.Max(1, rig.ViewFrames); sb.Append($"  \"camView\": {{\"frames\": {rig.ViewFrames}, \"pitchAvg\": {F((float)(rig.ViewPitchSum / vf))}, \"steepPct\": {F(100f * rig.SteepFrames / vf)}, \"skyPct\": {F(100f * rig.SkyFrames / vf)}, \"cutPct\": {F(100f * rig.CutFrames / vf)}, \"dropPct\": {F(100f * rig.DropFrames / vf)}, \"sidePct\": {F(100f * rig.SideFrames / vf)}}},\n"); }
             if (rig) sb.Append($"  \"camSafe\": {rig.SafeJson()},\n");   // pass 92: Pip's body in the HUD's safe zone
+            if (rig) sb.Append($"  \"camClear\": {rig.ClearJson()},\n");  // pass 99: near occluders, close pulls, beat targets
             sb.Append($"  \"pipView\": {{\"frames\": {_camFrames}, \"hiddenPct\": {F(_camFrames > 0 ? 100f * _pipHidden / _camFrames : 0)}, \"offscreenPct\": {F(_camFrames > 0 ? 100f * _pipOff / _camFrames : 0)}, \"beatFrames\": {_beatFrames}, \"beatLostPct\": {F(_beatFrames > 0 ? 100f * _beatLost / _beatFrames : 0)}}},\n");
             sb.Append($"  \"eventsSeen\": [{string.Join(", ", _eventsSeen.Select(e => $"\"{e}\""))}],\n");
             sb.Append($"  \"requestsDone\": {_requestsDone}, \"requestsTried\": {_requestsTried}, \"requestKinds\": [{string.Join(", ", _requestKinds.Select(k => $"\"{k}\""))}],\n");

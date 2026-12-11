@@ -75,6 +75,7 @@ namespace Shatterday.Game
             FX.Bind(world);
             // the wreck is built in the morning, not at the crash (thirty-odd primitives: no spike on the event's frame)
             if (_planned == Kind.Satellite && !_wreck) _wreck = SatelliteWreck.Build(transform);
+            if (_wreck && shift.CamRig) shift.CamRig.fader.Register(_wreck.transform);   // pass 99: gone when the lens is on it (eval20 d3_s060)
             if (_wreck) _wreck.Hide();
             float air = session.Shift != null ? session.Shift.airMax : 60f;
             // the first week's events come early enough that a short shift still meets them: eval16's day-4 sneeze
