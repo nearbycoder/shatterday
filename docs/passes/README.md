@@ -523,7 +523,7 @@ Seven passes, run in parallel as in block Q.
 | 85 | A Grumble that shrinks and scowls: your craters shown from the hub, a chunk off at each crack, a before/after silhouette in the report, a carved face and a matching portrait |
 | 86 | A calm HUD and tidy panels: six fixed zones and a quiet centre, a modal hides the menu under it, an audit for panels over panels, solid hub panels sized to content, the pouch pulsing instead of "+N ore" plates, day 1 one thing at a time, a minimap legend, depth in metres to go |
 | 87 | A clock with teeth: slower Classic inside the scored windows, a Tough that digs harder, a mid-tier tool in the day 4–10 gap, pouch upgrades that keep pace |
-| 88 | Requests and events that bite: a request pool with no repeats, curio-hint requests, showers you can see and that cost you, cannon shells landing in play, a satellite worth the race |
+| 88 | Requests and events that bite: nine request kinds with no repeat inside three days (curio digs, satellite grabs, shelter), pebble-shower target rings that cost air and ore when exposed, cannons and buddies actually running in shifts (nothing had ever started them), hot satellite salvage that cools, events more often after day 5 |
 
 ## Plan for 76–81 (from eval16 and eval17)
 
