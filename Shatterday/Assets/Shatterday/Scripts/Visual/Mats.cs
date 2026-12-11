@@ -44,6 +44,17 @@ namespace Shatterday.Visual
                 m.SetFloat("_BakedAO", 1f);
                 // (a shade deeper than 0.45/0.42/0.6: the shadow side sat at half the lit side and slopes read flat)
                 m.SetColor("_ShadowTint", new Color(0.4f, 0.37f, 0.58f));
+                // The section cap's count (pass 100, Shaders/CutCap.hlsl, CutCap.cs): on the terrain the Outline pass
+                // draws, while a cut is open, every surface past the cut's plane with no depth test, no colour and both
+                // sides, flipping stencil bit 0; an odd count means the plane lies inside rock there, and the cap quad
+                // paints the cut face. (Outside a cut its vertex shader is idle. The gem clusters and stones that copy
+                // this material keep the state too, but never draw in it.)
+                m.SetFloat("_OutlineCull", (float)CullMode.Off);
+                m.SetFloat("_OutlineZWrite", 0f);
+                m.SetFloat("_OutlineZTest", (float)CompareFunction.Always);
+                m.SetFloat("_OutlineColorMask", 0f);
+                m.SetFloat("_CutStencilWrite", 1f);
+                m.SetFloat("_CutStencilPass", (float)StencilOp.Invert);
                 m.name = "Terrain (Toon)";
                 _cache["__terrain"] = m;
                 return m;
