@@ -260,6 +260,7 @@ namespace Shatterday.Voxel
                         cellAO = new NativeArray<float>(cells, Allocator.TempJob), cellNormals = new NativeArray<float3>(cells, Allocator.TempJob),
                         cellColors = new NativeArray<Color32>(cells, Allocator.TempJob),
                         cellOre = new NativeArray<float4>(cells, Allocator.TempJob), cellField = new NativeArray<float4>(cells, Allocator.TempJob),
+                        cellExtra = new NativeArray<float2>(cells, Allocator.TempJob),
                     };
                     handles[k] = jobs[k].Schedule();
                 }
@@ -280,7 +281,7 @@ namespace Shatterday.Voxel
                         for (int q = 0; q < j.indices.Length; q++) I[g].Add(j.indices[q] + b0);
                     }
                     j.vertices.Dispose(); j.normals.Dispose(); j.colors.Dispose(); j.indices.Dispose(); j.uvs.Dispose(); j.bary.Dispose();
-                    j.ores.Dispose(); j.fields.Dispose(); j.cellOre.Dispose(); j.cellField.Dispose();
+                    j.ores.Dispose(); j.fields.Dispose(); j.cellOre.Dispose(); j.cellField.Dispose(); j.cellExtra.Dispose();
                     j.crystals.Dispose(); j.crystalNormals.Dispose();
                     j.cellVerts.Dispose(); j.cellValid.Dispose(); j.cellAO.Dispose(); j.cellNormals.Dispose(); j.cellColors.Dispose();
                 }
@@ -656,7 +657,7 @@ namespace Shatterday.Voxel
                     ores = ch.Ores, fields = ch.Fields,
                     crystals = ch.Crystals, crystalNormals = ch.CrystalNormals,
                     cellVerts = ch.CellVerts, cellValid = ch.CellValid, cellAO = ch.CellAO, cellNormals = ch.CellNormals, cellColors = ch.CellColors,
-                    cellOre = ch.CellOre, cellField = ch.CellField
+                    cellOre = ch.CellOre, cellField = ch.CellField, cellExtra = ch.CellExtra
                 };
                 handles[k] = jobs[k].Schedule();
             }

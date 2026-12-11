@@ -27,11 +27,13 @@ namespace Shatterday.Visual
         readonly List<int> _rt = new List<int>();
         static Vector3[][] _gemV; static Vector3[][] _gemN; static int[][] _gemT;
         static float[][] _gemH, _gemJ;   // per vertex: height up the crystal (0 root .. 1 tip), per-facet shade
+        static Vector4[][] _gemE;        // per vertex: distance to each of its facet's real edges (Toon CrystalRims)
         readonly List<Vector3> _v = new List<Vector3>();
         readonly List<Vector3> _n = new List<Vector3>();
         readonly List<Color32> _c = new List<Color32>();
         readonly List<Vector2> _uv = new List<Vector2>();
         readonly List<Vector4> _anc = new List<Vector4>();
+        readonly List<Vector4> _edge = new List<Vector4>();
         readonly List<int> _t = new List<int>();
 
         void LateUpdate()
@@ -79,7 +81,7 @@ namespace Shatterday.Visual
             mf.gameObject.SetActive(true);
             EnsureGem();
             EnsureRocks();
-            _v.Clear(); _n.Clear(); _c.Clear(); _uv.Clear(); _anc.Clear(); _t.Clear();
+            _v.Clear(); _n.Clear(); _c.Clear(); _uv.Clear(); _anc.Clear(); _edge.Clear(); _t.Clear();
             _rv.Clear(); _rn.Clear(); _rc.Clear(); _ruv.Clear(); _ranc.Clear(); _rt.Clear();
             var cr = c.Crystals; var cn = c.CrystalNormals;
             for (int k = 0; k < cr.Length; k++)
@@ -110,7 +112,7 @@ namespace Shatterday.Visual
                 var deep = new Color(baseC.r * baseC.r * 0.7f + baseC.r * 0.12f, baseC.g * baseC.g * 0.7f + baseC.g * 0.12f, baseC.b * baseC.b * 0.7f + baseC.b * 0.12f);
                 var tipC = Color.Lerp(baseC, Color.white, 0.3f);
                 int baseIdx = _v.Count;
-                var gv = _gemV[shape]; var gn = _gemN[shape]; var gt = _gemT[shape]; var gh = _gemH[shape]; var gj = _gemJ[shape];
+                var gv = _gemV[shape]; var gn = _gemN[shape]; var gt = _gemT[shape]; var gh = _gemH[shape]; var gj = _gemJ[shape]; var ge = _gemE[shape];
                 var anchor = new Vector4(pos.x - n.x * 0.12f, pos.y - n.y * 0.12f, pos.z - n.z * 0.12f, 0.55f * s);
                 for (int g = 0; g < gv.Length; g++)
                 {
@@ -123,6 +125,7 @@ namespace Shatterday.Visual
                                        (byte)Mathf.Clamp(cc.b * j * 255f, 0f, 255f), (byte)Mathf.Clamp(glow * Mathf.Lerp(0.15f, 1.1f, hh * hh), 0f, 255f)));
                     _uv.Add(new Vector2(1f, 0f));
                     _anc.Add(anchor);
+                    _edge.Add(ge[g]);
                 }
                 for (int g = 0; g < gt.Length; g++) _t.Add(baseIdx + gt[g]);
             }
@@ -134,6 +137,7 @@ namespace Shatterday.Visual
             mesh.SetColors(_c);
             mesh.SetUVs(0, _uv);
             mesh.SetUVs(2, _anc);
+            mesh.SetUVs(3, _edge);
             mesh.SetTriangles(_t, 0);
             mesh.RecalculateBounds();
             BuildRockMesh(i, c);
@@ -301,19 +305,24 @@ namespace Shatterday.Visual
         static void EnsureGem()
         {
             if (_gemV != null) return;
-            _gemV = new Vector3[3][]; _gemN = new Vector3[3][]; _gemT = new int[3][]; _gemH = new float[3][]; _gemJ = new float[3][];
+            _gemV = new Vector3[3][]; _gemN = new Vector3[3][]; _gemT = new int[3][]; _gemH = new float[3][]; _gemJ = new float[3][]; _gemE = new Vector4[3][];
             for (int shape = 0; shape < 3; shape++)
             {
                 var verts = new List<Vector3>();
                 var tris = new List<int>();
                 var hts = new List<float>();
                 var jit = new List<float>();
+                var edges = new List<Vector4>();
                 var rnd = new System.Random(31 + shape * 7);
-                void TriF(Vector3 a, Vector3 b, Vector3 c, float ha, float hb, float hc)
+                // ra/rb/rc: is the edge opposite that corner a real edge of the gem? (a quad's diagonal and the buried
+                // root are not: their distance stays 1, so they never glow)
+                void TriF(Vector3 a, Vector3 b, Vector3 c, float ha, float hb, float hc, bool ra = true, bool rb = true, bool rc = true)
                 {
                     int i = verts.Count;
                     verts.Add(a); verts.Add(b); verts.Add(c);
                     hts.Add(ha); hts.Add(hb); hts.Add(hc);
+                    float ea = ra ? 0f : 1f, eb = rb ? 0f : 1f, ec = rc ? 0f : 1f;
+                    edges.Add(new Vector4(1f, eb, ec, 0f)); edges.Add(new Vector4(ea, 1f, ec, 0f)); edges.Add(new Vector4(ea, eb, 1f, 0f));
                     // each facet a shade lighter or darker, so neighbouring faces part even where the light is flat
                     float j = 0.8f + (float)rnd.NextDouble() * 0.32f;
                     jit.Add(j); jit.Add(j); jit.Add(j);
@@ -332,7 +341,8 @@ namespace Shatterday.Visual
                         var b0 = basePos + rot * new Vector3(Mathf.Cos(a0) * r, 0, Mathf.Sin(a0) * r);
                         var b1 = basePos + rot * new Vector3(Mathf.Cos(a1) * r, 0, Mathf.Sin(a1) * r);
                         var t0 = b0 + axis * h; var t1 = b1 + axis * h;
-                        TriF(b0, t0, t1, 0f, hs, hs); TriF(b0, t1, b1, 0f, hs, 0f);
+                        // (b0 t0 t1: the diagonal b0-t1 lies opposite t0; b0 t1 b1: it lies opposite b1, the root opposite t1)
+                        TriF(b0, t0, t1, 0f, hs, hs, true, false, true); TriF(b0, t1, b1, 0f, hs, 0f, true, false, false);
                         TriF(t0, top, t1, hs, 1f, hs);
                     }
                 }
@@ -367,7 +377,7 @@ namespace Shatterday.Visual
                     var n = Vector3.Cross(b - a, c - a).normalized;
                     gn[gt[t]] = n; gn[gt[t + 1]] = n; gn[gt[t + 2]] = n;
                 }
-                _gemV[shape] = gv; _gemN[shape] = gn; _gemT[shape] = gt; _gemH[shape] = hts.ToArray(); _gemJ[shape] = jit.ToArray();
+                _gemV[shape] = gv; _gemN[shape] = gn; _gemT[shape] = gt; _gemH[shape] = hts.ToArray(); _gemJ[shape] = jit.ToArray(); _gemE[shape] = edges.ToArray();
             }
         }
     }

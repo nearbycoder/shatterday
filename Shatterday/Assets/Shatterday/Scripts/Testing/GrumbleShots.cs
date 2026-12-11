@@ -90,6 +90,39 @@ namespace Shatterday.Testing
                 yield return Shot(tag + "_hub");
                 if (target >= 3) yield return Faces(game, tag);
             }
+            // the ending as the tour shoots it (20a at 1.9 s, 20b at 3.5 s, the card), plus a beat just after the break
+            yield return PortraitShots.Pebble(Path.Combine(_out, "portrait_pebble.png"));
+            S.S.won = true;
+            game.ShowEnding();
+            yield return Wait(1.3f);
+            yield return Shot("g_end_0");
+            yield return Wait(0.6f);
+            yield return Shot("g_end_a");
+            yield return Wait(1.6f);
+            yield return Shot("g_end_b");
+            // the tour's 20c: side on to the biggest shard in flight
+            MeshRenderer big = null;
+            foreach (var r in game.World.GetComponentsInChildren<MeshRenderer>())
+                if (r.name.StartsWith("Shard ") && (!big || r.bounds.size.sqrMagnitude > big.bounds.size.sqrMagnitude)) big = r;
+            if (big)
+            {
+                game.HubCam.enabled = false;
+                var sb = big.bounds;
+                var outDir = (sb.center - game.World.Center).normalized;
+                var side = Vector3.Cross(outDir, Vector3.up);
+                side = side.sqrMagnitude < 0.01f ? Vector3.right : side.normalized;
+                var sp = sb.center + side * sb.extents.magnitude * 1.5f + outDir * sb.extents.magnitude * 0.3f;
+                game.Cam.transform.SetPositionAndRotation(sp, Quaternion.LookRotation(sb.center - sp, Vector3.up));
+                yield return null;
+                yield return Shot("g_end_shard");
+                game.HubCam.enabled = true;
+            }
+            yield return Wait(1.6f);
+            yield return Shot("g_end_c");
+            float tf = Time.realtimeSinceStartup;
+            while (game.FinalePlaying && Time.realtimeSinceStartup - tf < 20f) yield return null;
+            yield return Wait(1.2f);
+            yield return Shot("g_end_win");
             Log($"done in {Time.realtimeSinceStartup - t0:0.0}s; bites {S.S.bites}, spots {S.S.digSpots.Count}");
             Core.SaveSystem.Delete(game.Slot);
             Application.Quit(0);
@@ -148,6 +181,41 @@ namespace Shatterday.Testing
             game.Cam.transform.SetPositionAndRotation(p, Quaternion.LookRotation(c + Vector3.up * 10f - p, Vector3.up));
             yield return Wait(0.3f);
             yield return Shot(tag + "_front");
+            if (tag == "g00")
+            {
+                // the same view without the face's shading, to see exactly what the shading lays on the rock
+                var laid = new System.Collections.Generic.List<Renderer>();
+                foreach (Transform h in game.Face.transform)
+                    if (h.name == "FaceCarving" || h.name == "FaceCreases" || h.name == "MouthCrevice")
+                        foreach (var r in h.GetComponentsInChildren<Renderer>()) if (r.enabled) { r.enabled = false; laid.Add(r); }
+                yield return Wait(0.1f);
+                yield return Shot(tag + "_front_bare");
+                foreach (var r in laid) r.enabled = true;
+                // and without the crown gems (black specks above the brows: are they the gems?)
+                var gems = new System.Collections.Generic.List<GameObject>();
+                foreach (Transform h in game.Face.transform)
+                    if (h.name.StartsWith("Crown_") && h.gameObject.activeSelf) { h.gameObject.SetActive(false); gems.Add(h.gameObject); }
+                yield return Wait(0.1f);
+                yield return Shot(tag + "_front_nogems");
+                foreach (var gm in gems) gm.SetActive(true);
+            }
+            // close on the features: brows, sockets and mouth (a re-seat holds off blinking for 3 s)
+            game.Face.Reproject();
+            var mid = game.World.SurfacePoint(GrumbleSculpt.Dir(0f, 3f));
+            p = mid + flat * 52f + Vector3.up * 4f;
+            game.Cam.transform.SetPositionAndRotation(p, Quaternion.LookRotation(mid - p, Vector3.up));
+            yield return Wait(0.3f);
+            yield return Shot(tag + "_close");
+            if (tag == "g00")
+            {
+                // the face's layers with the rock hidden: are they drawn at all this close, or buried in it?
+                var rock = new System.Collections.Generic.List<Renderer>();
+                foreach (var r in game.World.GetComponentsInChildren<MeshRenderer>())
+                    if (r.enabled && r.name.StartsWith("Chunk_")) { r.enabled = false; rock.Add(r); }
+                yield return Wait(0.1f);
+                yield return Shot(tag + "_close_norock");
+                foreach (var r in rock) r.enabled = true;
+            }
             // from the side, low: the brow ridges and the jutting lip in profile
             p = c + Quaternion.AngleAxis(-62f, Vector3.up) * flat * 112f + Vector3.up * 18f;
             game.Cam.transform.SetPositionAndRotation(p, Quaternion.LookRotation(c + GrumbleFace.FaceDir * 40f - p, Vector3.up));

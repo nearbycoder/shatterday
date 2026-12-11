@@ -708,7 +708,9 @@ namespace Shatterday.Game
             }
             if (crit) Popup?.Invoke(point, "CRIT!", new Color(1f, 0.8f, 0.25f));
             // chips, dust, the fresh mark and each tool's own look and sound (pass 83)
+            long fx0 = System.Diagnostics.Stopwatch.GetTimestamp();
             HitFx.Play(world, CamRig, session, point, n, Tool.TargetNormal, Tool.MuzzlePosition, crit, rockMat, rockAmt, r.totalRemoved, richOre, oreUnits);
+            FX.Cost.Add(ref FX.HitCost, fx0);
             // a beat of hit-stop when a vein breaks open (not on every ore hit of a long vein) and on a crit
             if (crit) HitStop(0.05f);
             else if (oreUnits >= 1f && Time.time - _lastOreStop > 1.2f) { _lastOreStop = Time.time; HitStop(oreUnits >= 2.5f ? 0.055f : 0.04f); }

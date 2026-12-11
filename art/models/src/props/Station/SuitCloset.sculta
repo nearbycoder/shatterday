@@ -1,8 +1,8 @@
 #@ {"budget": 3600, "kind": "ground", "allow_offcentre": true, "require": ["Locker", "Door", "SpareSuit"],
 #@  "pivots": {"Door": [0.55, 0.3, 1.0]},
 #@  "parents": {"DoorTrim": "Door", "DoorVents": "Door", "DoorSteel": "Door", "DoorMirror": "Door", "DoorBrass": "Door", "DoorPhoto": "Door", "DoorPink": "Door", "DoorTeal": "Door"},
-#@  "locators": {"UserSpot": {"at": [0, 1.0, 0], "yaw": 180}},
-#@  "notes": "Open suit locker: plum body on a dark plinth with cream piping, a tangerine crown and a brass PIP name plate; lilac beadboard inside. Pip's spare suit (round cream body, tangerine chest plate, pads and gloves, teal collar, cuffs and knee bands, air tank) hangs on the rod; bubble helmet and a towel on the top shelf, boots and a spare air tank below, a bungee coil on a hook. The door (trim panels, vents, a mirror, a photo, a checklist and a scarf on its inner face) is a child pivoted on its hinge (rotate about local Y). Parts are grouped by material to keep draw calls down."}
+#@  "locators": {"UserSpot": {"at": [0, 1.0, 0], "yaw": 180}, "NamePlateFace": {"at": [0, 0.406, 2.32], "yaw": 0}},
+#@  "notes": "Open suit locker: plum body on a dark plinth with cream piping, a tangerine crown and a brass name plate (PIP in SDF lettering at NamePlateFace, pass 97); lilac beadboard inside. Pip's spare suit (round cream body, tangerine chest plate, pads and gloves, teal collar, cuffs and knee bands, air tank) hangs on the rod; bubble helmet and a towel on the top shelf, boots and a spare air tank below, a bungee coil on a hook. The door (trim panels, vents, a mirror, a photo, a checklist and a scarf on its inner face) is a child pivoted on its hinge (rotate about local Y). Parts are grouped by material to keep draw calls down."}
 # Suit closet. Front (open side) = +Y, up = +Z.
 Locker = m_plum(box(1.2, 0.65, 2.2, at=(0, 0, 1.18)) | bevel(vertical, 0.05) | cut(box(1.04, 0.7, 2.0, at=(0, 0.1, 1.18))))
 # cream: front piping round the opening, crown lip, top shelf with its lip, boot soles, towel stripe
@@ -10,9 +10,8 @@ _piping = box(1.21, 0.05, 2.2, at=(0, 0.31, 1.18)) | cut(box(1.04, 0.2, 2.0, at=
 _shelf = box(1.04, 0.55, 0.04, at=(0, 0.02, 1.83)) | add(box(1.04, 0.03, 0.07, at=(0, 0.29, 1.82)))
 _soles = [box(0.16, 0.25, 0.035, at=(0.13 * (2 * i - 1), 0.08, 0.195)) | bevel(vertical, 0.02) for i in range(2)]
 Trim = m_cream(union([_piping, _shelf, box(1.26, 0.71, 0.05, at=(0, 0.0, 2.255)), box(0.29, 0.31, 0.025, at=(-0.3, 0.0, 1.905))]) | add(_soles))
-# dark: plinth and the letters on the name plate
-_name = text3d("PIP", height=0.07, depth=0.02) | rot(90, 0, 0) | rot(0, 0, 180) | move(0.07, 0.395, 2.295)
-DarkBits = m_dark(box(1.26, 0.7, 0.12, at=(0, 0.0, 0.06)) | bevel(all, 0.03) | add(_name))
+# dark: plinth (the name plate's letters are SDF text now)
+DarkBits = m_dark(box(1.26, 0.7, 0.12, at=(0, 0.0, 0.06)) | bevel(all, 0.03))
 NamePlate = m_brass(box(0.36, 0.04, 0.1, at=(0, 0.385, 2.32)) | bevel(all, 0.012))
 Beadboard = m_lilac([box(0.12, 0.03, 1.98, at=(-0.455 + 0.13 * i, -0.235, 1.18)) | bevel(vertical, 0.01) for i in range(8)])
 # steel: hang rod, hanger, bungee hook, spare tank valve

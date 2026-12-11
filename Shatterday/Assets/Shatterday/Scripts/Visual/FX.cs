@@ -13,7 +13,7 @@ namespace Shatterday.Visual
     /// the asteroid (a force field at its centre), slow down with drag, and are thinned out
     /// near the camera so a blast never fills the screen with giant blocks.
     /// </summary>
-    public class FX : MonoBehaviour
+    public partial class FX : MonoBehaviour
     {
         static FX _i;
         public static FX I
@@ -158,6 +158,8 @@ namespace Shatterday.Visual
             shext.enabled = true;
             shext.influenceFilter = ParticleSystemGameObjectFilter.List;
             shext.AddInfluence(_pull);
+            // rubble that bounces and settles, toon dust puffs, impact stars, landing shadows (pass 95, FXImpact.cs)
+            AwakeImpact(chipMat);
         }
 
         // Mesh particles are baked in world space, so the Toon shader's near-shrink (mode 1) needs each particle's
@@ -337,7 +339,9 @@ namespace Shatterday.Visual
         // the rim were tried and dropped: wherever bites clustered they netted the ground in dark veins. A pale lip at
         // the rim was tried twice and dropped: recent rims stacked into "ring smears" (eval12/13, pass 83).
         public const int ScarCount = 12;
-        public const float ScarLife = 3.5f, ScarHot = 1.1f;
+        // (the hot heart is brief, 0.6 s: at 1.1 s two or three cooling embers sat on the wall in most stills of a dig and
+        // read as "a blurry orange glow", eval19 d1_s020; pass 95's stones, puffs and stars carry the hit now)
+        public const float ScarLife = 3.5f, ScarHot = 0.6f;
         static readonly int DigScarId = Shader.PropertyToID("_DigScar"), DigScarSId = Shader.PropertyToID("_DigScarS");
         // the strongest new-bite flare (0 = none): the Toon shader skips its 12-scar loop on every terrain pixel when 0
         static readonly int DigFlareOnId = Shader.PropertyToID("_DigFlareOn");
@@ -1144,7 +1148,8 @@ namespace Shatterday.Visual
             mf.sharedMesh = PebbleMesh();
             var mr = go.GetComponent<MeshRenderer>();
             // (its own copy: dissolves at the lens like the other loose rocks, never a flat slab across the view)
-            var pm = new Material(Mats.Toon(new Color(0.62f, 0.5f, 0.44f), new Color(1f, 0.45f, 0.18f) * 0.9f)) { name = "Pebble" };
+            // (a lit rock with a warm glow, not a bright orange ball: at 0.9 it bloomed into a blob and no rock read)
+            var pm = new Material(Mats.Toon(new Color(0.56f, 0.47f, 0.44f), new Color(1f, 0.45f, 0.18f) * 0.16f)) { name = "Pebble" };
             pm.SetFloat("_NearFade", 4f);
             pm.SetFloat("_NearShrink", 2f);
             mr.sharedMaterial = pm;
@@ -1248,7 +1253,8 @@ namespace Shatterday.Visual
             f.t += dt;
             float k = Mathf.Clamp01(f.t / f.dur);
             if (k >= 1f) { f.active = false; f.go.SetActive(false); return; }
-            f.go.transform.localScale = Vector3.one * f.radius * 2f * Mathf.Lerp(1.7f, 0.55f, k * k);
+            // (closes from 1.25x, not 1.7x: a dozen 5 m rings swirling over the pit were eval19's "noisy orange rings")
+            f.go.transform.localScale = Vector3.one * f.radius * 2f * Mathf.Lerp(1.25f, 0.55f, k * k);
             f.go.transform.Rotate(0f, 0f, 90f * dt, Space.Self);
             _waveMpb ??= new MaterialPropertyBlock();
             var c = f.c; c.a *= Mathf.Lerp(0.35f, 1f, k) * Mathf.Clamp01(f.t * 8f);
@@ -1266,6 +1272,7 @@ namespace Shatterday.Visual
             for (int i = 0; i < _shocks.Count; i++) if (_shocks[i].active) StepShock(_shocks[i], dt);
             StepPulses(Time.unscaledDeltaTime);
             StepScars();
+            StepImpact(dt);
             foreach (var s in _streaks)
             {
                 if (!s.lr.enabled) continue;
@@ -1298,10 +1305,20 @@ namespace Shatterday.Visual
                     s.smoke -= dt;
                     if (s.smoke <= 0f)
                     {
-                        s.smoke = 0.06f;
-                        Puff(head, new Color(0.85f, 0.78f, 0.74f, 0.5f), 1, 0.1f, 0.3f, 0.55f, 0.7f);
-                        // the rock burns as it falls: a hot halo round the head
-                        Flash(head, new Color(1f, 0.6f, 0.28f, 0.7f), s.head.localScale.x * 2.2f, 0.12f);
+                        s.smoke = 0.045f;
+                        // a trail of cel-shaded smoke billows that hang a second behind the rock, so its path across the
+                        // frame still reads after it has landed (a soft streak and orange rings were all eval19 saw:
+                        // "no readable pebbles", d2_s032, 12b_pebble_shower)
+                        float rs = s.head.localScale.x;
+                        var back = (s.a - s.b).normalized;
+                        // beads on a string, never boulders: the aimed pebble's trail 10 m from the lens was a stack of
+                        // metre-wide balls (bot_s4saw/film/d2_s028), so a billow is at most ~1.6 degrees across
+                        float bead = rs * 0.45f;
+                        var lens = Cam;
+                        if (lens) bead = Mathf.Min(bead, (head - lens.transform.position).magnitude * 0.028f);
+                        PuffBalls(head + back * rs * 0.6f, back, new Color(0.8f, 0.74f, 0.72f), 1, bead, 0.5f, 0.75f, 0.25f, false);
+                        // the rock burns as it falls: a hot halo round the head, small enough that the rock reads
+                        Flash(head - back * rs * 0.1f, new Color(1f, 0.62f, 0.3f, 0.55f), rs * 1.35f, 0.1f);
                     }
                 }
                 if (k >= 1f)

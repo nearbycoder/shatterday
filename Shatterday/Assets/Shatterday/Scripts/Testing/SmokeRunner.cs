@@ -60,7 +60,7 @@ namespace Shatterday.Testing
         {
             Directory.CreateDirectory(_out);
             Log("smoke: output " + Path.GetFullPath(_out));
-            _camRT = new RenderTexture(W, H, 24, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB) { antiAliasing = 1 };
+            _camRT = new RenderTexture(W, H, 24, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB) { antiAliasing = Shatterday.Core.GraphicsTier.Msaa };   // the player's MSAA (pass 89)
             _uiRT = new RenderTexture(W, H, 24, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB);
             while (GameRoot.I == null || UIRoot.Instance == null) yield return null;
             var game = GameRoot.I;
@@ -394,6 +394,7 @@ namespace Shatterday.Testing
             game.Hub.OpenStation("curios");
             yield return Wait(1.8f);
             yield return Shot("18_curio_cabinet");
+            yield return game.Diorama.ProbeCabinetLamp(game.Cam, Log);   // pass 97: the cabinet lamp's cost, lamp on vs off
             game.Hub.CloseModal();
 
             // the ending card + New Game+ (pretend the Grumble just shattered)
@@ -466,6 +467,7 @@ namespace Shatterday.Testing
             a.Apply();
             File.WriteAllBytes(Path.Combine(_out, name + ".png"), a.EncodeToPNG());
             Destroy(a); Destroy(b);
+            ShotLab.Run(cam, _camRT, Path.Combine(_out, "lab"), name);   // -shotlab only
             var sc = GameRoot.I.Shift;
             Log("smoke: shot " + name + (sc != null && sc.State == ShiftController.Phase.Playing && sc.CamRig ? " " + sc.CamRig.Describe() : ""));
             // every shot gets the UI audit the bot runs (overlapping text and panels, spills): menus the bot never

@@ -73,7 +73,7 @@ Shader "Shatterday/Toon"
 
         // Tunnel cut-away (set by ThirdPersonCamera): terrain between the camera and Pip is dissolved
         // so the camera can stay back in narrow tunnels. _CutCam.xyz = camera, .w = on (0..1 blend);
-        // _CutPip.xyz = Pip's chest, .w = cut radius at the camera end.
+        // _CutPip.xyz = the pivot over Pip, .w = how far from the camera (along the line to the pivot) the cut lies.
         float4 _CutCam;
         float4 _CutPip;
 
@@ -219,15 +219,22 @@ Shader "Shatterday/Toon"
                 clip(k - ign - 0.002);
             }
             if (_Cutaway < 0.5h || _CutCam.w < 0.01) return 0;
+            // A section, not a porthole (pass 92): all the terrain between the lens and a plane square to the sightline
+            // goes, across the whole frame, and the picture is what lies past the plane: Pip's own tunnel and the rock
+            // round it, drawn from inside as lit rock. A cone round the sightline, wide at the lens and 0.75 m at Pip,
+            // left a ring through a wall behind a huge blurred foreground (eval19 d5_s083: "a circular cutaway"). The
+            // plane passes through the floor just behind Pip's heels (the camera works it out: _CutPip.w, metres from
+            // the lens), and sweeps out from the lens as the cut opens.
             float3 a = _CutCam.xyz;
             float3 ab = _CutPip.xyz - a;
-            float t = dot(posWS - a, ab) / max(dot(ab, ab), 1e-4);
-            if (t > 0.95) return 0;                                  // never cut the rock Pip stands in, or beyond
-            t = saturate(t);
-            float d = distance(posWS, a + ab * t);
-            float r = lerp(_CutPip.w, 0.75, t) * _CutCam.w;         // wide at the camera, narrow near Pip
-            clip(d - r);
-            return (half)(1.0 - saturate((d - r) / 0.18)) * (half)saturate(_CutCam.w * 2.0);
+            float L = length(ab);
+            float3 ax = ab / max(L, 1e-4);
+            float t = dot(posWS - a, ax);                            // metres along the lens-to-Pip line
+            float tc = _CutPip.w * saturate(_CutCam.w * 1.25);
+            clip(t - tc);
+            // a thin dark line (a couple of pixels) where the section meets a surface, so the cut reads as cut
+            float w = max(fwidth(t) * 1.5, 0.004);
+            return (half)(1.0 - saturate((t - tc) / w));
         }
         ENDHLSL
 
@@ -256,15 +263,75 @@ Shader "Shatterday/Toon"
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Lighting.hlsl"
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/AmbientOcclusion.hlsl"
 
+            // ── the sun's shadow (pass 89) ──
+            // _SDShadowDebug (diagnostics, Testing/ShotLab): 1 tints the sunlight by cascade (red, green, blue, yellow;
+            // magenta past the last one), 2 draws the sun's shadows and bands as pass 88 did
+            float _SDShadowDebug;
+
+            // the sun's shadow read from one cascade's tile of the atlas
+            half SunShadowFrom(float3 positionWS, int c)
+            {
+                return MainLightRealtimeShadow(float4(mul(_MainLightWorldToShadow[c], float4(positionWS, 1.0)).xyz, 0.0));
+            }
+
+            // URP reads each pixel's shadow from one cascade, with no blend. Where the cascades disagree (each has its
+            // own texel size, bias and filter width, so a lip or a crack shadows differently) the switch is a hard
+            // line across the rock. Over the outer quarter of each cascade's sphere, fade into the next one, so a
+            // switch is a gentle ramp instead.
+            // Past the last sphere there is no shadow at all, and URP stopped it dead there: on its outer stretch
+            // the shadow fades out instead. (Not URP's fade by distance from the lens: that ends at the shadow
+            // distance, inside the last sphere, and wiped the real shadows off the far half of a long shot.)
+            half SunShadowBlend(float3 positionWS, half atten)
+            {
+                #if defined(_MAIN_LIGHT_SHADOWS_CASCADE) && defined(MAIN_LIGHT_CALCULATE_SHADOWS)
+                    half ci = ComputeCascadeIndex(positionWS);
+                    UNITY_BRANCH if (ci > 3.5h) return atten;
+                    UNITY_BRANCH if (ci > 2.5h)
+                    {
+                        float3 dl = positionWS - _CascadeShadowSplitSpheres3.xyz;
+                        half kl = (half)sqrt(dot(dl, dl) / max(_CascadeShadowSplitSphereRadii.w, 1e-4));
+                        return lerp(atten, 1.0h, smoothstep(0.85h, 1.0h, kl));
+                    }
+                    int c = (int)ci;
+                    float3 here = c == 0 ? _CascadeShadowSplitSpheres0.xyz : c == 1 ? _CascadeShadowSplitSpheres1.xyz : _CascadeShadowSplitSpheres2.xyz;
+                    float3 next = c == 0 ? _CascadeShadowSplitSpheres1.xyz : c == 1 ? _CascadeShadowSplitSpheres2.xyz : _CascadeShadowSplitSpheres3.xyz;
+                    float r2 = c == 0 ? _CascadeShadowSplitSphereRadii.x : c == 1 ? _CascadeShadowSplitSphereRadii.y : _CascadeShadowSplitSphereRadii.z;
+                    float r2n = c == 0 ? _CascadeShadowSplitSphereRadii.y : c == 1 ? _CascadeShadowSplitSphereRadii.z : _CascadeShadowSplitSphereRadii.w;
+                    float3 d = positionWS - here, dn = positionWS - next;
+                    half k = (half)sqrt(dot(d, d) / max(r2, 1e-4));    // 0 at the sphere's centre, 1 on its edge
+                    // (only where the next cascade's sphere holds the point too: near the lens it may not)
+                    UNITY_BRANCH if (k < 0.75h || dot(dn, dn) >= r2n) return atten;
+                    return lerp(atten, SunShadowFrom(positionWS, c + 1), smoothstep(0.75h, 1.0h, k));
+                #else
+                    return atten;
+                #endif
+            }
+
+            Light SunLight(float3 positionWS, half3 n)
+            {
+                float4 shadowCoord = TransformWorldToShadowCoord(positionWS);
+                Light light = GetMainLight(shadowCoord);
+                // cascades blend into each other, and the shadow fades out before the last cascade's edge
+                if (_SDShadowDebug < 1.5) light.shadowAttenuation = SunShadowBlend(positionWS, light.shadowAttenuation);
+                if (_SDShadowDebug > 0.5 && _SDShadowDebug < 1.5)
+                {
+                    half ci = ComputeCascadeIndex(positionWS);
+                    half3 tint = ci < 0.5h ? half3(1.0h, 0.25h, 0.25h) : ci < 1.5h ? half3(0.25h, 1.0h, 0.25h)
+                               : ci < 2.5h ? half3(0.3h, 0.5h, 1.0h) : ci < 3.5h ? half3(1.0h, 1.0h, 0.25h) : half3(1.0h, 0.2h, 1.0h);
+                    light.color = tint * 2.0h;
+                }
+                return light;
+            }
+
             struct Attributes
             {
                 float4 positionOS : POSITION;
                 float3 normalOS   : NORMAL;
                 half4  color      : COLOR;
                 float2 uv         : TEXCOORD0;
-                float2 uv1        : TEXCOORD1;
+                float2 uv1        : TEXCOORD1;   // terrain: wear (0 weathered .. 1 just dug), cavity (−1 ridge .. +1 hollow)
                 float4 uv2        : TEXCOORD2;   // near-shrink anchor (object space) + radius; terrain: ore colour × weight, weight
-                float4 uv3        : TEXCOORD3;   // terrain: province a, b, convexity (1/m), depth under the first surface (m)
+                float4 uv3        : TEXCOORD3;   // terrain: province a, b, convexity (1/m), depth under the first surface (m); gems: edge distances
                 UNITY_VERTEX_INPUT_INSTANCE_ID
             };
 
@@ -275,9 +342,9 @@ Shader "Shatterday/Toon"
                 float3 normalWS   : TEXCOORD1;
                 half4  color      : TEXCOORD2;
                 half   fog        : TEXCOORD3;
-                float4 aoMat      : TEXCOORD4;   // terrain: baked occlusion, material id; zw = distance to the facet's edges
+                float4 aoMat      : TEXCOORD4;   // terrain: baked occlusion, material id; zw = wear, cavity (UV1)
                 float4 ore        : TEXCOORD5;   // terrain: ore colour (linear) × weight, weight
-                float4 fld        : TEXCOORD6;   // terrain: province a, b, convexity, depth
+                float4 fld        : TEXCOORD6;   // terrain: province a, b, convexity, depth; gems: facet edge distances
                 UNITY_VERTEX_INPUT_INSTANCE_ID
             };
 
@@ -304,7 +371,8 @@ Shader "Shatterday/Toon"
                     // for their shrink anchor instead)
                     bool fieldsOn = _RockDetail > 0.5h && _NearShrink < 0.5h;
                     o.ore = fieldsOn ? v.uv2 : float4(0, 0, 0, 0);
-                    o.fld = fieldsOn ? v.uv3 : float4(0, 0, 0, 0);
+                    // (gem clusters carry their facets' edge distances there instead: CrystalRims)
+                    o.fld = (fieldsOn || _Crystal > 0.5h) ? v.uv3 : float4(0, 0, 0, 0);
                 #else
                     o.color = half4(1,1,1,0);
                     o.aoMat = float4(1, 0, 1, 1);
@@ -315,6 +383,124 @@ Shader "Shatterday/Toon"
                 return o;
             }
 
+            // ═══ Rock and ore that read (pass 91) ═══
+            // eval19: "large blotchy vertex-colour zones ignore the form, triangle faceting shows everywhere ... ore
+            // veins are flat-painted slabs or paper-cutout polygons, and the pad pillar is a flat yellow/purple stripe";
+            // "the hole itself is a soft-edged dent"; "add depth strata every ~5 m with their own rock colour".
+
+            float3 Hash33(float3 p)
+            {
+                p = frac(p * float3(0.1031, 0.1030, 0.0973));
+                p += dot(p, p.yxz + 33.33);
+                return frac((p.xxy + p.yxx) * p.zyx);
+            }
+
+            // The rock under the weathered skin, by depth under the Grumble's first surface: a new rock about every
+            // 5 m, each its own colour (linear), so a dig shows how deep it goes and day 5 doesn't look like day 1.
+            // They replace the rock's hue (the old bands tinted a violet rock, and stayed violet). Crisp edges.
+            half3 RockBandColor(float dd, float ddFw)
+            {
+                half3 c = half3(0.45h, 0.25h, 0.18h);                                                          // 0-5 m: terracotta subsoil
+                c = lerp(c, half3(0.19h, 0.23h, 0.38h), (half)smoothstep(5.0 - ddFw, 5.0 + ddFw, dd));       // 5-10: slate blue
+                c = lerp(c, half3(0.11h, 0.30h, 0.26h), (half)smoothstep(10.0 - ddFw, 10.0 + ddFw, dd));     // 10-15: verdigris
+                c = lerp(c, half3(0.28h, 0.11h, 0.28h), (half)smoothstep(15.0 - ddFw, 15.0 + ddFw, dd));     // 15-20: plum
+                c = lerp(c, half3(0.32h, 0.07h, 0.08h), (half)smoothstep(20.0 - ddFw, 20.0 + ddFw, dd));     // 20-25: oxblood
+                c = lerp(c, half3(0.42h, 0.15h, 0.05h), (half)smoothstep(25.0 - ddFw, 25.0 + ddFw, dd));     // 25-30: rust
+                c = lerp(c, half3(0.13h, 0.06h, 0.055h), (half)smoothstep(30.0 - ddFw, 30.0 + ddFw, dd));    // 30 m on: ember basalt
+                return c;
+            }
+
+            // The rim of a dug hole, cut per pixel from the wear field (1 inside a fresh cut, falling to 0 about 1.6 m
+            // out): fresh = the cut, lip = a pale band of broken crust just outside it, inner = a dark line just inside.
+            // (The wear used to be painted into the corners and blended over the facets: a soft-edged dent.)
+            void RockWear(float wear, float wFw, out half fresh, out half lip, out half inner)
+            {
+                fresh = (half)smoothstep(0.6 - wFw, 0.6 + wFw, wear);
+                lip = (half)smoothstep(0.43 - wFw, 0.43 + wFw, wear) * (1.0h - fresh);
+                inner = fresh * (1.0h - (half)smoothstep(0.67 - wFw, 0.67 + wFw, wear + wFw * 0.5));
+            }
+
+            // A vein is rock studded with cut gems, not a flat fill: 3-D cells about 45 cm across; where a slow noise
+            // clusters them, a cell holds a gem whose outline is the cell's own, shrunk (angular), split into facets that
+            // take the light differently, sunk in a dark socket, with a thin glowing rim. aa = a pixel's size in metres
+            // here (no derivatives: this runs inside a branch). Returns the gem's cover.
+            half OreGems(float3 p, half density, float aa, out half facet, out half rim, out half socket)
+            {
+                const float S = 2.3;                       // cells per metre
+                float3 q = p * S;
+                float3 cell = floor(q);
+                float3 f = q - cell;
+                float d1 = 9.0, d2 = 9.0;
+                float3 id1 = 0, r1 = 0;
+                UNITY_UNROLL for (int z = -1; z <= 1; z++)
+                UNITY_UNROLL for (int y = -1; y <= 1; y++)
+                UNITY_UNROLL for (int x = -1; x <= 1; x++)
+                {
+                    float3 o = float3(x, y, z);
+                    float3 r = o + Hash33(cell + o) * 0.8 + 0.1 - f;
+                    float d = dot(r, r);
+                    if (d < d1) { d2 = d1; d1 = d; id1 = cell + o; r1 = r; }
+                    else if (d < d2) d2 = d;
+                }
+                float edge = (sqrt(d2) - sqrt(d1)) * 0.5 / S;  // ≈ metres to the cell's border
+                float3 h = Hash33(id1 + 17.31);
+                // clusters: a slow noise over the vein gathers the gems into knots with bare rock between
+                half cl = (half)VNoise(id1 * 0.37 + 4.2);
+                half has = step(h.x, density * (0.25h + 1.05h * cl));
+                float gap = lerp(0.07, 0.13, h.z);
+                half cover = (half)smoothstep(gap - aa, gap + aa, edge) * has;
+                // facets: the gem's face split through its heart along two random cuts, plus a flat table in the middle
+                float3 a1 = normalize(h - 0.5 + float3(0.01, 0, 0));
+                float3 a2 = normalize(cross(a1, float3(0.3, 0.9, 0.2)));
+                half s1 = (half)step(0.0, dot(r1, a1)), s2 = (half)step(0.0, dot(r1, a2));
+                half table = 1.0h - (half)smoothstep(0.13 - aa * S, 0.13 + aa * S, sqrt(d1));
+                facet = lerp(lerp(0.6h, 0.95h, s1), lerp(1.2h, 0.8h, s1), s2) * lerp(0.9h, 1.1h, (half)h.y);
+                facet = lerp(facet, 1.35h, table);
+                rim = (half)(1.0 - smoothstep(gap + aa, gap + 0.016 + aa * 1.5, edge)) * cover;
+                socket = (half)smoothstep(gap - 0.035 - aa, gap - 0.035 + aa, edge) * (1.0h - cover) * has;
+                return cover;
+            }
+
+            // The landing pad is built, not grown: riveted deck plates on top; just under the deck's rounded lip, a
+            // narrow hazard band; below it and under any overhang, bolted steel plates. (Diagonal stripes down the
+            // whole side read as "a flat yellow/purple stripe", eval19 d5_s080.) up = how far the face looks up off the
+            // rock (0 for a wall or anything looking down).
+            half3 PadPlinth(half3 albedo, float3 pw, half up, float depth, float camD, half orbit)
+            {
+                half3 g = (half3)abs(frac(pw / 1.35) - 0.5);
+                half seam = smoothstep(0.455h, 0.49h, max(g.x, max(g.y, g.z))) * (1.0h - smoothstep(25.0h, 55.0h, (half)camD));
+                half3 deck = albedo * (1.0h - seam * 0.35h);
+                half deckK = smoothstep(0.68h, 0.74h, up);
+                // the band rides the lip, where the face looks half up and half out. (By depth, a raised pad's whole
+                // side read depth ~0 and striped, bot_s3 d4_s062; by |up|, a dug, undercut side's overhangs striped too,
+                // bot_s5 d5_s066: only faces that look up get it.)
+                half hz = smoothstep(0.4h, 0.46h, up) * (1.0h - deckK);
+                half stripe = step(0.5h, frac((pw.x + pw.y + pw.z) * 1.15));
+                half3 hazard = lerp(half3(0.035h, 0.03h, 0.04h), half3(0.86h, 0.52h, 0.07h), stripe);
+                float3 pq = pw / 0.9;
+                half3 pg = (half3)abs(frac(pq) - 0.5);
+                half pseam = smoothstep(0.43h, 0.475h, max(pg.x, max(pg.y, pg.z))) * (1.0h - smoothstep(20.0h, 45.0h, (half)camD));
+                half tone = 0.86h + 0.24h * (half)Hash31(floor(pq) + 3.7);
+                half3 steel = half3(0.17h, 0.18h, 0.23h) * tone * (1.0h - pseam * 0.55h);
+                steel *= lerp(1.0h, 0.6h, (half)smoothstep(1.0, 2.8, depth));
+                // a dark gap between the stripes and the plates, so the band reads as a painted strip on the edge
+                steel *= lerp(1.0h, 0.45h, smoothstep(0.32h, 0.37h, up) * (1.0h - hz));
+                half3 sideCol = lerp(steel, hazard, hz);
+                // from the hub the sides settle to one dark grey (a stripe there is a few pixels of noise)
+                sideCol = lerp(sideCol, half3(0.12h, 0.12h, 0.15h), orbit);
+                return lerp(sideCol, deck, deckK);
+            }
+
+            // Gem clusters (OreCrystals): every real facet edge glows (UV3 carries the corners' distances to the real
+            // edges; a quad's diagonal and the buried root never get a 0). Brightest toward the tip.
+            half3 CrystalRims(float4 bc, half3 albedo, half glow)
+            {
+                float e = min(bc.x, min(bc.y, bc.z));
+                float w = max(fwidth(e) * 1.3, 0.05);
+                half rim = 1.0h - (half)smoothstep(w * 0.35, w, e);
+                rim *= (half)step(0.5, bc.x + bc.y + bc.z);     // (a mesh without the edge distances never glows)
+                return (albedo * 1.5h + 0.06h) * rim * (0.35h + glow * 1.2h);
+            }
             // far away a facet is a few pixels wide and the hard bands flip from triangle to triangle, which
             // read as photo noise on the distant Grumble: the band edge softens with distance (set in frag)
             static half gBandSoft;
@@ -367,12 +553,21 @@ Shader "Shatterday/Toon"
                     // grained, layered shading as any wall below, a shade darker so it still reads as cut. (Its own flat
                     // colour at 46% filled half of eval18's d3_s050 with "huge flat blue untextured planes".)
                     i.normalWS = -i.normalWS;
+                    // ...and plain rock, without the surface's ore paint: since pass 92 the cut opens the whole frame,
+                    // and the inside of a hill's crust kept its veins, a blotchy painted bowl (pass 92's bot, d2_s033)
+                    i.ore = 0;
                     capK = 1.0h;
                 }
                 half far = saturate((distance(i.positionWS, _WorldSpaceCameraPos) - 30.0) / 70.0);
                 // (0.42 smeared the far terminator into watercolour, eval16 "smeary"; 0.3 still read as soft dough on
                 // the hub's Grumble, eval18, where its facets are a dozen pixels wide)
                 gBandSoft = far * 0.2h;
+                // Near rock had razor band edges. Along a long, evenly curved ridge the sun's band edge runs straight
+                // with the ridge, so it cut the wall as a ruled line, facets flickering across it on one side (eval19
+                // d1_s019, d1_s020, d1_s022: "hard straight shading seams"; they stay with the shadows off). A fixed
+                // ramp in light terms is wide where the light turns slowly, so a big curve gets a soft terminator, and
+                // a pixel or two on a bump, where it turns fast, so the bands stay crisp there (pass 89).
+                gBandSoft = (_SDShadowDebug > 1.5 && _SDShadowDebug < 2.5) ? gBandSoft : max(gBandSoft, 0.11h * step(0.5h, _RockDetail));
                 gShadeNeutral = 0.0h;
                 half3 n = normalize(i.normalWS);
                 half3 albedo = _BaseColor.rgb * i.color.rgb;
@@ -407,18 +602,16 @@ Shader "Shatterday/Toon"
                     float oreFw = max(fwidth(oreW), 1e-4);
                     float paFw = max(fwidth(pa), 1e-4), pbFw = max(fwidth(pb), 1e-4);
                     float ddFw = max(fwidth(dd), 1e-3);
-                    float cvFw = max(fwidth(i.fld.z), 1e-3);
                     float mottFw = max(fwidth(mott), 1e-4), gritFw = max(fwidth(grit), 1e-4);
+                    float wFw = max(fwidth(i.aoMat.z), 1e-3);        // the wear field (a dug face's rim)
                     float lay = dd * 1.6 + mott * 3.2 + grit * 0.28;
                     float layW = fwidth(lay);
                     if (core < 0.5h)
                     {
-                        // uv0.y = material id + the facet's brightness jitter in its fraction (0-0.9 -> x0.91-1.09):
-                        // full strength up close for the chiselled look, gone from far away (the hub window, the title),
-                        // where per-facet jitter on sub-metre facets read as high-frequency noise
-                        half jit = 0.91h + (half)(frac(i.aoMat.y) / 0.9) * 0.18h;
-                        albedo *= lerp(jit, 1.0h, saturate((camD - 30.0) / 45.0));
+                        // (no per-facet brightness jitter on rock any more: with the leaning normals it drew every
+                        // triangle, "triangle faceting shows everywhere", eval19; uv0.y's fraction is ignored)
                         half wall = 1.0h - abs(dot(n, (half3)radialUp));
+                        half top = saturate(dot(n, (half3)radialUp));
                         half isPad = step(5.5h, mid) * step(mid, 6.5h);
                         // "orbit": the hub's dome camera and the ending see the near side of the rock from 90-100 m
                         half orbit = saturate((camD - 60.0) / 40.0);
@@ -426,98 +619,127 @@ Shader "Shatterday/Toon"
                         // (terrain: the crisp vein below decides; loose stones never carry ore)
                         half isOre = step(6.5h, mid) * (1.0h - fieldsOn);
 
-                        // far off, the vertex rock's weathering drift and wear settle toward the crust's clean hue,
-                        // keeping their brightness (they were the "camouflage" from orbit); the provinces and depth
-                        // bands below are cut crisp at every distance, so the Grumble from the hub is the same rock
-                        // you walk on, not a blurred dough (eval18)
+                        // far off, the vertex rock's weathering drift settles toward the crust's clean hue, keeping its
+                        // brightness (it was the "camouflage" from orbit)
                         half lum0 = dot(albedo, half3(0.3h, 0.59h, 0.11h));
                         half3 clean = half3(0.49h, 0.36h, 0.42h);
                         albedo = lerp(albedo, clean * (lum0 / 0.4h), saturate((camD - 35.0) / 55.0) * 0.7h * fieldsOn);
 
-                        // weathering painted in two tones with a crisp, ragged edge (slow patches, small flecks),
-                        // instead of soft photo noise: a big face reads as stone, not a flat triangle
+                        // weathering in two faint tones (slow patches, small flecks). (At 7% the nine-metre patches were
+                        // the "large blotchy zones that ignore the form", eval19: the form shading below does that work.)
                         half pFw = (half)(mottFw + gritFw * 0.1);
                         half patch = smoothstep(0.56h - pFw, 0.56h + pFw, mott + (grit - 0.5h) * 0.1h);
                         half fleckL = smoothstep(0.7h - gritFw, 0.7h + gritFw, grit);
                         half fleckD = smoothstep(0.7h - gritFw, 0.7h + gritFw, 1.0h - grit);
-                        // (from orbit the patches calm down: nine-metre blotches on the hero rock would be camouflage again)
-                        half pk = 0.07h * (1.0h - orbit);
+                        half pk = 0.035h * (1.0h - orbit);
                         half k = lerp(1.0h - pk, 1.0h + pk, patch) * (1.0h + (fleckL * 0.07h - fleckD * 0.09h) * nearK);
                         albedo *= lerp(k, 1.0h, isOre * 0.6h);
 
-                        half3 bandTint = 1.0h;
+                        half fresh = 0.0h;           // a dug face (the wear field, cut crisp)
                         if (fieldsOn > 0.5h)
                         {
-                            // ── ore: the vein's edge is cut per pixel (rounded, one pixel wide), not blended over the
-                            // facets ("smeared vertex-colour stains ... watercolour bleed", eval18) ──
+                            // ── ore: where the vein's edge lies, cut per pixel ──
                             isOre = (half)smoothstep(0.38 - oreFw, 0.38 + oreFw, oreW);
                             // (from orbit the veins settle into the rock: their cells were the hero's "blue blotches", eval14)
                             isOre *= 1.0h - orbit;
-                            // a vein is a crystal inlay, not a flat slab: brighter toward its heart, flecked like the
-                            // rock round it, with the facet jitter, and a thin dark line where it meets the rock
                             half heartV = (half)smoothstep(0.45, 0.95, oreW);
-                            half3 oreCol = (half3)(i.ore.rgb / max(oreW, 1e-3)) * lerp(0.84h, 1.1h, heartV) * (1.0h + (fleckL * 0.1h - fleckD * 0.08h) * nearK)
-                                         * lerp(jit, 1.0h, saturate((camD - 30.0) / 45.0));
+                            half3 oreCol = (half3)(i.ore.rgb / max(oreW, 1e-3)) * lerp(0.9h, 1.1h, heartV);
                             oreGlow = (half)saturate(i.color.a / max(oreW, 0.05)) * lerp(0.7h, 1.0h, heartV);
                             oreK = isOre;
                             half oreLine = (half)smoothstep(0.38 - oreFw * 3.2, 0.38 - oreFw * 1.2, oreW) * (1.0h - isOre) * nearK * (1.0h - orbit);
 
-                            // ── the weathered crust: provinces (sand, sage, slate, the home rose) cut crisp ──
-                            half sand = (half)smoothstep(0.3 - paFw, 0.3 + paFw, pa);
-                            half sage = (half)smoothstep(0.3 - paFw, 0.3 + paFw, -pa);
-                            half slate = (half)smoothstep(0.42 - pbFw, 0.42 + pbFw, pb);
+                            // ── the weathered crust: provinces (sand, sage, slate, the home rose) cut crisp. They lie on
+                            // the tops; walls and hollows show more of the rock itself, so a zone follows the land ──
+                            // (soft up close, crisp from afar: a crisp, ragged border at your feet drew big pale blobs on
+                            // the ground, the "blotchy zones" of eval19; from the hub the zones stay clean shapes)
+                            float pEw = 0.09 * (1.0 - orbit);
+                            half sand = (half)smoothstep(0.3 - max(paFw, pEw), 0.3 + max(paFw, pEw), pa);
+                            half sage = (half)smoothstep(0.3 - max(paFw, pEw), 0.3 + max(paFw, pEw), -pa);
+                            half slate = (half)smoothstep(0.42 - max(pbFw, pEw), 0.42 + max(pbFw, pEw), pb);
                             half3 one = half3(1.0h, 1.0h, 1.0h);
                             half3 prov = lerp(lerp(lerp(one, half3(1.15h, 1.03h, 0.8h), sand), half3(0.8h, 1.06h, 0.86h), sage), half3(0.78h, 0.88h, 1.16h), slate);
-                            prov = lerp(one, prov, (1.0h - isPad) * (1.0h - orbit * 0.25h));
+                            prov = lerp(one, prov, (1.0h - isPad) * (1.0h - orbit * 0.25h) * lerp(0.55h, 1.0h, lerp(top, 1.0h, orbit)));
 
-                            // ── under it, bands by depth: a rose subsoil, violet, a cold teal, plum, wine, and embers
-                            // near the heart. A dug hole shows how deep it goes at a glance, and underground stops
-                            // being one purple haze (eval17, eval18). Crisp edges, wobbled by the mottle. ──
-                            half b1 = (half)smoothstep(1.6 - ddFw, 1.6 + ddFw, dd);
-                            half b2 = (half)smoothstep(4.0 - ddFw, 4.0 + ddFw, dd);
-                            half b3 = (half)smoothstep(8.0 - ddFw, 8.0 + ddFw, dd);
-                            half b4 = (half)smoothstep(13.0 - ddFw, 13.0 + ddFw, dd);
-                            half b5 = (half)smoothstep(20.0 - ddFw, 20.0 + ddFw, dd);
-                            half b6 = (half)smoothstep(30.0 - ddFw, 30.0 + ddFw, dd);
-                            bandTint = prov;
-                            // (the first tints were a 15% nudge on a violet-shaded wall and vanished; these are whole
-                            // hue steps: terracotta, slate blue, teal, plum, wine, ember)
-                            bandTint = lerp(bandTint, half3(1.2h, 0.82h, 0.64h), b1);
-                            bandTint = lerp(bandTint, half3(0.74h, 0.86h, 1.22h), b2);
-                            bandTint = lerp(bandTint, half3(0.58h, 1.08h, 1.0h), b3);
-                            bandTint = lerp(bandTint, half3(1.1h, 0.7h, 1.12h), b4);
-                            bandTint = lerp(bandTint, half3(1.2h, 0.66h, 0.7h), b5);
-                            bandTint = lerp(bandTint, half3(1.3h, 0.66h, 0.46h), b6);
+                            // ── a dug face: the wear, cut crisp. Inside, the rock under the skin; a pale lip of broken
+                            // crust just outside; a dark line just inside. A dig reads as a hole in stone. ──
+                            half lip, innerLine;
+                            RockWear(i.aoMat.z, wFw, fresh, lip, innerLine);
+                            // ── under the skin, a new rock about every 5 m (RockBandColor) ──
+                            half under = (half)smoothstep(1.2 - ddFw, 1.2 + ddFw, dd);
+                            half3 bandCol = RockBandColor(dd, ddFw);
+                            // the band's own colour, a quarter toward the rock's own hue, mottled
+                            half bl = max(dot(bandCol, half3(0.3h, 0.59h, 0.11h)), 0.02h);
+                            half al = max(dot(albedo, half3(0.3h, 0.59h, 0.11h)), 0.02h);
+                            half3 inner = lerp(bandCol, albedo * (bl / al), 0.22h) * (0.86h + 0.28h * mott);
+                            // freshly broken rock is a shade deeper and richer than old rock
+                            inner *= lerp(1.0h, 0.86h, fresh);
+                            half interior = max(under, fresh * lerp(1.0h, 0.6h, orbit));
+                            half3 crust = albedo * prov;
                             // spires and boulders stand above the first surface: in the cold slate country they're ice
                             half above = (half)smoothstep(2.0 - ddFw, 2.0 + ddFw, -dd);
                             // (from orbit the ice goes back to slate rock: a sunlit white spire on the hub's Grumble
                             // read as a white chip on its cheek)
                             half ice = above * slate * (1.0h - orbit * 0.85h);
+                            crust = lerp(crust, half3(0.6h, 0.78h, 0.93h) * k, ice);
+                            albedo = lerp(crust, inner, interior);
+                            // the lip of broken crust catches the light; the line inside the cut is dark (near only)
+                            // (only where the hole broke the first crust: a deep wall the blast reached at the end of its
+                            // wear, or a geode's old hollow, got the pale crust as "lip" and read as flat lilac cut-outs)
+                            half rimK = (1.0h - orbit) * (1.0h - isPad) * (1.0h - under);
+                            albedo = lerp(albedo, crust * 1.3h + half3(0.03h, 0.025h, 0.02h), lip * 0.85h * rimK);
+                            albedo *= 1.0h - innerLine * 0.42h * rimK;
+
                             deepK = (half)smoothstep(1.0, 10.0, depth);
                             gShadeNeutral = deepK * 0.85h + (half)smoothstep(0.5, 2.5, depth) * 0.15h;
-                            // glowing mineral seams between the deeper bands (walls only: a floor lying along a
+                            // glowing mineral seams where one rock meets the next (walls only: a floor lying along a
                             // boundary would light up whole)
                             half seamW = smoothstep(0.35h, 0.7h, wall) * nearK;
-                            if (seamW > 0.001h && dd > 3.0)
+                            if (seamW > 0.001h && dd > 4.0)
                             {
-                                half s1 = (half)(1.0 - smoothstep(0.0, 0.07 + ddFw, abs(dd - 4.0)));
-                                half s2 = (half)(1.0 - smoothstep(0.0, 0.09 + ddFw, abs(dd - 8.0)));
-                                half s3 = (half)(1.0 - smoothstep(0.0, 0.1 + ddFw, abs(dd - 13.0)));
+                                half s1 = (half)(1.0 - smoothstep(0.0, 0.07 + ddFw, abs(dd - 5.0)));
+                                half s2 = (half)(1.0 - smoothstep(0.0, 0.09 + ddFw, abs(dd - 10.0)));
+                                half s3 = (half)(1.0 - smoothstep(0.0, 0.1 + ddFw, abs(dd - 15.0)));
                                 half s4 = (half)(1.0 - smoothstep(0.0, 0.1 + ddFw, abs(dd - 20.0)));
-                                half s5 = (half)(1.0 - smoothstep(0.0, 0.1 + ddFw, abs(dd - 30.0)));
+                                half s5 = (half)(1.0 - smoothstep(0.0, 0.1 + ddFw, abs(dd - 25.0)));
+                                half s6 = (half)(1.0 - smoothstep(0.0, 0.1 + ddFw, abs(dd - 30.0)));
                                 seamEm = (half3(1.0h, 0.62h, 0.34h) * s1 * 0.6h + half3(0.25h, 0.95h, 0.85h) * s2 + half3(1.0h, 0.42h, 0.8h) * s3
-                                        + half3(1.0h, 0.66h, 0.3h) * s4 + half3(1.0h, 0.36h, 0.3h) * s5) * seamW * 0.85h;
+                                        + half3(1.0h, 0.66h, 0.3h) * s4 + half3(1.0h, 0.36h, 0.3h) * s5 + half3(1.0h, 0.5h, 0.2h) * s6) * seamW * 0.85h;
                             }
-                            albedo = lerp(albedo * bandTint, half3(0.6h, 0.78h, 0.93h) * k, ice);
-                            albedo = lerp(albedo * (1.0h - oreLine * 0.5h), oreCol, isOre);
+
+                            // ── ore: rock studded with cut gems with glowing rims (OreGems), not a flat fill ("ore veins
+                            // are flat-painted slabs or paper-cutout polygons", eval19) ──
+                            half3 vein = oreCol;
+                            if (isOre > 0.001h)
+                            {
+                                // the host: the rock round it, a shade darker and stained by the ore (darker still, the
+                                // big veins by the pad read as dark slabs with spots)
+                                half3 host = albedo * 0.68h + oreCol * 0.07h;
+                                half gemFar = (half)smoothstep(22.0, 40.0, camD);       // (past 40 m a gem is a few pixels)
+                                half facet, gRim, socket;
+                                half gem = 0.0h;
+                                if (gemFar < 0.999h)
+                                    gem = OreGems(pw, lerp(0.45h, 0.9h, heartV), camD * 0.0013 + 0.002, facet, gRim, socket);
+                                else { facet = 1.0h; gRim = 0.0h; socket = 0.0h; }
+                                half3 gemCol = oreCol * facet * lerp(1.0h, 1.15h, heartV);
+                                vein = lerp(host * (1.0h - socket * 0.5h), gemCol, gem);
+                                // far away the gems are a few pixels: an even mix
+                                vein = lerp(vein, lerp(host, oreCol, 0.5h), gemFar);
+                                // a gem lights itself a little, facet by facet, so it reads in a dark tunnel too, and its
+                                // rim glows
+                                half nearG = (1.0h - gemFar) * isOre;
+                                seamEm += oreCol * (gRim * (0.8h + oreGlow * 1.2h) + gem * facet * (0.12h + oreGlow * 0.3h)) * nearG;
+                                // the glow lives in the gems; the host only smoulders
+                                oreGlow *= lerp(lerp(0.15h, 1.0h, gem), 0.6h, gemFar);
+                            }
+                            albedo = lerp(albedo * (1.0h - oreLine * 0.5h), vein, isOre);
                         }
 
-                        // strata: the crust was laid down in layers along its first surface, about 60 cm thick, wavy
-                        // and ragged-edged, each one of three tones (the darker ones a touch cooler) with a dark seam
-                        // under it. Walls show them: crater sides, dig pits, tunnel walls, cliffs, spires. Up close only,
-                        // so from orbit they never draw the concentric discs of eval1. (A thin 18% line every 5 m read
-                        // as "no material work", eval16.)
-                        half strataK = smoothstep(0.3h, 0.75h, wall) * (1.0h - smoothstep(30.0h, 60.0h, (half)camD)) * (1.0h - isOre) * (1.0h - isPad);
+                        // strata: the rock was laid down in layers along its first surface, about 60 cm thick, wavy and
+                        // ragged-edged, each one of three tones (the darker ones a touch cooler) with a dark seam under
+                        // it. Walls show them, a fresh cut most of all. Up close only, so from orbit they never draw the
+                        // concentric discs of eval1.
+                        half strataK = smoothstep(0.3h, 0.75h, wall) * (1.0h - smoothstep(30.0h, 60.0h, (half)camD)) * (1.0h - isOre) * (1.0h - isPad)
+                                     * lerp(0.75h, 1.15h, fresh);
                         if (strataK > 0.001h)
                         {
                             float li = floor(lay);
@@ -526,11 +748,16 @@ Shader "Shatterday/Toon"
                             half3 layc = tone3 * lerp(half3(1.0h, 1.0h, 1.0h), half3(0.94h, 0.95h, 1.07h), (1.0h - tone3) * 2.5h);
                             float lf = frac(lay);
                             half seam = 1.0h - (half)smoothstep(0.0, 0.09 + layW, lf);
-                            albedo *= lerp(half3(1.0h, 1.0h, 1.0h), layc * (1.0h - seam * 0.5h), strataK);
+                            albedo *= lerp(half3(1.0h, 1.0h, 1.0h), layc * (1.0h - seam * 0.5h), saturate(strataK));
                         }
 
+                        // stone grain: the fine grit, pushed harder up close, breaks up every big face (no flat slabs).
+                        // (A second, metre-scale value noise here cost a measurable slice of the frame, bot A/B.)
+                        half grainK = (1.0h - smoothstep(18.0h, 45.0h, (half)camD)) * (1.0h - isPad) * (1.0h - isOre * 0.7h);
+                        albedo *= lerp(1.0h, 0.9h + grit * 0.2h, grainK);
+
                         // pockmarks: little old impact pits peppering the crust up close (dark, a pixel-sharp edge)
-                        if (nearK > 0.01h)
+                        if (nearK > 0.01h && fresh < 0.5h)
                         {
                             float3 q = pw * 1.6;
                             float3 cell = floor(q);
@@ -544,50 +771,39 @@ Shader "Shatterday/Toon"
                                 half aa = (half)(camD * 0.0017 + 0.012);
                                 half pit = 1.0h - smoothstep(pr - aa, pr + aa, rr);
                                 // (a darker bowl inside a thin lighter lip: a tiny crater, not a stain)
-                                half lip = (1.0h - smoothstep(pr * 1.4h - aa, pr * 1.4h + aa, rr)) - pit;
-                                albedo *= 1.0h - (pit * 0.24h - lip * 0.12h) * nearK;
+                                half lip2 = (1.0h - smoothstep(pr * 1.4h - aa, pr * 1.4h + aa, rr)) - pit;
+                                albedo *= 1.0h - (pit * 0.24h - lip2 * 0.12h) * nearK;
                             }
                         }
 
-                        // ridges catch a lighter edge and creases sit in shade (the mesher's convexity, cut crisp), so
-                        // the forms read and the lip of a hole you dig stands out against its dark inside
-                        half ridge = (half)smoothstep(0.3 - cvFw, 0.3 + cvFw, i.fld.z) * fieldsOn * lerp(1.0h, 0.4h, orbit);
-                        half crease = (half)smoothstep(0.3 - cvFw, 0.3 + cvFw, -i.fld.z) * fieldsOn * lerp(1.0h, 0.5h, orbit);
-                        albedo = lerp(albedo, albedo * 1.22h + half3(0.03h, 0.024h, 0.016h), ridge * (1.0h - isOre * 0.6h) * (1.0h - isPad));
+                        // the colour follows the form. Small: ridges catch a lighter edge and creases sit in shade (the
+                        // mesher's 1 m convexity, cut crisp). Large: the 2.5 m cavity darkens hollows, cracks and the
+                        // floors of pits and lights crests and lips, as a painter would, so a slope reads as carved stone
+                        // (soft now: cut crisp, the one-metre field drew angular light patches along the triangles)
+                        half ridge = (half)smoothstep(0.12, 0.7, i.fld.z) * fieldsOn * lerp(1.0h, 0.4h, orbit);
+                        half crease = (half)smoothstep(0.12, 0.7, -i.fld.z) * fieldsOn * lerp(1.0h, 0.5h, orbit);
+                        albedo = lerp(albedo, albedo * 1.2h + half3(0.03h, 0.024h, 0.016h), ridge * (1.0h - isOre * 0.6h) * (1.0h - isPad));
                         albedo *= lerp(half3(1.0h, 1.0h, 1.0h), half3(0.8h, 0.77h, 0.9h), crease * (1.0h - isPad));
+                        half formK = fieldsOn * lerp(1.0h, 0.45h, orbit) * (1.0h - isPad);
+                        half cav = (half)i.aoMat.w;
+                        half hollowK = smoothstep(0.06h, 0.62h, cav) * formK;
+                        half crestK = smoothstep(0.1h, 0.55h, -cav) * formK;
+                        albedo *= lerp(half3(1.0h, 1.0h, 1.0h), half3(0.62h, 0.6h, 0.76h), hollowK);
+                        albedo = lerp(albedo, albedo * 1.2h + half3(0.025h, 0.02h, 0.014h), crestK * (1.0h - isOre * 0.5h));
 
                         // creases and the floors of pits close by sit in a cool dark: the baked occlusion paints them
-                        // (near only: from far away dimples read as "star-shaped notches", eval14). A shade deeper
-                        // than it was, so the cavity you just dug reads at a glance (eval18)
+                        // (near only: from far away dimples read as "star-shaped notches", eval14)
                         half crev = (1.0h - smoothstep(0.42h, 0.93h, ao)) * (1.0h - smoothstep(30.0h, 55.0h, (half)camD));
                         albedo *= lerp(half3(1.0h, 1.0h, 1.0h), half3(0.66h, 0.64h, 0.82h), crev);
                         // a new bite stays a shade darker for a few seconds, its heart cooling from hot to an ember.
                         // (Fresh cuts once kept a pale lip ring for half a minute; in a tunnel every bite's sphere crossed
                         // the walls, and a dozen of them stacked into ghost rings over everything: eval12/13 "ring
-                        // smears". The mesher's wear tint marks broken rock after that.)
+                        // smears". The wear field marks broken rock after that.)
                         albedo = DigScars(pw, albedo, digEmit);       // a fresh bite's hollow and hot heart (FX)
-                        // chiselled facets: a crisp light edge along each quad (pixel-width, fades with distance)
-                        float e = min(i.aoMat.z, i.aoMat.w);
-                        float w = fwidth(e) * 1.6;
-                        half edge = (1.0h - smoothstep(0.0, w, e)) * saturate(1.0 - camD / 45.0);
-                        albedo = lerp(albedo, albedo * 1.12h + 0.01h, edge * 0.18h);
-                        // the landing pad (material 6) is built, not grown: riveted deck plates on top and
-                        // hazard stripes down its sides, so the undiggable part reads as a structure
-                        if (isPad > 0.5h)
-                        {
-                            // the deck-plate seams fade with distance: from the hub the grid of a bright 7 m pad aliased into
-                            // "a pixelated bright square" on the Grumble's cheek (eval16 11_grumble_face)
-                            half3 g = (half3)abs(frac(pw / 1.35) - 0.5);
-                            half seam = smoothstep(0.455h, 0.49h, max(g.x, max(g.y, g.z))) * (1.0h - smoothstep(25.0h, 55.0h, (half)camD));
-                            half side = smoothstep(0.3h, 0.55h, wall);
-                            half band = step(0.5h, frac((pw.x + pw.y + pw.z) * 0.38));
-                            half3 hazard = lerp(half3(0.2h, 0.19h, 0.22h), half3(0.98h, 0.72h, 0.24h), band);
-                            albedo = lerp(albedo * (1.0h - seam * 0.35h), hazard, side * 0.9h * (1.0h - orbit));
-                            albedo *= lerp(1.0h, 0.58h, saturate((camD - 50.0) / 40.0));
-                        }
+                        // the landing pad (material 6): deck plates on top, a built plinth down its sides
+                        if (isPad > 0.5h) albedo = PadPlinth(albedo, pw, top, depth, camD, orbit);
                         // sun-kissed tops: faces that look "up" off the asteroid are a touch warmer and lighter
-                        half top = saturate(dot(n, radialUp));
-                        albedo = lerp(albedo, albedo * half3(1.12h, 1.06h, 0.96h), top * top * (1.0h - isOre));
+                        albedo = lerp(albedo, albedo * half3(1.12h, 1.06h, 0.96h), top * top * (1.0h - isOre) * (1.0h - fresh * 0.6h));
                         // (from far off, dark rock settles toward a cool violet, not a dark peach: dark peach is brown,
                         // and craters read as "burn smudges" from orbit, eval16)
                         half lum = dot(albedo, half3(0.3h, 0.59h, 0.11h));
@@ -595,8 +811,9 @@ Shader "Shatterday/Toon"
                         albedo = lerp(albedo, half3(0.58h, 0.52h, 0.82h) * (lum / 0.55h), dark * 0.7h);
                     }
                 }
-                float4 shadowCoord = TransformWorldToShadowCoord(i.positionWS);
-                Light mainLight = GetMainLight(shadowCoord);
+                // gem clusters (OreCrystals): every facet edge glows, brightest toward the tip (pass 91)
+                if (_Crystal > 0.5h) seamEm += CrystalRims(i.fld, albedo, i.color.a);
+                Light mainLight = SunLight(i.positionWS, n);
                 AmbientOcclusionFactor ssao = (AmbientOcclusionFactor)0;
                 ssao.directAmbientOcclusion = 1; ssao.indirectAmbientOcclusion = 1;
                 #if defined(_SCREEN_SPACE_OCCLUSION)
@@ -747,10 +964,10 @@ Shader "Shatterday/Toon"
                 half oreMask = fieldsOn > 0.5h ? saturate(oreGlow * 4.0h) * oreK : saturate(i.color.a * 4.0h);
                 col += Pulses(i.positionWS, oreMask) * saturate(_RockDetail + oreMask);
 
-                // clean, softly lit rim where the tunnel cut-away opens the rock
-                // (a cut section a shade darker than the walls round it, so it reads as cut, not as more tunnel)
+                // where the tunnel cut-away opens the rock: a cut section a shade darker than the walls round it, so it
+                // reads as cut, not as more tunnel, and a thin dark line along the cut (it was a warm glowing ring)
                 col *= lerp(1.0h, 0.8h, capK);
-                col = lerp(col, col * 0.6h + half3(0.95h, 0.75h, 0.5h) * 0.35h, cutRim * 0.7h);
+                col *= 1.0h - cutRim * 0.5h;
 
                 col = MixFog(col, i.fog);
                 col = ApplyDepthFog(col, i.positionWS);

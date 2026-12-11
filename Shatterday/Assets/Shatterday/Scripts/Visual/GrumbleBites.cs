@@ -52,13 +52,17 @@ namespace Shatterday.Visual
                 _mat.SetFloat("_OutlineWidth", 0f);
                 _mat.SetFloat("_NearFade", 3f);
                 _mat.SetFloat("_NearShrink", 2f);
+                GrumbleFace.Fogged(_mat);
                 return _mat;
             }
         }
 
         /// <summary>How big bite <paramref name="i"/> is: the first few biggest, so the first week shows (pass 85;
         /// 10-13 m bites were still "the same rock except for crack lines" by day 5).</summary>
-        public static float BiteRadius(int i) => i < 5 ? Mathf.Lerp(15.5f, 13.5f, i / 4f) : Mathf.Lerp(12f, 13f, (i - 5) / 8f);
+        public static float BiteRadius(int i) => i < 5 ? Mathf.Lerp(15.5f, 13.5f, i / 4f) : i < 14 ? Mathf.Lerp(12f, 13f, (i - 5) / 8f)
+            // (pass 96 doubled the crack ladder: the later chunks are a little smaller, still over 10 m so they show
+            // from the dome, so the free rock the bites take stays near what fourteen took)
+            : 10.5f;
 
         /// <summary>Vertex colour for loose lumps that renders as the crust does from the hub and the title (the terrain
         /// shader settles the rock's cool material colours toward peach tops and rose flanks from orbit). Matched in
@@ -90,15 +94,17 @@ namespace Shatterday.Visual
         /// morning, never within 35° of a landing site.</summary>
         static void Spot(VoxelWorld w, GameSession s, int i, out Vector3 surf, out Vector3 n, out Vector3 t, out float r)
         {
-            // (row, angle round the hub's line of sight). Row 0 notches the outline, row 1 scoops just inside it.
-            // The dome only shows the top of the rock (the room hides the rest), and the crown gems, brows and eyes
-            // fill its middle, so there are two clear stretches of outline: upper right (120-145°) and upper left
-            // (35-45°). Two earlier tries aimed from the wrong place (78-90° off the face axis, then 62° off the
-            // Turnip's). Both carved hundreds of m³ behind the horizon, and the frames didn't change by a pixel.
+            // (row, angle round the hub's line of sight: 0° is the picture's left, 90° up, 180° its right). Row 0
+            // notches the outline, row 1 scoops just inside it. Since pass 96 the dome shows the whole Grumble down to
+            // a little under its middle (the room wall hides the rest), so the chunks walk round the upper outline,
+            // high shoulders first, side to side, then down the flanks; the crown gems fill the top. (Pass 85 had only
+            // two clear stretches, 35-45° and 120-145°, between the dome's frame and the wall. Two earlier tries aimed
+            // from the wrong place and carved hundreds of m³ behind the horizon without changing a pixel.)
             (int row, float phi)[] plan =
             {
-                (0, 130f), (0, 40f), (0, 140f), (0, 122f), (0, 35f), (0, 135f), (0, 45f),
-                (0, 126f), (0, 145f), (1, 132f), (1, 40f), (1, 140f), (1, 124f), (1, 36f),
+                (0, 135f), (0, 42f), (0, 158f), (0, 20f), (0, 118f), (0, 60f), (0, 178f), (0, 2f), (0, 194f),
+                (0, -12f), (1, 140f), (1, 38f), (1, 165f), (1, 14f), (1, 120f), (1, 62f), (1, 186f), (1, -4f),
+                (0, 147f), (0, 31f), (0, 168f), (0, 10f), (1, 152f), (1, 26f), (1, 176f), (1, 6f), (0, 128f),
             };
             var (row, phi) = plan[i % plan.Length];
             phi += (i / plan.Length) * 5f;
@@ -253,8 +259,14 @@ namespace Shatterday.Visual
                 s.S.outline0 = new float[OutlineN];
                 Outline(_world, s.S.outline0);
             }
-            SyncScars(s);
+            // (pass 96: the dig craters are no longer drawn. From the dome they "read as smudges", and the report
+            // had to own up that they were "drawn big", eval19. The chunks knocked off the rim carry the progress now.
+            // The spots are still kept, for anything that wants to show where the digging went.)
+            if (DrawScars) SyncScars(s);
         }
+
+        /// <summary>Draw the dig craters on the hub's Grumble and in the report (off since pass 96).</summary>
+        public static bool DrawScars = false;
 
         void Boulder(int i, Vector3 from, Vector3 floor, Vector3 nrm, Vector3 tan, float r, bool fly)
         {
@@ -573,7 +585,7 @@ namespace Shatterday.Visual
                 var d = GrumbleSculpt.Dir(e * GrumbleSculpt.EyeX, GrumbleSculpt.EyeY);
                 vd.eyes.Add(Project(w.SurfacePoint(d) + d * 2f, eye, f, r, u));
             }
-            if (s.S.digSpots != null)
+            if (DrawScars && s.S.digSpots != null)
                 foreach (var sp in s.S.digSpots)
                 {
                     if (sp.w < ScarMinVolume) continue;

@@ -78,6 +78,9 @@ namespace Shatterday.Core
         public int blackouts;
         public int milestone = -1;
         public string lastEvent = "";  // next rung of the dig ladder (-1 = old save: catch up silently)
+        // the days the Grumble's events struck and which (pass 95: an event never comes back within three days)
+        public List<int> eventDays = new List<int>();
+        public List<string> eventKinds = new List<string>();
         public double initialVolume;
         public double remainingVolume;
         public float dugByHandTotal, dugByAutoTotal;

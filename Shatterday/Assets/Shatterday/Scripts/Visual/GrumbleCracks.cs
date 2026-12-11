@@ -8,13 +8,24 @@ namespace Shatterday.Visual
 {
     /// <summary>
     /// Progress you can see from the hub: glowing fissures spread across the Big Grumble's face as the dig
-    /// goes on. Each threshold of rock dug away opens one more crack (14 in all, the first within a couple of
-    /// days), so the morning view through the Turnip changes long before the percentage looks big.
+    /// goes on. Each threshold of rock dug away opens one more crack, and every crack knocks a chunk off the rim the
+    /// next morning (<see cref="GrumbleBites"/>), so the morning view through the Turnip's dome changes long before
+    /// the percentage looks big.
     /// </summary>
     public class GrumbleCracks : MonoBehaviour
     {
-        /// <summary>Fraction of the Grumble dug away at which each crack opens.</summary>
-        public static readonly float[] Thresholds = { 0.00006f, 0.0003f, 0.0008f, 0.0016f, 0.003f, 0.006f, 0.012f, 0.025f, 0.05f, 0.1f, 0.2f, 0.35f, 0.55f, 0.75f };
+        /// <summary>
+        /// Fraction of the Grumble dug away at which each crack opens. Pass 96 took the ladder from 14 to 27 cracks so
+        /// the chunk beat keeps coming: with 14 the gaps grew to 5-11 days after week two and none came in the last 27
+        /// days of a balanced run ("keep a satisfying chunk beat every 1-2 days", eval19). On eval19's sim curves it is
+        /// now daily in the first week and every 2-4 days after (casual 4 at most, balanced 5 bar the slow last 7%).
+        /// The first five are unchanged, so the first days look as they did.
+        /// </summary>
+        public static readonly float[] Thresholds =
+        {
+            0.00006f, 0.0003f, 0.0008f, 0.0016f, 0.003f, 0.005f, 0.008f, 0.012f, 0.018f, 0.026f, 0.037f, 0.052f, 0.072f,
+            0.1f, 0.14f, 0.19f, 0.25f, 0.32f, 0.4f, 0.48f, 0.56f, 0.64f, 0.72f, 0.8f, 0.87f, 0.93f, 0.965f,
+        };
 
         public static int StageFor(float destroyed01)
         {
@@ -47,9 +58,37 @@ namespace Shatterday.Visual
             glow.SetFloat("_ViewBias", 1.2f);
             mr.sharedMaterials = new[] { lip, glow };
             mr.shadowCastingMode = ShadowCastingMode.Off;
+            c._glowMat = glow;
+            GrumbleFace.Fogged(lip); GrumbleFace.Fogged(glow);
+            c._glowEm = glow.GetColor(EmissionId);
             c._mesh = new Mesh { name = "Cracks" };
             c._mf.sharedMesh = c._mesh;
             return c;
+        }
+
+        static readonly int EmissionId = Shader.PropertyToID("_EmissionColor");
+        Material _glowMat;
+        Color _glowEm;
+
+        /// <summary>The ending: every crack still to come tears open at once and the fissures flare white-hot, so the
+        /// light inside pours out of them just before the Grumble breaks (<paramref name="heat"/> 0 = normal, 1 = full).</summary>
+        public void Flare(float heat)
+        {
+            if (!_glowMat) return;
+            var hot = Color.Lerp(_glowEm, new Color(1f, 0.82f, 0.55f) * 6f, Mathf.Clamp01(heat));
+            _glowMat.SetColor(EmissionId, hot);
+        }
+
+        /// <summary>Opens every crack left on the ladder over <see cref="RevealSeconds"/> (the ending).</summary>
+        public void TearAll()
+        {
+            int from = _built;
+            // (at most eight more: each new fissure is a few hundred surface rays, and this runs in one frame)
+            int to = Mathf.Min(Thresholds.Length, from + 8);
+            if (to <= from) return;
+            _built = to;
+            Build(to);
+            Reveal(from);
         }
 
         /// <summary>Show as many cracks as the dig has earned (cheap; only rebuilds when the count changes).</summary>
@@ -146,6 +185,7 @@ namespace Shatterday.Visual
                 _chunkMat.SetFloat("_OutlineWidth", 0f);
                 _chunkMat.SetFloat("_NearFade", 3f);
                 _chunkMat.SetFloat("_NearShrink", 2f);
+                GrumbleFace.Fogged(_chunkMat);
                 for (int k = 0; k < _chunkMeshes.Length; k++) _chunkMeshes[k] = GrumbleBites.ChunkMesh(4243 + k * 17, k % 4 != 3);
             }
             var radius = _world.Size * _world.voxelSize * 0.5f;

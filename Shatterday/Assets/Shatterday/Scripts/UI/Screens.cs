@@ -242,16 +242,22 @@ namespace Shatterday.UI
         public SummaryScreen(GameRoot g, VisualElement parent) : base(g, parent, "modal-backdrop")
         {
             root.pickingMode = PickingMode.Position;
+            // the top band is the toast's (Toasts.Anchor.Report): a longer report reached up under the toast still
+            // showing from the shift, "NEW ORE!" on the panel's corner (pass 93, tour 09_summary)
+            root.AddToClassList("report-backdrop");
             _panel = El("panel modal col", root);
             // wide, with the lines in two columns: a single tall column scrolled, and the last rows (finds, the
             // days left) sat under the fold where nobody saw them
             _panel.style.maxWidth = 1100;
             _panel.style.width = 1060;
+            // all of what's under the band (88% of it scrolled sooner than before the band)
+            _panel.style.maxHeight = Length.Percent(100);
         }
 
         public void Present(GameSession.ShiftSummary sum)
         {
             _panel.Clear();
+            _rows.Clear();
             var day = S.S.day - 1;
             Text(sum.blackout ? $"Day {day}: Nap time!" : $"Day {day}: Shift report", "h1", _panel, true);
             if (sum.blackout)
@@ -272,7 +278,7 @@ namespace Shatterday.UI
             int cracks = Shatterday.Visual.GrumbleCracks.StageFor(S.Destroyed01);
             double vol0 = S.S.initialVolume;
             string nextCrack = cracks < th.Length && vol0 > 0 ? $" · next in {System.Math.Ceiling(System.Math.Max(1.0, (th[cracks] - S.Destroyed01) * vol0)):N0} m³" : "";
-            Line(scroll, "The Big Grumble", $"{cracks} of {th.Length} cracks{nextCrack}", "gold");
+            Line(scroll, "The Big Grumble", $"{cracks} of {th.Length} cracks{nextCrack}", "gold", wide: true);
             float M3(float pct) => (float)(pct / 100.0 * vol0);
             float todayM3 = M3(sum.pctToday);
             if (todayM3 >= 1f)
@@ -281,7 +287,9 @@ namespace Shatterday.UI
                 if (M3(sum.pctPip) >= 1f) parts.Add($"Pip {M3(sum.pctPip):N0}");
                 if (M3(sum.pctAuto) >= 1f) parts.Add($"cannons {M3(sum.pctAuto):N0}");
                 if (M3(sum.pctOther) >= 1f) parts.Add($"craters & events {M3(sum.pctOther):N0}");
-                Line(scroll, $"Dug away today: {todayM3:N0} m³", string.Join(" · ", parts), "teal");
+                // a full-width row: beside the Grumble's line the breakdown squeezed the label onto three lines,
+                // "Dug away / today: 683 / m³" (eval19 d3_summary)
+                Line(scroll, $"Dug away today: {todayM3:N0} m³", string.Join(" · ", parts), "teal", wide: true);
             }
             else Line(scroll, "Rock dug by Pip", $"{sum.dugByHand:N0} m³");
             Line(scroll, "Ore brought home", Units(sum.cargoUnits + sum.holdUnits));
@@ -305,6 +313,7 @@ namespace Shatterday.UI
             }
             if (!S.Diff.deadline) Line(scroll, "Days", $"Day {S.S.day} (no deadline)");
             else Line(scroll, "Days until Shatterday", $"{Mathf.Max(0, S.DaysLeft)}", S.DaysLeft < 10 ? "bad" : null);
+            EmitRows(scroll, sum);
 
             CashIn(sum);
             Btn(S.S.won ? "It's over!" : S.S.lost ? "Uh oh…" : "Back to the Turnip", game.AfterSummary, "btn big teal", _panel);
@@ -356,23 +365,76 @@ namespace Shatterday.UI
                 }
                 if (hasGoal)
                 {
+                    // the purse alone, or the purse once the ore is sold: say which. "You can buy it!" over a purse
+                    // that couldn't, beside a hub reading "$269 of $700" until the ore was sold (eval19 d2_summary)
                     float have = shown + ore;
                     SetFill(fill, goalPrice <= 0 ? 1f : Mathf.Clamp01(have / goalPrice));
-                    bool ready = have >= goalPrice;
-                    goalText.text = ready ? "you can buy it!" : $"{Money((long)have)} / {Money(goalPrice)}";
-                    goalText.EnableInClassList("ready", ready);
+                    bool now = shown >= goalPrice, after = have >= goalPrice;
+                    goalText.text = now ? "you can buy it!" : after ? "yours after selling ore" : ore > 0 ? $"{Money((long)have)} / {Money(goalPrice)} with ore sold" : $"{Money((long)have)} / {Money(goalPrice)}";
+                    goalText.EnableInClassList("ready", now || after);
                 }
             }).Every(16).Until(() => Time.unscaledTime - t0 > dur + 0.5f);
         }
 
         static string Pct(float p) => p >= 0.1f ? $"{p:0.00}%" : $"{p:0.000}%";
 
-        static void Line(VisualElement parent, string label, string value, string cls = null)
+        // the report's rows, gathered first and laid out by EmitRows
+        readonly List<(string label, string value, string cls, int kind)> _rows = new List<(string, string, string, int)>();
+
+        /// <summary>
+        /// One row: the label on the left, the value right-aligned on one line. Neither wraps (a label squeezed by a
+        /// long value wrapped onto three lines and pushed its neighbour's value off-centre, eval19 d3_summary); a
+        /// row whose words won't fit half the report takes the whole width instead.
+        /// </summary>
+        void Line(VisualElement parent, string label, string value, string cls = null, bool wide = false)
         {
-            var row = El("report-line", parent);
-            row.style.width = Length.Percent(49.3f);
-            Text(label, "report-text grow", row);
-            Text(value, "report-value " + (cls ?? ""), row, true);
+            _rows.Add((label, value, cls, wide ? 0 : label.Length + value.Length > 44 ? 2 : 1));
+        }
+
+        /// <summary>
+        /// The headline rows across the top (the Grumble, today's dig), then the night's one new-mechanic note, then
+        /// the rest in two columns, with any row too long for half the width after them: a long "Request missed: …"
+        /// in the middle of the grid left a hole beside its neighbour, and a note at the end sat under the fold.
+        /// </summary>
+        void EmitRows(VisualElement parent, GameSession.ShiftSummary sum)
+        {
+            for (int pass = 0; pass < 3; pass++)
+            {
+                if (pass == 1) NewLines(parent, sum);
+                foreach (var (label, value, cls, kind) in _rows)
+                {
+                    if (kind != (pass == 0 ? 0 : pass == 1 ? 1 : 2)) continue;
+                    var row = El("report-line", parent);
+                    row.style.width = Length.Percent(kind == 1 ? 49.3f : 100f);
+                    Text(label, "report-text grow", row);
+                    Text(value, "report-value " + (cls ?? ""), row, true);
+                }
+            }
+            _rows.Clear();
+        }
+
+        /// <summary>
+        /// The first time a report line names something the game never explained, a note under the headline says
+        /// what it is, once per save (eval19 fun critic: "'Close call bonus', 'Ore that didn't fit' and 'Mossby
+        /// bought the rubble' are never introduced"). One a night; the rest wait for a later report.
+        /// </summary>
+        void NewLines(VisualElement parent, GameSession.ShiftSummary sum)
+        {
+            int shown = 0;
+            void Note(bool applies, string id, string text)
+            {
+                if (!applies || shown >= 1 || S.S.HasFlag("intro_" + id)) return;
+                S.S.SetFlag("intro_" + id);
+                Telemetry.Count("note_" + id);
+                shown++;
+                var row = El("report-note", parent);
+                Text("NEW", "report-note-chip", row, true);
+                Text(text, "report-note-text", row);
+            }
+            // (the rarer ones first: the rubble is sold every night, so its note can wait a day)
+            Note(sum.closeCalls > 0 && sum.closeCallUnits >= 0.5f, "closecall", $"Close call bonus: a load banked or flown home with under {GameSession.CloseCallAir * 100f:0}% air left earns {GameSession.CloseCallBonus * 100f:0}% more ore.");
+            Note(sum.lostUnits > 0.5f, "lostore", "Ore that didn't fit: a full pouch drops what you dig. Bank it at the Teacup mid-shift, or buy a bigger Cargo Pouch.");
+            Note(sum.rubbleEarned > 0, "rubble", "Mossby bought the rubble: every m³ of plain rock dug sells to Mossby for a little, at the end of each day.");
         }
     }
 
@@ -403,7 +465,7 @@ namespace Shatterday.UI
                 game.HubCam.screenOffset = new Vector3(34f, -1f, 0f);
                 Sfx.Music("victory_festival");
                 Text("SHATTERED!", "h1 gold", _panel, true);
-                Portrait("UI/portrait_grumble");
+                Portrait("UI/portrait_pebble");
                 Para("The Big Grumble is just a pebble now — a tiny, happy one. It rides down to Hollyhock in Pip's pocket, " +
                      "and on Shatterday the whole garden throws a flower festival instead of hiding in the cellar.");
                 Stats(s, Mathf.Min(s.day - 1, S.Data.days));
@@ -525,7 +587,7 @@ namespace Shatterday.UI
             };
         }
 
-        public enum Anchor { TopRight, HubCenter, HubLeft }
+        public enum Anchor { TopRight, HubCenter, HubLeft, Report }
 
         /// <summary>Move the toast stack into whatever space the current screen leaves free. (HubCenter, the open
         /// room, now docks under the top bar's right end: centred, it sat on the Grumble's brow and on the Turnip,
@@ -535,27 +597,60 @@ namespace Shatterday.UI
             if (_host == null) return;
             _host.EnableInClassList("hub-center", a == Anchor.HubCenter);
             _host.EnableInClassList("hub-left", a == Anchor.HubLeft);
+            _host.EnableInClassList("report", a == Anchor.Report);
+        }
+
+        // one toast at a time: the rest wait their turn, and a waiting line shortens the one on screen. Two stacked
+        // toasts ("NEW ORE!" over "HALFWAY!") were two more panels over the dig (eval19 d5_s072)
+        const float ToastSeconds = 3.6f, ToastSecondsQueued = 2.4f, ToastStale = 10f;
+        static readonly List<(string title, string body, string cls, float at)> _queue = new List<(string, string, string, float)>();
+        static float _shownAt;
+
+        /// <summary>A new screen: news still waiting from the last one is dropped, not shown late ("HALFWAY! 5 of
+        /// 6 m down" turning up over the shift report). An achievement or a find still waiting is kept: it is news
+        /// on any screen. The toast already on screen finishes its time.</summary>
+        public static void DropWaiting()
+        {
+            for (int i = _queue.Count - 1; i >= 0; i--) if (_queue[i].cls != "achievement") _queue.RemoveAt(i);
         }
 
         public static void Push(string title, string body, string cls = null)
         {
             if (_host == null) return;
+            // the same news already waiting isn't queued twice
+            for (int i = 0; i < _queue.Count; i++) if (_queue[i].title == title && _queue[i].body == body) return;
+            if (_live.Count > 0) { _queue.Add((title, body, cls, Time.unscaledTime)); if (_queue.Count > 4) _queue.RemoveAt(0); return; }
+            ShowNow(title, body, cls);
+        }
+
+        static void ShowNow(string title, string body, string cls)
+        {
             var t = El("toast" + (cls != null ? " " + cls : ""), _host);
             Text(title, "toast-title", t, true);
             if (!string.IsNullOrEmpty(body)) Text(body, "toast-body", t);
-            _live.Add((t, Time.unscaledTime + 3.6f));
-            if (_live.Count > 2) { _live[0].el.RemoveFromHierarchy(); _live.RemoveAt(0); }
+            _shownAt = Time.unscaledTime;
+            _live.Add((t, _shownAt + ToastSeconds));
             Sfx.Play("toast_pop", 0.5f);
         }
 
         public static void Tick()
         {
+            float now = Time.unscaledTime;
+            for (int i = _queue.Count - 1; i >= 0; i--) if (now - _queue[i].at > ToastStale) _queue.RemoveAt(i);
             for (int i = _live.Count - 1; i >= 0; i--)
             {
                 var (el, until) = _live[i];
-                float left = until - Time.unscaledTime;
-                if (left < 0.4f) el.style.opacity = Mathf.Clamp01(left / 0.4f);
+                // someone waiting: this one has had its say sooner
+                if (_queue.Count > 0) until = Mathf.Min(until, _shownAt + ToastSecondsQueued);
+                float left = until - now;
+                el.style.opacity = left < 0.3f ? Mathf.Clamp01(left / 0.3f) : 1f;
                 if (left <= 0) { el.RemoveFromHierarchy(); _live.RemoveAt(i); }
+            }
+            if (_live.Count == 0 && _queue.Count > 0)
+            {
+                var (t, b, c, _) = _queue[0];
+                _queue.RemoveAt(0);
+                ShowNow(t, b, c);
             }
         }
     }

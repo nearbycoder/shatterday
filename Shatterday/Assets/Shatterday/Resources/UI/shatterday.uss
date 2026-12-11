@@ -105,8 +105,23 @@
    10 px between cards. */
 .hud-top-center { position: absolute; top: 14px; left: 0; right: 0; align-items: center; }
 .hud-pill { align-items: center; background-color: var(--plate); border-radius: 18px; padding: 0 22px 6px 22px; }
+/* pass 93: the goal strip. The cracks, how much is gone, the next crack, the day and Clover's request in one plate
+   (the request card and the crack pill were two big panels saying two halves of one goal, eval19) */
+.hud-pill.hud-strip { width: 600px; max-width: 38%; align-items: stretch; border-radius: 16px; padding: 7px 18px 9px 18px; background-color: rgb(26, 20, 44); border-width: 2px; border-color: rgba(255, 255, 255, 0.08); }
+.strip-row { align-items: center; }
+.strip-cracks { font-size: 21px; color: var(--cream); letter-spacing: 1px; margin: 0 12px 0 0; padding: 0; flex-shrink: 0; text-shadow: 1px 1px 0 rgba(0,0,0,0.55); }
+.strip-gone { font-size: 15px; color: var(--gold); margin: 0 0 0 12px; padding: 0; flex-shrink: 0; -unity-font-style: bold; }
+.strip-sub { margin-top: 3px; }
+.strip-sub .milestone-bar { width: auto; flex-grow: 1; height: 6px; }
+.strip-sub .hud-day { font-size: 13px; margin: 0 0 0 12px; padding: 0; flex-shrink: 0; }
+.strip-request { margin-top: 6px; padding-top: 5px; border-top-width: 1px; border-color: rgba(255, 255, 255, 0.12); }
+.strip-req-row { align-items: center; }
+.strip-tag { font-size: 12px; color: rgb(24, 18, 40); background-color: var(--good); border-radius: 6px; padding: 0 6px; margin: 0 9px 0 0; flex-shrink: 0; }
+.strip-req-text { font-size: 15px; color: var(--cream); white-space: normal; flex-grow: 1; flex-shrink: 1; min-width: 0; margin: 0; padding: 0; }
+.strip-req-row .req-progress { margin: 0 0 0 10px; flex-shrink: 0; }
+.strip-req-bar { height: 5px; margin-top: 4px; border-radius: 3px; }
 /* (at most 30% of the width: on a 4:3 screen Clover's line would reach the top-centre stack) */
-.hud-tl { position: absolute; top: 14px; left: 14px; width: 468px; max-width: 30%; align-items: flex-start; }
+.hud-tl { position: absolute; top: 14px; left: 14px; width: 468px; max-width: 28%; align-items: flex-start; }
 .hud-bl { position: absolute; bottom: 14px; left: 14px; align-items: flex-start; }
 .hud-label { font-size: 14px; color: var(--cream); -unity-text-align: middle-center; background-color: var(--plate); border-radius: 10px; padding: 2px 10px; margin-top: 4px; align-self: center; }
 .odometer { font-size: 34px; color: var(--cream); -unity-text-align: middle-center; letter-spacing: 2px; text-shadow: 2px 2px 0 rgba(0,0,0,0.55); }
@@ -131,6 +146,9 @@
 /* the open room: under the top bar's right end, off the Grumble's face and the Turnip (the TODAY pill has the left) */
 .hud-toasts.hub-center { top: 98px; right: 14px; width: 340px; align-items: flex-end; }
 .hud-toasts.hub-left { top: 98px; right: auto; left: 14px; width: 340px; align-items: flex-start; }
+/* over the shift report: one line in the band the report leaves free at the top (pass 93) */
+.hud-toasts.report { top: 10px; right: 14px; width: 760px; align-items: flex-end; }
+.hud-toasts.report .toast-body { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .toast { flex-direction: row; align-items: center; background-color: var(--panel); border-radius: 14px; padding: 6px 16px 6px 12px; margin-bottom: 6px; border-left-width: 6px; border-color: var(--teal); }
 .toast-title { font-size: 19px; color: var(--cream); margin: 0 10px 0 0; }
 .toast.achievement .toast-title { color: var(--gold); }
@@ -178,18 +196,19 @@
 .blip-dot { position: absolute; bottom: -4px; left: -3px; width: 8px; height: 8px; border-radius: 4px; border-width: 1px; border-color: rgba(24, 18, 40, 0.8); }
 .blip-label { font-size: 15px; -unity-font-style: bold; background-color: rgba(24, 18, 40, 0.88); border-radius: 8px; padding: 1px 8px; border-bottom-width: 2px; border-color: rgba(255, 255, 255, 0.35); text-shadow: 1px 1px 0 rgba(0,0,0,0.6); }
 .target-label { position: absolute; left: 50%; top: 50%; translate: -50% 26px; font-size: 18px; -unity-text-align: middle-center; text-shadow: 1px 1px 0 rgba(0,0,0,0.7); background-color: rgba(24, 18, 40, 0.88); border-radius: 10px; padding: 1px 10px; }
-.hud-stack { margin-top: 10px; align-items: center; }
+.hud-stack { margin-top: 4px; align-items: center; }
 /* floating world text rides a rounded plate (eval16: "give floating text a dark outline or backing plate") */
 .popup { -unity-font-style: bold; -unity-text-outline-width: 1px; -unity-text-outline-color: rgba(22, 14, 38, 0.95); text-shadow: 2px 3px 0 rgba(0,0,0,0.5); background-color: var(--plate); border-radius: 14px; padding: 1px 14px; }
 /* HOME / SPROUT-1 world markers: the arrow outlined, the name on a chip */
 .marker-arrow { -unity-text-outline-width: 1px; -unity-text-outline-color: rgba(22, 14, 38, 0.9); }
 .marker-chip { font-size: 15px; -unity-font-style: bold; color: var(--cream); background-color: var(--plate); border-radius: 8px; padding: 1px 8px; margin-top: -2px; }
 /* centre lines are for real news only (a jackpot, a milestone, a bank trip), on a solid plate edged in their colour */
-.callout { font-size: 24px; -unity-text-align: middle-center; background-color: rgba(24, 18, 40, 0.96); border-radius: 12px; border-width: 2px; padding: 4px 18px; margin-bottom: 6px; text-shadow: 1px 1px 0 rgba(0,0,0,0.5); }
-.alert { margin-bottom: 6px; background-color: rgb(200, 40, 70); border-radius: 16px; padding: 10px 22px; font-size: 24px; -unity-text-align: middle-center; }
-.prompt { position: absolute; bottom: 120px; left: 50%; translate: -50% 0; background-color: var(--panel); border-radius: 14px; padding: 8px 18px; font-size: 22px; }
+.callout { font-size: 24px; -unity-text-align: middle-center; background-color: rgba(24, 18, 40, 0.96); border-radius: 12px; border-width: 2px; padding: 3px 18px; margin-bottom: 6px; text-shadow: 1px 1px 0 rgba(0,0,0,0.5); }
+.alert { margin-bottom: 6px; background-color: rgb(200, 40, 70); border-radius: 16px; padding: 4px 22px; font-size: 24px; -unity-text-align: middle-center; }
+.prompt { position: absolute; bottom: 120px; left: 50%; translate: -50% 0; background-color: var(--panel); border-radius: 14px; padding: 6px 16px; font-size: 19px; }
 /* Clover's line flows under the request card in the top-left zone (it was pinned at 132 px and butted against the
    card, eval18 04_on_pad, d1_s011) */
+.subtitle-text { font-size: 19px; color: var(--cream); }
 .subtitle { width: 100%; margin-top: 10px; -unity-text-align: middle-left; font-size: 18px; background-color: var(--panel); border-radius: 14px; padding: 6px 14px; border-width: 2px; border-color: rgba(255, 255, 255, 0.08); }
 /* the controls card sits in the bottom-left zone, above the minimap */
 .hud-hints { width: 300px; margin-bottom: 10px; white-space: normal; background-color: var(--panel); border-radius: 12px; padding: 8px 12px; }
@@ -205,22 +224,24 @@
 .touch-btn.pressed { scale: 0.92 0.92; background-color: rgba(36, 198, 183, 0.85); }
 
 /* ── hub ────────────────────────────────────────── */
-.hub-topbar { position: absolute; top: 12px; left: 14px; right: 14px; height: 74px; flex-direction: row; align-items: stretch; }
-.stat { flex-grow: 1; flex-shrink: 1; flex-basis: 0; min-width: 0; margin-right: 10px; padding: 6px 16px; justify-content: center; background-color: var(--panel); border-radius: 18px; border-width: 2px; border-color: rgba(255,255,255,0.08); overflow: hidden; }
-.stat.goal { flex-grow: 1.35; }
-.stat.goal:hover { border-color: var(--teal); }
-.stat.goal.affordable { border-color: var(--gold); background-color: rgba(74, 54, 30, 0.95); }
+/* pass 93: one bar with its sections divided, not five cards floating over the dome (eval19 02_hub: "five top panels") */
+.hub-topbar { position: absolute; top: 12px; left: 14px; right: 14px; height: 74px; flex-direction: row; align-items: stretch; background-color: var(--panel); border-radius: 18px; border-width: 2px; border-color: rgba(255,255,255,0.08); padding: 0 6px 0 0; }
+.stat { flex-grow: 1; flex-shrink: 1; flex-basis: 0; min-width: 0; margin: 6px 0; padding: 0 16px; justify-content: center; border-right-width: 2px; border-color: rgba(255,255,255,0.09); overflow: hidden; }
+.stat.goal { flex-grow: 1.35; border-right-width: 0; border-radius: 12px; }
+.stat.goal:hover { background-color: var(--panel-light); }
+.stat.goal.affordable { border-width: 2px; border-color: var(--gold); background-color: rgb(74, 54, 30); }
 .stat-title { font-size: 27px; color: var(--cream); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; -unity-text-align: middle-left; margin: 0; padding: 0; }
 .stat-sub { font-size: 14px; color: rgba(246,241,227,0.72); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin: 0; padding: 0; }
 .stat-sub.strong { color: var(--cream); font-size: 16px; }
+.stat-pct { font-size: 15px; color: var(--gold); margin: 0 0 0 8px; padding: 0; flex-shrink: 0; white-space: nowrap; -unity-font-style: bold; }
 .crack-pips { flex-direction: row; height: 10px; min-height: 10px; flex-shrink: 0; margin: 4px 0 3px 0; }
 .crack-pip { flex-grow: 1; flex-basis: 0; margin-right: 3px; border-radius: 3px; background-color: rgba(255,255,255,0.22); overflow: hidden; }
 .crack-pip.on { background-color: var(--gold); }
 .crack-pip-fill { height: 100%; width: 0; background-color: rgba(255, 201, 60, 0.6); }
-.hud-pips { width: 300px; margin: 0 0 4px 0; }
+.hud-pips { flex-grow: 1; height: 9px; min-height: 9px; margin: 0; }
 .goal-bar { height: 10px; margin: 4px 0 3px 0; }
-.menu-btn { width: 88px; flex-shrink: 0; margin: 0; border-radius: 18px; background-color: var(--panel); border-width: 2px; border-color: rgba(255,255,255,0.08); color: var(--cream); font-size: 21px; }
-.menu-btn:hover { border-color: var(--teal); }
+.menu-btn { width: 84px; flex-shrink: 0; margin: 8px 0 8px 6px; border-radius: 14px; background-color: var(--panel-light); border-width: 0; color: var(--cream); font-size: 20px; }
+.menu-btn:hover { background-color: rgb(70, 58, 104); }
 .menu-panel { width: 440px; align-items: stretch; }
 
 .hub-side { position: absolute; top: 98px; bottom: 116px; width: 318px; }
@@ -247,8 +268,9 @@
 .bubble-portrait { width: 60px; height: 60px; margin-right: 12px; flex-shrink: 0; }
 .bubble-text { font-size: 19px; color: var(--cream); white-space: normal; flex-grow: 1; flex-shrink: 1; margin: 0; }
 
-.hub-dock { position: absolute; bottom: 12px; left: 14px; right: 14px; height: 92px; flex-direction: row; align-items: stretch; }
-.station-btn { flex-grow: 1; flex-shrink: 1; flex-basis: 0; min-width: 0; margin: 0 8px 0 0; padding: 4px 6px; border-radius: 18px; background-color: var(--panel); border-width: 2px; border-bottom-width: 5px; border-color: rgba(255,255,255,0.1); border-bottom-color: rgba(0,0,0,0.4); justify-content: center; align-items: center; transition-duration: 0.08s; transition-property: translate, border-color; }
+.hub-dock { position: absolute; bottom: 12px; left: 14px; right: 14px; height: 92px; flex-direction: row; align-items: stretch; justify-content: center; }
+/* stations join the dock as they fill (pass 93), at a fixed size, so day 1's five buttons sit in a short row */
+.station-btn { flex-grow: 0; flex-shrink: 1; flex-basis: 156px; min-width: 0; margin: 0 8px 0 0; padding: 4px 6px; border-radius: 18px; background-color: var(--panel); border-width: 2px; border-bottom-width: 5px; border-color: rgba(255,255,255,0.1); border-bottom-color: rgba(0,0,0,0.4); justify-content: center; align-items: center; transition-duration: 0.08s; transition-property: translate, border-color; }
 .station-btn:hover { border-color: var(--teal); translate: 0 -3px; }
 .station-btn:active { translate: 0 1px; }
 .station-btn.active { background-color: var(--panel-light); border-color: var(--teal); }
@@ -258,7 +280,7 @@
 .station-btn.badge .badge-dot { display: flex; }
 .tab-wrap { position: relative; flex-direction: row; }
 .tab-wrap.badge .badge-dot { display: flex; top: 2px; right: 8px; width: 10px; height: 10px; border-radius: 5px; border-width: 1px; }
-.station-btn.launch { flex-grow: 1.45; margin-right: 0; background-color: var(--tangerine); border-color: var(--tangerine-dark); border-bottom-color: var(--tangerine-dark); }
+.station-btn.launch { flex-grow: 0; flex-basis: 236px; margin-right: 0; background-color: var(--tangerine); border-color: var(--tangerine-dark); border-bottom-color: var(--tangerine-dark); }
 .station-btn.launch:hover { background-color: #FF8E4D; border-color: #FFFFFF; }
 .station-btn.launch .station-name { font-size: 25px; color: #FFFFFF; -unity-font-style: bold; }
 .station-btn.launch .station-sub { color: rgba(255,255,255,0.9); }
@@ -267,6 +289,8 @@
 .modal-head { margin-bottom: 4px; }
 .tabs { margin: 2px 0 8px 0; flex-wrap: wrap; }
 .modal-backdrop { position: absolute; left: 0; top: 0; right: 0; bottom: 0; background-color: rgba(10, 6, 20, 0.66); align-items: center; justify-content: center; }
+/* the shift report starts under the toast band (.hud-toasts.report: 10 px down, one line) */
+.modal-backdrop.report-backdrop { padding-top: 64px; padding-bottom: 8px; }
 .modal { width: 92%; max-width: 980px; max-height: 88%; }
 /* a modal's last row: centred, clear of the cards above and of the panel's own edge (eval18 01c_new_game) */
 .modal-foot { flex-direction: row; justify-content: center; margin-top: 12px; flex-shrink: 0; }
@@ -282,12 +306,16 @@
 .unity-scroll-view .unity-scroller--vertical .unity-base-slider__dragger-border { display: none; }
 /* the shift report: compact lines so the whole day fits without scrolling */
 .report-line { flex-direction: row; align-items: center; background-color: var(--panel-light); border-radius: 12px; padding: 6px 14px; margin: 3px 0; border-width: 2px; border-color: rgba(255, 255, 255, 0.06); }
-.report-text { font-size: 19px; color: var(--cream); margin: 0; white-space: normal; flex-shrink: 1; }
+.report-text { font-size: 19px; color: var(--cream); margin: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex-shrink: 1; min-width: 0; }
 /* the shift report: every row fits above the purse on a 900 px screen */
 .tight .report-line { padding: 3px 12px; margin: 2px 0; border-radius: 10px; }
 .tight .report-text { font-size: 17px; }
 .tight .report-value { font-size: 17px; }
-.report-value { font-size: 20px; color: var(--cream); margin: 0 0 0 12px; -unity-font-style: bold; -unity-text-align: middle-right; }
+.report-value { font-size: 20px; color: var(--cream); margin: 0 0 0 12px; -unity-font-style: bold; -unity-text-align: middle-right; white-space: nowrap; flex-shrink: 0; }
+/* a report line seen for the first time says what it means, once (pass 93) */
+.report-note { width: 100%; flex-direction: row; align-items: center; background-color: rgb(58, 46, 52); border-radius: 10px; padding: 4px 12px; margin: 2px 0; border-width: 2px; border-color: rgba(255, 201, 60, 0.4); }
+.report-note-chip { font-size: 13px; color: rgb(24, 18, 40); background-color: var(--gold); border-radius: 6px; padding: 0 7px; margin: 0 10px 0 0; flex-shrink: 0; }
+.report-note-text { font-size: 15px; color: var(--cream); white-space: normal; flex-grow: 1; flex-shrink: 1; min-width: 0; margin: 0; padding: 0; }
 
 .title-screen { align-items: center; justify-content: center; }
 .logo { width: 760px; height: 300px; -unity-background-scale-mode: scale-to-fit; }
@@ -314,8 +342,13 @@
 .curio-label { position: absolute; width: 140px; -unity-text-align: middle-center; font-size: 14px; color: rgb(255, 217, 102); background-color: rgba(24, 18, 40, 0.88); border-radius: 8px; padding: 1px 6px; }
 
 /* ── first-timer coach ── */
-.coach-card { margin-bottom: 6px; max-width: 620px; align-items: center; background-color: rgba(24, 18, 40, 0.96); border-radius: 14px; padding: 8px 16px; border-width: 2px; border-color: var(--teal); }
+/* one line, over the camera's safe zone (pass 92: Pip stays inside 19–80% up the screen, so the stack under the strip
+   ends above 180 px; two lines at 620 px reached 226, pass 93) */
+.coach-card { margin-bottom: 6px; max-width: 940px; align-items: center; background-color: rgba(24, 18, 40, 0.96); border-radius: 14px; padding: 4px 16px; border-width: 2px; border-color: var(--teal); }
 .hub-coach { position: absolute; bottom: 116px; left: 346px; max-width: 460px; align-items: center; background-color: var(--panel); border-radius: 14px; padding: 8px 16px; border-width: 2px; border-color: var(--teal); }
 .coach-chip { background-color: var(--teal); color: rgb(20, 16, 32); border-radius: 8px; padding: 1px 8px; margin-right: 10px; font-size: 15px; }
-.coach-text { font-size: 18px; color: var(--cream); white-space: normal; flex-shrink: 1; }
+/* a mechanic met for the first time: the same card with a gold NEW chip (pass 93) */
+.coach-card.intro { border-color: var(--gold); }
+.coach-card.intro .coach-chip { background-color: var(--gold); }
+.coach-text { font-size: 16px; color: var(--cream); white-space: normal; flex-shrink: 1; margin: 0; padding: 0; }
 .station-btn.coach { border-color: var(--teal); border-width: 3px; }
