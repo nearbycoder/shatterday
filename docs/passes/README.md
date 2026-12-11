@@ -517,7 +517,7 @@ Seven passes, run in parallel as in block Q.
 
 | Pass | Theme |
 |---|---|
-| 82 | Dig camera: lower and further back, sliding along walls, the tunnel mouth or horizon kept in frame, props faded at the lens, a capped cutaway |
+| 82 | The dig camera looks out of the hole: the view tilts up to keep the rim or skyline three-quarters up (skyline in 75% of frames, was 35%), a longer, lower, more side-on boom that tries the other shoulder before lifting, cut-window walls lit as rock, upright props within 2.8 m of the lens hidden, Pip turned toward the dig |
 | 83 | Hits you can see: chips no longer double-decoded to near-black and lit like the rock round them, a dust puff and a cooling bite mark per hit, a hit signature per tool, ore splinters with a 40–60 ms hit-stop, a geode burst and gold column, faceted glinting crystals, a layered popper blast |
 | 84 | One rock, cut crisp: the shader cuts veins, crust regions and depth bands per pixel with hard edges; ridge highlights and crease shade; terracotta-to-ember bands underground; the same rock on the hub Grumble; raised crater rims, spire clusters and boulder fields (+0.3 ms) |
 | 85 | A Grumble that shrinks and scowls: brows, sockets, cheeks and a scowl carved into the voxels, one connected frown with fangs and four expressions; bigger bites that keep off the face, each chunk hanging by its notch, your digging shown as exaggerated craters; a "Day 1 → tonight" picture in the report; a clean glowering portrait |
