@@ -63,6 +63,7 @@ After v1.0.0 the goal moved up: the game should look, run and feel like a top-ti
 | eval16 | 71 | **70.8** | 20.0 | 15.0 | 15.0 | 15.0 | 1.5 | 4.3 |
 | eval17 | 75 | **74.5** | 20.0 | 15.0 | 15.0 | 15.0 | 3.5 | 6.0 |
 | eval18 | 81 | **75.3** | 20.0 | 15.0 | 15.0 | 15.0 | 3.0 | 7.3 |
+| eval19 | 88 | **75.4** | 20.0 | 15.0 | 15.0 | 15.0 | 3.5 | 6.9 |
 
 \* eval8: an outside ffmpeg job at 900% CPU during the bot run. † eval11: hitch bursts that a re-run reproduced (pass 53). ‡ eval12: 27 hitches in five bursts, with an outside Chromium at about 1000% CPU and no memory stalls in vmstat.
 
@@ -223,6 +224,33 @@ Then the brief changed: "Do 10 more rounds of performance and quality optimizing
 - **There is a cliff after the drill** (the laser costs $15,000).
 - **Nothing is at stake:** being caught in an event "has no visible cost".
 - **Numbers contradict each other:** the hub's "+416 m³ yesterday" against the report's "Rock dug by Pip 161 m³", and 110 units brought home against 55 banked.
+
+## What eval19 said (after pass 88)
+
++0.1. **The target is now 80** (the user, 2026-12-11), not a perfect score; blocks continue until an eval reaches it.
+
+**How the run was measured.** The first run (`builds/eval/eval19a`) shared the GPU with another project's game and a screen-capture tool, which started a minute after the quiet check: 6.68 ms average, 47 hitches, 15.6/20 for performance. The eval now runs under a watchdog that waits for a quiet machine and retries if a foreign game, screen capture or video encoder appears; its first retry (`eval19_try1`) was flagged and had 8 hitches, and the second was clean. Before the eval, the economy sim was made deterministic: the editor ran the first profile's voxel jobs in managed code until Burst finished compiling, so classic_balanced came out on day 69 or 75 on one seed (b37b291).
+
+**The automated half held at 65 of 65:** 4.32 ms average frame (eval18 4.06; about 0.25 ms is this block's shaders and effects), 7.8 ms p99, 0 hitches, 0 garbage collections. The bot finished 5 of 5 requests (curio, satellite, depth and ore among them), dug to 10.6 m, and the longest gap between rewards fell from 45 s to 17 s.
+
+**Visual critic: 4.8 → 4.9** (lighting 5, materials 4, characters 6 (up from 5), effects 4, ui 6, composition 4, world 5).
+- **Rock and ore look unfinished:** big blotchy colour zones that ignore the form, visible facets, near-camera rock washing into a milky haze, ore veins as flat painted slabs.
+- **The underground is a flat purple void,** and hard straight shading seams cut across rock (shadow cascades).
+- **Camera and HUD:** a circular cutaway behind a blurred foreground (d5_s083), some top-down frames, and HUD panels over Pip and the lander. The HUD takes a third of the screen.
+- **Effects lack weight:** a glow and a few shards per hit, pebble rings with no pebbles, no satellite wreck, a clip-art sun whose rays are cut off along a line in the sneeze.
+- **The Grumble's brows and mouth still read as flat black paper cut-outs;** the ending shatter is orange lumps.
+- **The hub's props are placeholders** (ellipse paintings, flat lamps, silhouette curios) and the room never changes.
+- **Aliasing:** jagged edges on Pip's outline and blocky sign lettering.
+
+**Fun critic: 6.4 → 6.3** (clarity 6, core_feel 6, rewards 7, progression 6, variety 6, onboarding 7, retention 6).
+- **Ordinary digging doesn't read as breaking rock;** only the popper and crystal bursts are punchy.
+- **No stakes:** every profile wins with 13+ days to spare, the bungee home is 0–4 s away, nobody blacks out.
+- **The Grumble doesn't visibly shrink:** 0.41% gone after five days, and the report has to draw the craters big.
+- **Mornings are shopping sprees:** nothing left to afford on 4 of 5 mornings, and the $4,000 Buzzy Saw is only 1.3× the drill.
+- **An overloaded HUD with unexplained multipliers** (Groove, Deep ×1.25).
+- **Numbers contradict each other:** "A chunk breaks off at dawn!" over "No chunks knocked off", 5 cracks beside 4 chunks, two prices for one ore.
+- **Events underdeliver visually,** and the satellite came on days 3 and 5.
+- **Play stays shallow** (1–11 m) in one palette, while curios 12–24 m down are advertised.
 
 ## What eval18 said (after pass 81)
 
