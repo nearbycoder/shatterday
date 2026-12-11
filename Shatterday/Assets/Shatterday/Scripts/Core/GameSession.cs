@@ -697,6 +697,24 @@ namespace Shatterday.Core
             return kept;
         }
 
+        // ─────────── one price, said one way (pass 93) ───────────
+        /// <summary>"$11", or "$2.7" under ten dollars: every screen writes a price the same way.</summary>
+        public static string PriceText(float p) => p < 9.95f ? "$" + p.ToString("0.0") : "$" + Mathf.Round(p).ToString("N0");
+
+        /// <summary>Today's drift, the arrow Mossby's board explains ("▲ up, ▼ down"): " ▲", " ▼" or nothing.</summary>
+        public string DriftArrow(int ore)
+        {
+            float c = S.market != null && ore >= 0 && ore < S.market.Length ? S.market[ore].lastChange : 0f;
+            return c > 0.005f ? " ▲" : c < -0.005f ? " ▼" : "";
+        }
+
+        /// <summary>
+        /// The live price of one more unit of an ore (today's drift, and the dip from what Pip already holds, as it
+        /// will sell) with today's arrow. The crosshair and the NEW ORE! card quote this, and Mossby's board writes
+        /// today's price the same way (<see cref="PriceText"/>), so a find never reads "$16" here and "$11" there.
+        /// </summary>
+        public string PriceTag(int ore) => PriceText(NextUnitPrice(ore)) + DriftArrow(ore);
+
         /// <summary>
         /// What the "NEW ORE!" card says about an ore met for the first time (call before adding it to seenOres).
         /// Its usual price against Pebblite, the cheapest ore and the one the door seam starts everyone on, so a new
@@ -710,7 +728,9 @@ namespace Shatterday.Core
             float basis = peb >= 0 ? Data.ores[peb].usual : 0f;
             float best = 0f;
             foreach (var seen in S.seenOres) { int i = Data.OreIndex(seen); if (i >= 0 && i != ore) best = Mathf.Max(best, Data.ores[i].usual); }
-            string price = $"{o.name} · ${o.usual * Diff.priceMul:0} each";
+            // today's live price, the one the crosshair and Mossby's board show, with its drift arrow: the list
+            // price here read "$16 each" beside "$11" at the crosshair on a down day (eval19 d5_s072)
+            string price = $"{o.name} · {PriceTag(ore)} each today";
             if (ore == peb || basis <= 0f) return best > o.usual ? $"{price} · the commonest ore" : $"{price} · the first of {Data.ores.Length}";
             string mult = $"×{o.usual / basis:0.#} Pebblite";
             if (best <= 0f || o.usual > best) return $"{price} · {mult}";

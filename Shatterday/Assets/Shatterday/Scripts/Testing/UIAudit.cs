@@ -29,7 +29,7 @@ namespace Shatterday.Testing
 
         static readonly List<Item> _items = new List<Item>();
         static readonly List<Occluder> _occluders = new List<Occluder>();
-        static int _order;
+        static int _order, _layer;
         static Rect _screen;
 
         public static void Run(VisualElement root, List<Issue> issues)
@@ -37,11 +37,11 @@ namespace Shatterday.Testing
             _items.Clear();
             _occluders.Clear();
             _boxes.Clear();
-            _order = 0;
+            _order = 0; _layer = 0;
             if (root == null || root.panel == null) return;
             var screen = root.worldBound;
             _screen = screen;
-            Collect(root, 1f, true, screen, 0);
+            Collect(root, 1f, true, screen);
             Boxes(issues);
             // text covered by an opaque panel drawn later isn't visible: drop it
             _items.RemoveAll(it =>
@@ -105,7 +105,7 @@ namespace Shatterday.Testing
                 }
         }
 
-        static void Collect(VisualElement e, float opacity, bool visible, Rect clip, int layer)
+        static void Collect(VisualElement e, float opacity, bool visible, Rect clip)
         {
             var rs = e.resolvedStyle;
             if (rs.display == DisplayStyle.None) return;
@@ -113,14 +113,17 @@ namespace Shatterday.Testing
             opacity *= rs.opacity;
             if (opacity < 0.2f) return;
             int order = _order++;
-            // a modal's backdrop starts a new layer: what it covers is dimmed behind it, not "overlapped"
-            if (e.ClassListContains("modal-backdrop")) layer++;
+            // a modal's backdrop starts a new layer: what it covers is dimmed behind it, not "overlapped". The layer
+            // follows the drawing order, not the tree: whatever is drawn after the backdrop (a later sibling, such as
+            // the toast stack, drawn last of all) is on top of the modal and is tested against it. Counted per
+            // subtree, a toast over the shift report's corner went unseen (pass 93, tour 09_summary)
+            if (e.ClassListContains("modal-backdrop")) _layer++;
             // scroll views clip their content on purpose: anything scrolled out of view isn't "off-screen"
             if (e.ClassListContains("unity-scroll-view__content-viewport")) clip = Intersect(clip, e.worldBound);
             if (visible && opacity > 0.5f && IsBox(e))
             {
                 var wb = Intersect(e.worldBound, clip);
-                if (wb.width * wb.height > 600f) _boxes.Add(new Box { el = e, r = wb, layer = layer, scrolled = clip != _screen });
+                if (wb.width * wb.height > 600f) _boxes.Add(new Box { el = e, r = wb, layer = _layer, scrolled = clip != _screen });
             }
             if (visible && opacity > 0.85f && rs.backgroundColor.a > 0.85f)
             {
@@ -134,7 +137,7 @@ namespace Shatterday.Testing
                 if (vis.width > 1 && vis.height > 1) _items.Add(new Item { el = te, r = vis, full = r, scrolled = clip != _screen, order = order });
             }
             int n = e.hierarchy.childCount;
-            for (int i = 0; i < n; i++) Collect(e.hierarchy[i], opacity, visible, clip, layer);
+            for (int i = 0; i < n; i++) Collect(e.hierarchy[i], opacity, visible, clip);
         }
 
         static bool IsBox(VisualElement e)

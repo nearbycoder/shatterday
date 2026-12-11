@@ -127,6 +127,7 @@ namespace Shatterday.Game
         void SetMode(Mode m)
         {
             if (m != Mode.Ending && (_finale || _shatter || _hiddenForFinale.Count > 0)) { StopAllCoroutines(); EndFinale(); }
+            if (m != Current) Toasts.DropWaiting();
             Current = m;
             Title.Show(m == Mode.Title);
             Hub.Show(m == Mode.Hub);
@@ -134,7 +135,7 @@ namespace Shatterday.Game
             Summary.Show(m == Mode.Summary);
             Ending.Show(m == Mode.Ending);
             Touch.Show(m == Mode.Shift);
-            Toasts.Dock(m == Mode.Hub ? Toasts.Anchor.HubCenter : Toasts.Anchor.TopRight);
+            Toasts.Dock(m == Mode.Hub ? Toasts.Anchor.HubCenter : m == Mode.Summary ? Toasts.Anchor.Report : Toasts.Anchor.TopRight);
             HubCam.enabled = m != Mode.Shift;
             bool room = m == Mode.Hub && Diorama.Built;
             HubCam.roomMode = room;
