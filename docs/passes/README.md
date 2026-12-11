@@ -545,7 +545,7 @@ Nine passes, run in parallel, sharing three Unity slots (at most three editors o
 
 | Pass | Theme |
 |---|---|
-| 89 | A clean image: anti-aliasing that reaches the player and the captures, no straight shadow seams across rock, no milky haze on near rock, a sun with unclipped rays |
+| 89 | A clean image: 2× MSAA keeps Pip's ears and outline whole (captures too), the rock's straight seams (hard cel-band edges, not shadows) soften within 30 m, a layered storybook sun whose sneeze rays are never cut. The near-rock haze turned out to be the terrain rim and fill lights, not fog (left to 90) |
 | 90 | Light in the deep: a warm lamp on Pip, cooler and darker ambient with depth, ore that lights the rock round it, a rim on Pip, the sun sneeze flooding into tunnels |
 | 91 | Rock and ore that read: colour that follows the form (crease shade, ridge light, fine detail), strata every ~5 m, contrasting dug faces with crisp rims, fewer facets, ore as embedded crystal clusters |
 | 92 | Camera and framing: a 25–40° pitch clamp while digging, no circular cutaway, a safe zone that keeps Pip clear of the HUD and bottom prompts, a slightly wider dig view |
