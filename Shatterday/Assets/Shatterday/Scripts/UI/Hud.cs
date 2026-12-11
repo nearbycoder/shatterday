@@ -350,7 +350,7 @@ namespace Shatterday.UI
             if (stage != _kStage)
             {
                 _kStage = stage;
-                _odometer.text = stage >= th.Length ? "ALL 14 CRACKS!" : $"{stage} OF {th.Length} CRACKS";
+                _odometer.text = stage >= th.Length ? $"ALL {th.Length} CRACKS!" : $"{stage} OF {th.Length} CRACKS";
                 for (int i = 0; i < _crackPips.Length; i++) { _crackPips[i].EnableInClassList("on", i < stage); if (i != stage) SetFill(_crackFill[i], 0f); }
             }
             if (stage < th.Length)

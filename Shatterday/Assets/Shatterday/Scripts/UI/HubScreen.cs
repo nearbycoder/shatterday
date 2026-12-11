@@ -232,7 +232,7 @@ namespace Shatterday.UI
             var th = Shatterday.Visual.GrumbleCracks.Thresholds;
             float dd = S.Destroyed01;
             int stage = Shatterday.Visual.GrumbleCracks.StageFor(dd);
-            _odo.text = stage >= th.Length ? "All 14 cracks!" : $"{stage} of {th.Length} cracks";
+            _odo.text = stage >= th.Length ? $"All {th.Length} cracks!" : $"{stage} of {th.Length} cracks";
             for (int i = 0; i < _crackPips.Length; i++)
             {
                 float lo = i == 0 ? 0f : th[i - 1];

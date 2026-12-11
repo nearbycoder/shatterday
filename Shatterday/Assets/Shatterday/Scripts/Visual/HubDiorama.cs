@@ -14,8 +14,39 @@ namespace Shatterday.Visual
     /// </summary>
     public class HubDiorama : MonoBehaviour
     {
-        /// <summary>Where the room hangs: framed so the Grumble's eyes peer over the far wall and its mouth fills the window.</summary>
-        public const float Distance = 142.4f, Lift = 13.5f;
+        /// <summary>
+        /// Where the Big Grumble hangs in the hub's view (pass 96): its whole face, brow to mouth, and its outline from
+        /// shoulder to shoulder up in the open dome, between the far wall and the top bar. Its middle sits
+        /// <see cref="GrumbleRise"/>° above the overview camera's line of sight, <see cref="GrumbleRange"/> m from the
+        /// lens. It used to hang 142 m off with its eyes over the wall and its mouth in the window, "a face split between
+        /// the skylight and window in the hub" (eval19), and the room hid all of its outline but the crown, so few chunks
+        /// knocked off it could show. (At 262 m the eyes sat under the top bar and the sides of the outline behind the
+        /// dome's ribs.) Derived from the overview camera, so a reframed room keeps the Grumble where the lens looks.
+        /// </summary>
+        public static float GrumbleRange = 315f, GrumbleRise = 14.2f;
+
+        /// <summary>How far in front of the face (along its level direction) and how high the room hangs.</summary>
+        static void Placement(out float distance, out float lift)
+        {
+            var look = OverviewLook - OverviewCam;
+            float e = Mathf.Atan2(look.y, look.z) + GrumbleRise * Mathf.Deg2Rad;
+            distance = GrumbleRange * Mathf.Cos(e) + OverviewCam.z;
+            lift = -GrumbleRange * Mathf.Sin(e) - OverviewCam.y;
+        }
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
+        static void TuneFromArgs()
+        {
+            // (a test switch for framing: -hub-grumble <range>,<rise>)
+            var args = System.Environment.GetCommandLineArgs();
+            int i = System.Array.IndexOf(args, "-hub-grumble");
+            if (i < 0 || i + 1 >= args.Length) return;
+            var p = args[i + 1].Split(',');
+            if (p.Length > 0 && float.TryParse(p[0], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var r)) GrumbleRange = r;
+            if (p.Length > 1 && float.TryParse(p[1], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var e)) GrumbleRise = e;
+            Debug.Log($"[SHATTERDAY] hub: Grumble at {GrumbleRange:0} m, {GrumbleRise:0.0}° up");
+        }
+
         static readonly Vector3 OverviewCam = new Vector3(0f, 3.9f, -3.0f);
         // (tilted up a touch: the top bar was cropping the brow and crystals off the Grumble peering in)
         static readonly Vector3 OverviewLook = new Vector3(0f, 2.85f, 6.5f);
@@ -79,7 +110,8 @@ namespace Shatterday.Visual
             var faceFlat = Vector3.ProjectOnPlane(GrumbleFace.FaceDir, Vector3.up).normalized;
             var rot = Quaternion.LookRotation(-faceFlat, Vector3.up);
             // (Create shifts the room by -OverviewCam.x so the camera sits square in front: x cancels)
-            return asteroidCenter + faceFlat * Distance + Vector3.up * Lift + rot * new Vector3(0f, OverviewCam.y, OverviewCam.z);
+            Placement(out float distance, out float lift);
+            return asteroidCenter + faceFlat * distance + Vector3.up * lift + rot * new Vector3(0f, OverviewCam.y, OverviewCam.z);
         }
 
         public static HubDiorama Create(Transform parent, Vector3 asteroidCenter, GameSession session)
@@ -91,7 +123,8 @@ namespace Shatterday.Visual
             var faceFlat = Vector3.ProjectOnPlane(GrumbleFace.FaceDir, Vector3.up).normalized;
             // window (+Z) looks back at the Grumble's face; the overview camera sits square in front of it
             go.transform.rotation = Quaternion.LookRotation(-faceFlat, Vector3.up);
-            go.transform.position = asteroidCenter + faceFlat * Distance + Vector3.up * Lift - go.transform.rotation * new Vector3(OverviewCam.x, 0, 0);
+            Placement(out float distance, out float lift);
+            go.transform.position = asteroidCenter + faceFlat * distance + Vector3.up * lift - go.transform.rotation * new Vector3(OverviewCam.x, 0, 0);
             d.Build();
             return d;
         }
