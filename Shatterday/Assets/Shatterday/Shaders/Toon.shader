@@ -73,7 +73,7 @@ Shader "Shatterday/Toon"
 
         // Tunnel cut-away (set by ThirdPersonCamera): terrain between the camera and Pip is dissolved
         // so the camera can stay back in narrow tunnels. _CutCam.xyz = camera, .w = on (0..1 blend);
-        // _CutPip.xyz = Pip's chest, .w = cut radius at the camera end.
+        // _CutPip.xyz = the pivot over Pip, .w = how far from the camera (along the line to the pivot) the cut lies.
         float4 _CutCam;
         float4 _CutPip;
 
@@ -219,15 +219,22 @@ Shader "Shatterday/Toon"
                 clip(k - ign - 0.002);
             }
             if (_Cutaway < 0.5h || _CutCam.w < 0.01) return 0;
+            // A section, not a porthole (pass 92): all the terrain between the lens and a plane square to the sightline
+            // goes, across the whole frame, and the picture is what lies past the plane: Pip's own tunnel and the rock
+            // round it, drawn from inside as lit rock. A cone round the sightline, wide at the lens and 0.75 m at Pip,
+            // left a ring through a wall behind a huge blurred foreground (eval19 d5_s083: "a circular cutaway"). The
+            // plane passes through the floor just behind Pip's heels (the camera works it out: _CutPip.w, metres from
+            // the lens), and sweeps out from the lens as the cut opens.
             float3 a = _CutCam.xyz;
             float3 ab = _CutPip.xyz - a;
-            float t = dot(posWS - a, ab) / max(dot(ab, ab), 1e-4);
-            if (t > 0.95) return 0;                                  // never cut the rock Pip stands in, or beyond
-            t = saturate(t);
-            float d = distance(posWS, a + ab * t);
-            float r = lerp(_CutPip.w, 0.75, t) * _CutCam.w;         // wide at the camera, narrow near Pip
-            clip(d - r);
-            return (half)(1.0 - saturate((d - r) / 0.18)) * (half)saturate(_CutCam.w * 2.0);
+            float L = length(ab);
+            float3 ax = ab / max(L, 1e-4);
+            float t = dot(posWS - a, ax);                            // metres along the lens-to-Pip line
+            float tc = _CutPip.w * saturate(_CutCam.w * 1.25);
+            clip(t - tc);
+            // a thin dark line (a couple of pixels) where the section meets a surface, so the cut reads as cut
+            float w = max(fwidth(t) * 1.5, 0.004);
+            return (half)(1.0 - saturate((t - tc) / w));
         }
         ENDHLSL
 
@@ -427,6 +434,9 @@ Shader "Shatterday/Toon"
                     // grained, layered shading as any wall below, a shade darker so it still reads as cut. (Its own flat
                     // colour at 46% filled half of eval18's d3_s050 with "huge flat blue untextured planes".)
                     i.normalWS = -i.normalWS;
+                    // ...and plain rock, without the surface's ore paint: since pass 92 the cut opens the whole frame,
+                    // and the inside of a hill's crust kept its veins, a blotchy painted bowl (pass 92's bot, d2_s033)
+                    i.ore = 0;
                     capK = 1.0h;
                 }
                 half far = saturate((distance(i.positionWS, _WorldSpaceCameraPos) - 30.0) / 70.0);
@@ -812,10 +822,10 @@ Shader "Shatterday/Toon"
                 half oreMask = fieldsOn > 0.5h ? saturate(oreGlow * 4.0h) * oreK : saturate(i.color.a * 4.0h);
                 col += Pulses(i.positionWS, oreMask) * saturate(_RockDetail + oreMask);
 
-                // clean, softly lit rim where the tunnel cut-away opens the rock
-                // (a cut section a shade darker than the walls round it, so it reads as cut, not as more tunnel)
+                // where the tunnel cut-away opens the rock: a cut section a shade darker than the walls round it, so it
+                // reads as cut, not as more tunnel, and a thin dark line along the cut (it was a warm glowing ring)
                 col *= lerp(1.0h, 0.8h, capK);
-                col = lerp(col, col * 0.6h + half3(0.95h, 0.75h, 0.5h) * 0.35h, cutRim * 0.7h);
+                col *= 1.0h - cutRim * 0.5h;
 
                 col = MixFog(col, i.fog);
                 col = ApplyDepthFog(col, i.positionWS);
