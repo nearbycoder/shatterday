@@ -50,6 +50,7 @@ namespace Shatterday.Testing
         /// <summary>Render <paramref name="name"/> again in every variant into <paramref name="dir"/>.</summary>
         public static void Run(Camera cam, RenderTexture rt, string dir, string name)
         {
+            CutLab.Run(cam, rt, dir, name);   // -cutlab only (pass 100: the section cap's variants)
             if (!(On || GrainLab) || !cam || !rt) return;
             Directory.CreateDirectory(dir);
             var data = cam.GetUniversalAdditionalCameraData();
