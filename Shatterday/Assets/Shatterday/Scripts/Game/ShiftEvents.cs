@@ -2,6 +2,7 @@ using Shatterday.Audio;
 using Shatterday.Core;
 using Shatterday.Player;
 using Shatterday.Visual;
+using System.Collections.Generic;
 using Shatterday.Voxel;
 using UnityEngine;
 
@@ -60,7 +61,7 @@ namespace Shatterday.Game
         const float PebbleWarn = 6f, PebbleLength = 12f;
         /// <summary>Out in the open during a shower, a pebble this often comes down on Pip's own spot (dodge it).</summary>
         const float AimEvery = 2.8f;
-        const float BonkAir = 4f, BonkOre = 3f, BonkReach = 2.4f;
+        const float BonkAir = 4f, BonkOre = 3f, BonkReach = 2.4f, StrayReach = 1.5f;
         const float SneezeWarn = 15f, SneezeLength = 7f;
         const float SatWarn = 4f;
 
@@ -69,6 +70,12 @@ namespace Shatterday.Game
             Current = Kind.None; Phase = Stage.Idle; AirDrain = 0f; Flare = 0f; Marker = null;
             _hits = 0; _exposedDuringActive = false; _aimTimer = 1.5f; _slant = Vector3.zero; _satPickup = null; _satDir = Vector3.zero; _shrapnelLeft = 0f;
             _planned = Plan();
+            _satImpacted = false; _wreckChecked = false; _satNow = Vector3.zero;
+            ClearPrize();
+            FX.Bind(world);
+            // the wreck is built in the morning, not at the crash (thirty-odd primitives: no spike on the event's frame)
+            if (_planned == Kind.Satellite && !_wreck) _wreck = SatelliteWreck.Build(transform);
+            if (_wreck) _wreck.Hide();
             float air = session.Shift != null ? session.Shift.airMax : 60f;
             // the first week's events come early enough that a short shift still meets them: eval16's day-4 sneeze
             // was planned for 55 s and the shift ended at 42 s, so the week never showed it
@@ -95,7 +102,7 @@ namespace Shatterday.Game
 
         Kind Mark(Kind k)
         {
-            session.S.lastEvent = k.ToString();
+            session.RecordEvent(k.ToString());
             session.S.SetFlag(k == Kind.PebbleShower ? "evt_met_pebble" : k == Kind.Satellite ? "evt_met_satellite" : "evt_met_sneeze");
             if (session.Shift != null) session.Shift.eventName = k == Kind.PebbleShower ? "Pebble shower" : k == Kind.Satellite ? "Falling satellite" : "Sun sneeze";
             return k;
@@ -105,6 +112,9 @@ namespace Shatterday.Game
         {
             RestoreSun();
             if (_beacon) Destroy(_beacon.gameObject);
+            if (_wreck) _wreck.Hide();
+            if (_satPickup != null && _satPickup.t) Destroy(_satPickup.t.gameObject);
+            ClearPrize();
             AirDrain = 0f; Flare = 0f;
             Phase = Stage.Idle; Current = Kind.None;
         }
@@ -164,7 +174,8 @@ namespace Shatterday.Game
                     // pick the landing now, so the warning can point the view at the glint it will fall from
                     // (eval14 d3_s043: "keep your eyes on the sky" while the camera looked at the ground)
                     PlanSatellite(shift.Pip);
-                    if (shift.CamRig) shift.CamRig.Beat(() => _satSky, Mathf.Max(2.4f, StageLeft + 0.4f), 44f);
+                    // (on the wreck itself as it comes in, not a fixed patch of sky)
+                    if (shift.CamRig) shift.CamRig.Beat(() => _satNow, Mathf.Max(2.4f, StageLeft + 0.4f), 44f);
                     break;
             }
             Debug.Log($"[SHATTERDAY] events: {k} warning");
@@ -254,14 +265,15 @@ namespace Shatterday.Game
             _pebbleTimer -= dt;
             while (_pebbleTimer <= 0f)
             {
-                _pebbleTimer += 1f / 7f;
+                // (five a second, bigger and slower: seven small fast ones were streaks and rings, eval19 d2_s032)
+                _pebbleTimer += 1f / 5f;
                 // the shower falls around Pip wherever Pip is: most land 2.5–10 m away in front of the camera, the
                 // rest wider (eval18: Pip stood EXPOSED in the open "with almost no visible pebbles", d5_s071)
                 // (and half of them on ground the camera actually sees: from the dig camera, looking down into a pit,
                 // "2.5–10 m from Pip" was all outside the frame, and bot_r1's d2_s033 showed two streaks and no rings)
                 float roll = Random.value;
-                if (roll < 0.5f) { if (!DropPebbleInFrame(pip)) DropPebbleNear(pip, 2.5f, 10f); }
-                else if (roll < 0.75f) DropPebbleNear(pip, 2.5f, 10f);
+                if (roll < 0.6f) { if (!DropPebbleInFrame(pip)) DropPebbleNear(pip, 2.5f, 10f); }
+                else if (roll < 0.8f) DropPebbleNear(pip, 2.5f, 10f);
                 else DropPebble(pip, 22f, false, roll < 0.9f);
             }
             // out in the open, a pebble comes down on Pip's own spot every few seconds: its ring closes on Pip's
@@ -301,10 +313,14 @@ namespace Shatterday.Game
                 if (!world.RaycastVoxels(ray.origin, ray.direction, 70f, out var hit, out _)) continue;
                 float d = Vector3.Distance(hit, pipPos);
                 if (d < 2.6f || d > 32f) continue;
+                // (nor right under the lens: its fall passed the camera as a metre-wide orange shape, bot film d2_s033;
+                // 7 m left the dig camera only 4 in-frame pebbles in a shower)
+                if ((hit - ray.origin).sqrMagnitude < 5f * 5f) continue;
                 var dir = (hit - world.Center).normalized;
                 // open sky above it, or the pebble would land on the roof instead, out of sight
                 if (world.RaycastVoxels(hit + dir * 0.8f, dir, 30f, out _, out _)) continue;
-                Fall(pipPos, dir, Random.Range(0.9f, 1.3f), Random.Range(1.2f, 1.8f), 1.7f, false);
+                Fall(pipPos, dir, Random.Range(1.4f, 1.8f), Random.Range(1.3f, 1.8f), 1.3f, false);
+                Shatterday.Core.Telemetry.Count("pebbleInFrame");
                 return true;
             }
             return false;
@@ -320,7 +336,7 @@ namespace Shatterday.Game
             float arc = Mathf.Lerp(near, far, Random.value);
             float rad = Mathf.Max(10f, (pipPos - world.Center).magnitude);
             var dir = Quaternion.AngleAxis(arc / rad * Mathf.Rad2Deg, Vector3.Cross(up, t)) * up;
-            Fall(pipPos, dir, Random.Range(0.9f, 1.3f), Random.Range(1.2f, 1.8f), 1.9f, false);
+            Fall(pipPos, dir, Random.Range(1.3f, 1.7f), Random.Range(1.2f, 1.7f), 1.4f, false);
         }
 
         void DropPebble(PipController pip, float spread, bool aimAtPip, bool inView = false)
@@ -341,7 +357,7 @@ namespace Shatterday.Game
             }
             // the one meant for Pip is bigger, slower and its ring is wider and redder: readable, and dodgeable
             if (aimAtPip) Fall(pipPos, dir, 1.25f, 2f, 2.6f, true);
-            else Fall(pipPos, dir, Random.Range(0.9f, 1.3f), Random.Range(1.2f, 1.8f), 1.6f, false);
+            else Fall(pipPos, dir, Random.Range(1.2f, 1.6f), Random.Range(1.2f, 1.7f), 1.3f, false);
         }
 
         Vector3 _slant;
@@ -357,30 +373,42 @@ namespace Shatterday.Game
                 var r = shift.CamRig ? shift.CamRig.transform.right : Vector3.right;
                 _slant = Vector3.ProjectOnPlane(r, dir).normalized;
             }
-            var sky = hit + dir * 52f + Vector3.ProjectOnPlane(_slant, dir).normalized * 24f + Random.insideUnitSphere * (aimed ? 1f : 4f);
+            // (from 34 m up and 16 m across, over 1.2-1.8 s: from 52 m in about a second, a pebble crossed the dig
+            // camera's frame in a couple of frames, and only its rings were left to see)
+            var sky = hit + dir * 34f + Vector3.ProjectOnPlane(_slant, dir).normalized * 16f + Random.insideUnitSphere * (aimed ? 1f : 3f);
             var col = new Color(1f, 0.78f, 0.45f, 1f);
             // pebbles big enough to see coming (under a metre they were thin lines in the sky)
-            FX.Meteor(sky, hit, col, dur, size, () => PebbleImpact(hit));
-            // a target ring on the ground that tightens onto where it will land: read the danger before it arrives
-            FX.Marker(hit, (hit - world.Center).normalized, ring, aimed ? new Color(1f, 0.25f, 0.22f, 1f) : new Color(1f, 0.42f, 0.3f, 0.9f), dur);
+            FX.Meteor(sky, hit, col, dur, size, () => PebbleImpact(hit, size, aimed));
+            var n = (hit - world.Center).normalized;
+            // its shadow on the ground firms up as it comes: the telegraph is a dark spot, not a dozen orange rings
+            FX.Shadow(hit, n, Mathf.Max(0.9f, size * 0.55f), dur);
+            // a target ring that tightens onto where it will land: red and wide for the one meant for Pip, small for the rest
+            FX.Marker(hit, n, ring, aimed ? new Color(1f, 0.25f, 0.22f, 1f) : new Color(1f, 0.55f, 0.35f, 0.5f), dur);
         }
 
-        void PebbleImpact(Vector3 at)
+        /// <summary>
+        /// A pebble lands: a crater, stones and toon dust bursting out of it, a starburst, and the pebble itself lying
+        /// in its crater glowing for a few seconds while it cools (eval19: "real falling pebble meshes with ground
+        /// shadows and impact decals").
+        /// </summary>
+        void PebbleImpact(Vector3 at, float size, bool aimed)
         {
             if (Phase != Stage.Active && Phase != Stage.Warning) return;
             var n = (at - world.Center).normalized;
+            var pip = shift.Pip;
+            var pc = pip ? pip.transform.position + pip.Up * 0.6f : at + n * 1000f;
+            float d = Vector3.Distance(pc, at);
+            // (the struck ground's own colour, before the crater takes it away)
+            var ground = FX.RockTint(world, at, VoxelMaterials.Get(VoxelMaterials.Fluffstone).color);
             var r = new DigResult();
             world.DigSphere(at, 1.1f, 255f, 2, r, false);
             // every other crater keeps a little Pebblite (never on the pad's doorstep)
             if (Random.value < 0.5f && Vector3.Distance(at, shift.PadPos) > 7f)
                 world.PaintSphere(at - n * 0.8f, 0.85f, VoxelMaterials.Pebblite, 0.4f);
-            FX.Debris(at, n, VoxelMaterials.Get(VoxelMaterials.Fluffstone).color, 6, 3.5f, 0.18f);
-            FX.Flash(at, new Color(1f, 0.82f, 0.5f, 1f), 2.2f, 0.2f);
-            FX.Ring(at, n, 1.6f, new Color(0.95f, 0.85f, 0.78f, 0.6f), 10);
-            var pip = shift.Pip;
+            FX.Debris(at, n, ground, 5, 3.5f, 0.18f);
+            FX.Crater(at, n, ground, size, new Color32(214, 128, 82, 0), d < 14f);
+            FX.Flash(at + n * 0.4f, new Color(1f, 0.82f, 0.5f, 0.75f), 1.5f, 0.14f);
             if (!pip) return;
-            var pc = pip.transform.position + pip.Up * 0.6f;
-            float d = Vector3.Distance(pc, at);
             // each fresh crater smokes for a couple of seconds: the shower leaves marks you can still see in a still
             if (d < 16f) { FX.Smoke(at + n * 0.4f, n, new Color(0.86f, 0.78f, 0.74f, 0.55f), 1.3f, 2.2f, 1.6f); FX.Smoke(at + n * 0.2f, n, new Color(1f, 0.6f, 0.3f, 0.5f), 0.6f, 0.7f, 1.2f); }
             if (d < 12f) Sfx.Play("swarm_impact", Mathf.Lerp(0.7f, 0.15f, d / 12f), Random.Range(0.85f, 1.15f), 0.05f);
@@ -389,7 +417,10 @@ namespace Shatterday.Game
             bool sheltered = ComputeSheltered(pip);
             // under the roof, the thumps shake dust out of the ceiling over Pip's head
             if (sheltered && d < 9f) FX.Debris(pc + pip.Up * 1.6f, -pip.Up, VoxelMaterials.Get(VoxelMaterials.Grumblestone).color, 4, 1.2f, 0.12f);
-            if (Phase == Stage.Active && d < BonkReach && Time.time > _hitCooldown && !sheltered) Bonk(pip, at);
+            // (a stray from the shower only bonks Pip if it lands right on them: falling for 1.2-1.8 s, the strays aimed
+            // 2.5 m off kept catching a bot that walked into them, 4 BONKS in pass 95's first run against eval19's 2)
+            float reach = aimed ? BonkReach : StrayReach;
+            if (Phase == Stage.Active && d < reach && Time.time > _hitCooldown && !sheltered) Bonk(pip, at);
         }
 
         /// <summary>
@@ -532,8 +563,11 @@ namespace Shatterday.Game
             return (long)(Mathf.Round(_satBase * Mathf.Lerp(1f, 0.35f, k) / 5f) * 5f);
         }
 
-        Vector3 _satDir, _satT;
+        Vector3 _satDir, _satT, _satFar, _satNow;
         float _satGlint;
+        bool _satImpacted, _wreckChecked, _satSeen;
+        SatelliteWreck _wreck;
+        const float SatFall = 2.2f;
 
         /// <summary>Where Sprout-1 will come down: 12-18 m off, out in front of the camera so the fall is seen, on
         /// ground the camera can see, and the point in the sky it falls from (low enough to frame under the HUD's
@@ -552,7 +586,37 @@ namespace Shatterday.Game
             // bearings out from the camera's, all the way round (the beat turns the camera to the glint anyway), then
             // nearer, and take the first whose crater the raised beat lens can see, well clear of the Teacup's pad.
             Vector3 t = t0, dir = up;
-            for (int i = 0; i < 26; i++)
+            // first choice: open ground the lens can see right now, 11-24 m from Pip, with open sky over it and the
+            // Teacup not in the way (pass 95's tours: chosen from a guessed lens, the wreck came down behind the lander
+            // once and behind a ridge the next time, and only its smoke was in the landing shot)
+            bool found = false;
+            if (!_cam) _cam = shift.CamRig ? shift.CamRig.GetComponent<Camera>() : null;
+            if (_cam)
+            {
+                var lens = _cam.transform.position;
+                var cup0 = shift.PadPos + (shift.PadPos - world.Center).normalized * 1.6f;
+                for (int i = 0; i < 28 && !found; i++)
+                {
+                    var ray = _cam.ViewportPointToRay(new Vector3(Random.Range(0.18f, 0.82f), Random.Range(0.28f, 0.62f), 0f));
+                    if (!world.RaycastVoxels(ray.origin, ray.direction, 60f, out var hit, out _)) continue;
+                    float dp = Vector3.Distance(hit, pipPos);
+                    if (dp < 11f || dp > 24f || (hit - shift.PadPos).magnitude < 10f) continue;
+                    var di = (hit - world.Center).normalized;
+                    // seen from above, not along the ground: from a lens down a trench the far rim at a grazing angle
+                    // hid the wreck in its bowl once the beat moved the lens (pass 95's eighth tour: "behind rock")
+                    if (Vector3.Dot(-ray.direction, di) < 0.26f) continue;
+                    var c = world.SurfacePoint(di);
+                    if ((c - hit).magnitude > 2.5f) continue;                                   // a wall under an overhang
+                    if (world.RaycastVoxels(c + di * 1.2f, di, 30f, out _, out _)) continue;     // no sky over it
+                    var see = c + di * 1f - lens; float sl = see.magnitude;
+                    float along = Mathf.Clamp(Vector3.Dot(cup0 - lens, see / sl), 0f, sl);
+                    if (Vector3.Distance(lens + see / sl * along, cup0) < 4.2f) continue;
+                    var ti = Vector3.ProjectOnPlane(c - pipPos, up);
+                    if (ti.sqrMagnitude < 1f) continue;
+                    t = ti.normalized; dir = di; found = true;
+                }
+            }
+            for (int i = 0; i < 26 && !found; i++)
             {
                 int j = i % 13;
                 float yaw = j == 0 ? 0f : ((j + 1) / 2) * 27f * (j % 2 == 1 ? 1f : -1f);
@@ -566,15 +630,52 @@ namespace Shatterday.Game
                 var see = c + di * 0.8f - eye;
                 float sl = see.magnitude;
                 if (sl < 1f || world.RaycastVoxels(eye, see / sl, sl - 0.5f, out _, out _)) continue;
+                // and not straight behind the Teacup from there (pass 95's first tour: the wreck landed 15 m behind the
+                // lander, which hid all of it but its smoke)
+                var cup = shift.PadPos + (shift.PadPos - world.Center).normalized * 1.6f;
+                float along = Mathf.Clamp(Vector3.Dot(cup - eye, see / sl), 0f, sl);
+                if (Vector3.Distance(eye + see / sl * along, cup) < 4.2f) continue;
                 t = ti; dir = di;
-                break;
+                found = true;
             }
             _satDir = dir;
             _satT = t;
             _satTarget = world.SurfacePoint(_satDir);
-            // the glint hangs about 50° up over Pip's own horizon (measured from the landing spot, the curve of a
-            // 56 m rock tipped it down behind the ridges: eval15 tour, no glint in sight)
-            _satSky = pipPos + up * 42f + t * 50f;
+            // the wreck dives from about 35° up over Pip's own horizon (measured from the landing spot, the curve of a
+            // 56 m rock tipped it down behind the ridges: eval15 tour, no glint in sight; at 40° it sat under the
+            // crack panel, pass 95's second tour)
+            _satSky = pipPos + up * 36f + t * 52f;
+            // ...and it comes in from further out along the same bearing during the warning, burning
+            // (from 70 m further and 30 m higher it was a speck under a toast, pass 95's first 15c)
+            _satFar = _satSky + t * 32f + up * 10f;
+            // ...and low enough that the warning's two-shot can frame it under the crack panel: it wants the threat 66% up
+            // the frame and lets it rise to 79%, and the path 30° over Pip put the wreck at 74-82%, under the panel or a
+            // milestone toast (pass 95's tours 7 and 8; 8 had Pip down a trench). Swing the path down round the crash
+            // site, 4° at a time, until its middle is 23° over a lens's height above Pip, but not behind a ridge and not
+            // below 22° over the crash site.
+            {
+                var upT = (_satTarget - world.Center).normalized;
+                var eye = pipPos + up * 2.4f;
+                for (int k = 0; k < 6; k++)
+                {
+                    var m = Vector3.Lerp(_satFar, _satSky, 0.5f) - eye;
+                    if (Vector3.Dot(m.normalized, up) <= 0.39f) break;                          // sin 23°
+                    var v = _satSky - _satTarget;
+                    var axis = Vector3.Cross(v, upT);
+                    if (axis.sqrMagnitude < 1e-4f) break;
+                    var q = Quaternion.AngleAxis(-4f, axis.normalized);
+                    var sky = _satTarget + q * v;
+                    var far = _satTarget + q * (_satFar - _satTarget);
+                    if (Vector3.Dot((sky - _satTarget).normalized, upT) < 0.37f) break;
+                    var mid = Vector3.Lerp(far, sky, 0.5f) - eye;
+                    if (world.RaycastVoxels(eye, mid.normalized, mid.magnitude, out _, out _)) break;
+                    var top = sky - eye;
+                    if (world.RaycastVoxels(eye, top.normalized, top.magnitude, out _, out _)) break;
+                    _satSky = sky; _satFar = far;
+                }
+            }
+            _satSeen = false;
+            _satNow = _satFar;
             _satGlint = 0f;
         }
 
@@ -582,41 +683,62 @@ namespace Shatterday.Game
         {
             if (Phase == Stage.Warning)
             {
-                // a glint high up where it will come from: something to look at while the countdown runs
-                _satGlint -= Time.deltaTime;
-                if (_satGlint <= 0f)
+                // the wreck itself comes in from far out and high up, tumbling and burning, toward the point it will
+                // dive from (a fixed glint was "a thin streak" and no payoff, eval19 15c_satellite_warning)
+                float warnLen = Mathf.Max(0.1f, SatWarn * WarningScale);
+                float wk = Mathf.Clamp01(1f - StageLeft / warnLen);
+                _satNow = Vector3.Lerp(_satFar, _satSky, wk);
+                // (drawn big in the sky, a toy-scale cheat: at 70 m a 3 m hull was a few pixels)
+                if (_wreck) _wreck.Fly(_satNow, _satSky - _satFar, Mathf.Lerp(2.5f, 2.1f, wk));
+                if (!_satSeen && wk >= 0.5f)
                 {
-                    _satGlint = 0.22f;
-                    float pulse = 0.6f + 0.4f * Mathf.Sin(Time.time * 11f);
-                    FX.Flash(_satSky, new Color(1f, 0.82f, 0.5f, 1f), 6f + 4f * pulse, 0.3f);
-                    FX.Flash(_satSky, new Color(1f, 0.95f, 0.85f, 1f), 2.2f, 0.3f);    // a hard white core: a star, not a smudge
+                    _satSeen = true;
+                    if (!_cam) _cam = shift.CamRig ? shift.CamRig.GetComponent<Camera>() : null;
+                    if (_cam)
+                    {
+                        var vp = _cam.WorldToViewportPoint(_satNow);
+                        bool inFrame = vp.z > 0f && vp.x > 0f && vp.x < 1f && vp.y > 0f && vp.y < 1f;
+                        if (inFrame) Shatterday.Core.Telemetry.Count("satInSky");
+                        Debug.Log($"[SHATTERDAY] events: satellite in the sky at ({vp.x:0.00}, {vp.y:0.00}), {vp.z:0} m out{(inFrame ? "" : ", out of frame")}");
+                    }
+                }
+                else
+                {
+                    _satGlint -= Time.deltaTime;
+                    if (_satGlint <= 0f) { _satGlint = 0.22f; FX.Flash(_satNow, new Color(1f, 0.82f, 0.5f, 1f), 7f, 0.3f); }
                 }
                 if (StageLeft > 0f) return;
                 Phase = Stage.Active;
                 var up = (pip.transform.position - world.Center).normalized;
                 if (_satDir == Vector3.zero) PlanSatellite(pip);
-                var dir = _satDir;
-                _satTarget = world.SurfacePoint(dir);     // (the ground may have moved since the warning)
-                var sky = _satSky;
+                _satTarget = world.SurfacePoint(_satDir);     // (the ground may have moved since the warning)
                 Title = "INCOMING!"; Sub = "Look up!";
-                // a burning lump with a short fiery tail you can follow down (a bare streak read as a laser)
-                FX.Meteor(sky, _satTarget, new Color(1f, 0.55f, 0.2f, 1f), 2.2f, 2.4f, SatelliteImpact);
-                _satSky = sky; _satLaunch = Time.time;
+                _satLaunch = Time.time;
                 var cam = shift.CamRig;
                 // (held three seconds past the impact: the beat used to let go 1.4 s after it, and the landing
                 // frame showed Pip at the pad with only a label for the crash, eval15 16_satellite_landed)
-                // (down to the smoke over the crater, not its floor: the floor sinks behind the near rim, and aimed at
-                // it the two-shot looked down at a hillside)
-                var smokeAt = _satTarget + (_satTarget - world.Center).normalized * 5f;
-                if (cam) cam.Beat(() => Vector3.Lerp(_satSky, smokeAt, Mathf.Clamp01((Time.time - _satLaunch) / 2.2f)), 5.2f, 55f);
-                FX.Flash(_satTarget + up * 0.3f, new Color(1f, 0.4f, 0.2f, 0.6f), 5f, 2.2f);
+                // (down to just over the wreck, not the crater floor: aimed at the floor the two-shot looked at a hillside;
+                // 3.5 m over it, now that the wreck is really there, put the wreck under the crack panel, pass 95's tour 16)
+                var tn = (_satTarget - world.Center).normalized;
+                var smokeAt = _satTarget + tn * 1.8f;
+                if (cam) cam.Beat(() => Vector3.Lerp(_satSky, smokeAt, Mathf.Clamp01((Time.time - _satLaunch) / SatFall)), 5.2f, 55f);
+                // where it will hit: its shadow on the ground firms up, and a wide red ring closes on the spot
+                FX.Shadow(_satTarget, tn, 3.2f, SatFall);
+                FX.Marker(_satTarget, tn, 3.4f, new Color(1f, 0.3f, 0.22f, 1f), SatFall);
                 Sfx.Play("cannon_rocket_salvo", 0.6f, 0.7f);
                 return;
             }
-            // smoke trail behind the falling satellite
-            float fk = (Time.time - _satLaunch) / 2.2f;
-            if (_satPickup == null && fk < 1f && Random.value < 0.7f)
-                FX.Puff(Vector3.Lerp(_satSky, _satTarget, Mathf.Max(0f, fk - 0.05f)), new Color(0.55f, 0.5f, 0.55f, 0.7f), 1, 0.4f, 0.4f, 1.4f, 1.6f);
+            if (!_satImpacted)
+            {
+                // the dive: the burning wreck tumbles down onto its shadow, speeding up
+                float fk = (Time.time - _satLaunch) / SatFall;
+                if (fk >= 1f) { SatelliteImpact(); return; }
+                float e = fk * (0.45f + 0.55f * fk);
+                _satNow = Vector3.Lerp(_satSky, _satTarget, e);
+                if (_wreck) _wreck.Fly(_satNow, _satTarget - _satSky, Mathf.Lerp(2.1f, 1f, fk * fk));
+                else FX.Flash(_satNow, new Color(1f, 0.6f, 0.25f, 0.8f), 4f, 0.1f);
+                return;
+            }
             if (_satPickup != null)
             {
                 bool gone = _satPickup.t == null;
@@ -624,18 +746,21 @@ namespace Shatterday.Game
                 {
                     Marker = null;
                     if (_beacon) Destroy(_beacon.gameObject);
+                    ClearPrize();
                     Finish("", "");
                     return;
                 }
                 Marker = _satPickup.t.position;
                 TickShrapnel(pip);
-                // the wreck smokes until it's picked up: a dark column you can spot from across the rock
+                TickPrize();
+                // a pale column over the wreck you can spot from across the rock (dark smoke vanished against space;
+                // the wreck's own dark billows stand on the ground under it)
                 if (Time.time >= _satSmokeAt)
                 {
-                    _satSmokeAt = Time.time + 0.12f;
-                    var sn = (_satPickup.t.position - world.Center).normalized;
-                    FX.Smoke(_satPickup.t.position + sn * 0.8f, sn, new Color(0.78f, 0.72f, 0.76f, 0.55f), 2.4f, 4.2f, 4.2f);   // light: dark smoke vanished against space
-                    if (Random.value < 0.25f) FX.Smoke(_satPickup.t.position + sn * 0.5f, sn, new Color(1f, 0.55f, 0.25f, 0.55f), 0.7f, 0.6f, 1.6f);
+                    _satSmokeAt = Time.time + 0.14f;
+                    var src = _wreck && _wreck.Landed ? _wreck.Center : _satPickup.t.position;
+                    var sn = (src - world.Center).normalized;
+                    FX.Smoke(src + sn * 1.6f, sn, new Color(0.78f, 0.72f, 0.76f, 0.5f), 2.4f, 4.2f, 4.2f);
                 }
                 float d = Vector3.Distance(pip.transform.position, _satPickup.t.position);
                 int dm = Mathf.RoundToInt(d);
@@ -651,6 +776,81 @@ namespace Shatterday.Game
                         : pre + dm + " m away · $" + cash + " and cooling";
                 }
             }
+            // a second after the crash: is the wreck in the frame? (telemetry, so a run proves it was seen)
+            if (!_wreckChecked && _wreck && _wreck.Landed && Time.time - _satLanded > 0.8f)
+            {
+                _wreckChecked = true;
+                if (!_cam) _cam = shift.CamRig ? shift.CamRig.GetComponent<Camera>() : null;
+                if (_cam)
+                {
+                    var c = _wreck.Center + (_wreck.Center - world.Center).normalized * 0.6f;
+                    var vp = _cam.WorldToViewportPoint(c);
+                    var lens = _cam.transform.position;
+                    var to = c - lens; float dl = to.magnitude;
+                    bool inFrame = vp.z > 0f && vp.x > 0.02f && vp.x < 0.98f && vp.y > 0.02f && vp.y < 0.98f;
+                    bool clear = dl > 0.5f && !world.RaycastVoxels(lens, to / dl, dl - 1.2f, out _, out _);
+                    if (inFrame && clear) Shatterday.Core.Telemetry.Count("wreckInView");
+                    Debug.Log($"[SHATTERDAY] events: wreck {(inFrame ? "in frame" : "out of frame")} at ({vp.x:0.00}, {vp.y:0.00}), {(clear ? "clear" : "behind rock")}, {dl:0} m from the lens");
+                }
+            }
+        }
+
+        // ── the hot salvage: the prize glows and pulses over the wreck, and a gold ring keeps closing on it ──
+        readonly List<Material> _prizeMats = new List<Material>();
+        readonly List<Color> _prizeEm = new List<Color>();
+        float _prizeRingAt, _prizeStarAt;
+        static readonly int EmissionId = Shader.PropertyToID("_EmissionColor");
+
+        void GlowPrize(Transform t)
+        {
+            ClearPrize();
+            if (!t) return;
+            var hotGold = new Color(1f, 0.68f, 0.28f);
+            foreach (var r in t.GetComponentsInChildren<Renderer>(true))
+            {
+                if (r is LineRenderer) continue;
+                var mats = r.sharedMaterials;
+                for (int k = 0; k < mats.Length; k++)
+                {
+                    if (!mats[k] || !mats[k].HasProperty(EmissionId)) continue;
+                    var m = new Material(mats[k]) { name = mats[k].name + " (hot)" };
+                    var baseC = m.HasProperty("_BaseColor") ? m.GetColor("_BaseColor") : Color.white;
+                    var em = Color.Lerp(baseC, hotGold, 0.6f) * 0.8f;
+                    m.SetColor(EmissionId, em);
+                    _prizeMats.Add(m); _prizeEm.Add(em);
+                    mats[k] = m;
+                }
+                r.sharedMaterials = mats;
+            }
+            _prizeRingAt = 0f; _prizeStarAt = 0f;
+        }
+
+        void TickPrize()
+        {
+            if (_satPickup == null || !_satPickup.t) return;
+            // it pulses hot: still glowing from the fall (the cooling bounty, in light)
+            float cool = Mathf.Clamp01((Time.time - _satLanded) / SalvageCools);
+            float k = Mathf.Lerp(1f, 0.55f, cool) * (0.75f + 0.35f * Mathf.Sin(Time.time * 5.5f));
+            for (int i = 0; i < _prizeMats.Count; i++) if (_prizeMats[i]) _prizeMats[i].SetColor(EmissionId, _prizeEm[i] * k);
+            var pos = _satPickup.t.position;
+            var up = (pos - world.Center).normalized;
+            if (Time.time >= _prizeRingAt)
+            {
+                _prizeRingAt = Time.time + 1.3f;
+                var floor = _wreck && _wreck.Landed ? world.SurfacePoint(up) : pos - up * 2f;
+                FX.Marker(floor, up, 2.2f, new Color(1f, 0.82f, 0.35f, 0.75f), 1.25f);
+            }
+            if (Time.time >= _prizeStarAt)
+            {
+                _prizeStarAt = Time.time + Random.Range(0.35f, 0.7f);
+                FX.Star(pos + Random.insideUnitSphere * 0.7f, new Color(1f, 0.9f, 0.55f, 0.9f), Random.Range(0.45f, 0.8f), 0.14f);
+            }
+        }
+
+        void ClearPrize()
+        {
+            foreach (var m in _prizeMats) if (m) Destroy(m);
+            _prizeMats.Clear(); _prizeEm.Clear();
         }
 
         /// <summary>
@@ -686,6 +886,7 @@ namespace Shatterday.Game
             if (!world.RaycastVoxels(from, (world.Center - from).normalized, 60f, out var hit, out _)) return;
             float dur = aimed ? 0.9f : Random.Range(0.45f, 0.7f);
             FX.Meteor(from, hit, new Color(1f, 0.5f, 0.2f, 1f), dur, aimed ? 0.9f : 0.6f, () => ShrapnelImpact(hit));
+            FX.Shadow(hit, (hit - world.Center).normalized, aimed ? 1f : 0.6f, dur);
             FX.Marker(hit, (hit - world.Center).normalized, aimed ? 2.2f : 1.1f, new Color(1f, 0.3f, 0.2f, 1f), dur);
         }
 
@@ -695,6 +896,10 @@ namespace Shatterday.Game
             FX.Flash(at, new Color(1f, 0.6f, 0.3f, 1f), 1.6f, 0.2f);
             FX.HotStreaks(at + n * 0.2f, n, 6, 6f, 0.08f);
             FX.Smoke(at + n * 0.3f, n, new Color(0.8f, 0.72f, 0.7f, 0.5f), 0.9f, 1.6f, 1.4f);
+            var ground = FX.RockTint(world, at, VoxelMaterials.Get(VoxelMaterials.Fluffstone).color);
+            FX.Rubble(at + n * 0.3f, n, n, ground, 3, 0.24f, 3.6f, 2.4f);
+            FX.PuffBalls(at + n * 0.3f, n, FX.DustOf(ground), 3, 0.6f, 2.2f, 0.8f, 0.7f);
+            FX.Star(at + n * 0.4f, new Color(1f, 0.75f, 0.45f, 0.9f), 1f, 0.1f);
             var pip = shift.Pip;
             if (!pip || Phase == Stage.Done) return;
             var pc = pip.transform.position + pip.Up * 0.6f;
@@ -719,26 +924,51 @@ namespace Shatterday.Game
 
         void SatelliteImpact()
         {
+            _satImpacted = true;
             var n = (_satTarget - world.Center).normalized;
+            var ground = FX.RockTint(world, _satTarget, VoxelMaterials.Get(VoxelMaterials.Fluffstone).color);
             var r = new DigResult();
-            // a crash, not a pop: a crater you can stand in, a fireball, a ring of dust and molten shards
-            world.DigSphere(_satTarget, 3.6f, 255f * 2f, 3, r, false);
-            FX.Blast(_satTarget, n, 5f, VoxelMaterials.Get(VoxelMaterials.Fluffstone).color);
-            FX.Ring(_satTarget, n, 7f, new Color(1f, 0.8f, 0.6f, 0.7f), 28);
-            FX.Ring(_satTarget + n * 0.2f, n, 11f, new Color(1f, 0.6f, 0.35f, 0.55f), 36);
-            FX.Flash(_satTarget + n * 1.2f, new Color(1f, 0.62f, 0.3f, 1f), 16f, 0.45f);
+            // a crash, not a pop: a wide shallow bowl (a 3.6 m sphere at the surface sank the wreck out of sight behind
+            // its own rim: eval19 16_satellite_landed showed a smoke column and no wreck), a fireball, dust and rocks
+            world.DigSphere(_satTarget + n * 2.1f, 3.0f, 255f * 2f, 3, r, false);
+            FX.Blast(_satTarget, n, 4f, ground);
+            FX.Ring(_satTarget + n * 0.2f, n, 10f, new Color(1f, 0.6f, 0.35f, 0.5f), 32);
+            FX.Flash(_satTarget + n * 1.2f, new Color(1f, 0.62f, 0.3f, 0.9f), 11f, 0.4f);
             FX.HotStreaks(_satTarget + n * 0.4f, n, 30, 16f, 0.16f);
-            FX.Puff(_satTarget + n * 0.8f, new Color(0.95f, 0.86f, 0.8f, 0.8f), 12, 2.5f, 4.5f, 2.2f, 2.2f);
+            FX.Star(_satTarget + n * 1.5f, new Color(1f, 0.92f, 0.7f, 1f), 5f, 0.18f);
+            FX.Rubble(_satTarget + n * 0.6f, n, n, ground, 12, 0.5f, 7f, 3.6f, 0f, 1f, 1.3f);
+            var dust = FX.DustOf(ground);
+            FX.PuffRing(_satTarget + n * 0.3f, n, dust, 12, 1.5f, 6f, 1.4f);
+            FX.PuffBalls(_satTarget + n * 1f, n, dust, 6, 1.6f, 4f, 1.5f, 0.6f);
+            FX.DigScar(_satTarget, 3f);
             Sfx.Play("popper_blast", 0.9f, 0.8f);
-            if (shift.Pip && Vector3.Distance(shift.Pip.transform.position, _satTarget) < 40f) shift.CamRig?.Shake(0.45f);
-            var rest = world.SurfacePoint(n) + n * 0.6f;
-            // a crashed satellite is a big thing: 2.6 m, half sunk in its crater, smoking (see TickSatellite). The
-            // first is Sprout-1 for the Curio Cabinet; once it's home, later ones are salvage (same wreck) for cash
+            Sfx.Play("cannon_mortar_boom", 0.7f, 0.75f, 0.05f);
+            if (shift.Pip && Vector3.Distance(shift.Pip.transform.position, _satTarget) < 40f) shift.CamRig?.Shake(0.5f);
+            var floor = world.SurfacePoint(n);
+            var lens = shift.CamRig ? shift.CamRig.transform.position : (shift.Pip ? shift.Pip.transform.position : floor + n);
+            // the wreck lands in its bowl, its good side to the lens, and throws its pieces out round it
+            if (_wreck)
+            {
+                _wreck.Land(world, floor, n, lens - floor);
+                Shatterday.Core.Telemetry.Count("wreck");
+            }
+            // the prize was thrown clear: it floats on the near rim, glowing hot, where Pip can reach it (over a 3 m hull
+            // it would be out of reach). Sprout-1 for the Curio Cabinet; once it's home, later ones are salvage (same
+            // model) for cash
+            var front = Vector3.ProjectOnPlane(lens - floor, n);
+            front = front.sqrMagnitude > 0.01f ? front.normalized : Vector3.ProjectOnPlane(Random.onUnitSphere, n).normalized;
+            float rad = Mathf.Max(10f, (floor - world.Center).magnitude);
+            var restDir = Quaternion.AngleAxis(3f / rad * Mathf.Rad2Deg, Vector3.Cross(n, front)) * n;
+            var rest = world.SurfacePoint(restDir) + restDir * 1.1f;
             _satSalvage = Sprout == null || session.S.finds.Contains(Sprout.id);
             if (curios) _satPickup = _satSalvage
-                ? curios.Drop(Salvage, rest, n, 2.6f, CurioField.ModelName("sprout_1"), OnSalvageGrab)
-                : curios.Drop(Sprout, rest, n, 2.6f, null, OnSalvageGrab);
-            if (_satPickup != null) _beacon = Beacon.Make(rest - n * 0.3f, n, new Color(1f, 0.72f, 0.35f), 50f);
+                ? curios.Drop(Salvage, rest, n, 1.6f, CurioField.ModelName("sprout_1"), OnSalvageGrab)
+                : curios.Drop(Sprout, rest, n, 1.6f, null, OnSalvageGrab);
+            if (_satPickup != null)
+            {
+                GlowPrize(_satPickup.t);
+                _beacon = Beacon.Make(floor + n * 0.3f, n, new Color(1f, 0.72f, 0.35f), 50f);
+            }
             // a bounty worth a detour: about a third of a good day's takings at the crash, cooling from there
             _satBase = (long)Mathf.Max(150f, Mathf.Round(session.RecentDailyIncome() * 0.35f / 10f) * 10f);
             _satLanded = Time.time;

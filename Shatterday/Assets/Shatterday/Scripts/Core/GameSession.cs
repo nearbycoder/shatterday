@@ -1176,7 +1176,7 @@ namespace Shatterday.Core
         /// Today's trouble, settled in the morning so Clover can name it in a request ("A pebble shower is due: ride
         /// it out without a bonk"); ShiftEvents plays it. The first week introduces each event once, on a schedule
         /// (an event only counts as met once its warning starts, so a shift that ends first meets it on day 5). After
-        /// that the odds climb as Shatterday nears (EventChance), never the same trouble two shifts running, and the
+        /// that the odds climb as Shatterday nears (EventChance), the same trouble never twice within three days, and the
         /// satellite keeps coming back once Sprout-1 is home, as salvage. "" = a quiet day.
         /// </summary>
         public string PlannedEvent()
@@ -1202,8 +1202,42 @@ namespace Shatterday.Core
             if (rng.NextDouble() > EventChance(day)) return "";
             double roll = rng.NextDouble();
             string k = roll < 0.24 ? "Satellite" : roll < 0.62 ? "SunSneeze" : "PebbleShower";
-            if (k == S.lastEvent) k = k == "SunSneeze" ? "PebbleShower" : "SunSneeze";
-            return k;
+            // none comes back within three days (eval19: the satellite fell on day 3 and again on day 5): the roll's
+            // kind if it's free, else the next free one round the ring. Three kinds and a three-day gap always leave one.
+            if (!EventRecent(k, day)) return k;
+            string k2 = k == "Satellite" ? "SunSneeze" : k == "SunSneeze" ? "PebbleShower" : "Satellite";
+            if (!EventRecent(k2, day)) return k2;
+            string k3 = k2 == "Satellite" ? "SunSneeze" : k2 == "SunSneeze" ? "PebbleShower" : "Satellite";
+            return EventRecent(k3, day) ? "" : k3;
+        }
+
+        /// <summary>Days that must pass before the same event can strike again (day 2's shower may come back on day 5).</summary>
+        public const int EventRepeatGap = 3;
+
+        /// <summary>True if <paramref name="kind"/> struck fewer than <see cref="EventRepeatGap"/> days before <paramref name="day"/>.</summary>
+        public bool EventRecent(string kind, int day)
+        {
+            var days = S.eventDays; var kinds = S.eventKinds;
+            if (days == null || kinds == null || kinds.Count == 0) return kind == S.lastEvent;   // (older saves: yesterday's)
+            for (int i = 0; i < kinds.Count && i < days.Count; i++)
+            {
+                int ago = day - days[i];
+                if (ago > 0 && ago < EventRepeatGap && kinds[i] == kind) return true;
+            }
+            return false;
+        }
+
+        /// <summary>The day's event has struck (ShiftEvents, as its warning starts): remembered for the no-repeat window.</summary>
+        public void RecordEvent(string kind)
+        {
+            S.eventDays ??= new List<int>();
+            S.eventKinds ??= new List<string>();
+            S.lastEvent = kind;
+            int n = Mathf.Min(S.eventDays.Count, S.eventKinds.Count);
+            if (n > 0 && S.eventDays[n - 1] == S.day && S.eventKinds[n - 1] == kind) return;
+            S.eventDays.Add(S.day); S.eventKinds.Add(kind);
+            while (S.eventDays.Count > 8) { S.eventDays.RemoveAt(0); S.eventKinds.RemoveAt(0); }
+            while (S.eventKinds.Count > S.eventDays.Count) S.eventKinds.RemoveAt(0);
         }
 
         /// <summary>

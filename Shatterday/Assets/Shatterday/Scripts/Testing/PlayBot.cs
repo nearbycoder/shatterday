@@ -53,6 +53,7 @@ namespace Shatterday.Testing
         readonly HashSet<string> _eventsSeen = new HashSet<string>();
         float _playClock;            // seconds spent in shift Playing
         int _hits, _hitsWithFx, _hitsWithSfx, _hitsWithShakeOrFx;
+        static readonly string[] ImpactKeys = { "breakCavity", "breakChunk", "rubble", "pebbleInFrame", "satInSky", "wreck", "wreckInView" };
         int _stuck, _blocked, _camInRockFrames, _camFrames, _blackouts, _banks;
         int _pipHidden, _pipOff, _beatFrames, _beatLost;   // frames where Pip is not in the picture (and during camera beats)
         float _firstHitAfterLaunch = -1f, _landingSeconds = -1f;
@@ -254,6 +255,7 @@ namespace Shatterday.Testing
         readonly List<Vector3> _ore = new List<Vector3>();
         Vector3 _target; bool _hasTarget; float _targetSince; string _targetKind = "";
         Vector3 _lastPos; float _stillTime; float _jumpHold;
+        Vector3 _progPos; float _progAt; int _progHits;   // the seconds-long watchdog (pass 95)
 
         IEnumerator PlayShift(int day)
         {
@@ -277,9 +279,14 @@ namespace Shatterday.Testing
             var request = S.S.activeRequest;            // AdvanceDay clears it, so keep it for the report
             var shiftState = S.Shift;                   // (EndShift drops it: keep it for the event costs)
             int shells0 = Automation.ShellsInView;
+            // pass 95: the impact layer and the events, per shift (breakthroughs, rubble thrown, pebbles aimed into the
+            // frame, the wreck seen a second after the crash)
+            var imp0 = new long[ImpactKeys.Length];
+            for (int i = 0; i < ImpactKeys.Length; i++) imp0[i] = Telemetry.Get(ImpactKeys[i]);
             _rampDir = Vector3.zero; _rampGaveUp = false; _rampLogAt = -10f; _bankPauseUntil = -1f; _shelterSet = false; _geodeSide = 0; _curioSide = 0;
             var shiftEvents = new List<string>();
             _hasTarget = false; _lastPos = sc.Pip.transform.position; _stillTime = 0;
+            _progPos = _lastPos; _progAt = 0f; _progHits = _hits;
             float nextScan = 0, nextAudit = 2f, nextPopper = 15f;
             bool goingHome = false, banking = false;
             string homeWhy = null;
@@ -417,6 +424,24 @@ namespace Shatterday.Testing
                 if (_stillTime > 1.5f && _jumpHold <= 0) _jumpHold = 0.6f;
                 if (_jumpHold > 0) { _jumpHold -= dt; inp.jump = true; if (_jumpHold > 0.55f) inp.jumpPressed = true; }
                 if (_stillTime > 8f) { _stuck++; Log($"stuck day {S.S.day} t={t:0} at depth {sc.Depth:0.0} target {_targetKind}"); _stillTime = 0; _hasTarget = false; if (_targetKind == "ramp") _rampGaveUp = true; }
+                // the same over seconds, not frames: no hit and under 1.5 m in 10 s is stuck too. bot_s7saw's day 1 banked
+                // at the Teacup and stood beside it for 100 s with stuck 0 (nothing in the frame test fired); this logs
+                // what the bot thought it was doing and sends it off to the side to dig
+                if (banking) { _progAt = t; _progPos = p; _progHits = _hits; }
+                else if (t - _progAt > 10f)
+                {
+                    if (Vector3.Distance(p, _progPos) < 1.5f && _hits == _progHits)
+                    {
+                        _stuck++;
+                        Log($"stuck (no progress 10 s) day {S.S.day} t={t:0} target {_targetKind} {Vector3.Distance(p, _target):0.0} m, move {inp.move.y:0.00} mine {inp.mine} firing {sc.Tool.Firing} hasTarget {sc.Tool.HasTarget} onPad {sc.Tool.OnPad} still {_stillTime:0.0}");
+                        if (_targetKind == "ramp") _rampGaveUp = true;
+                        var aside = Vector3.ProjectOnPlane(UnityEngine.Random.onUnitSphere, up).normalized;
+                        if (aside.sqrMagnitude < 0.5f) aside = Vector3.ProjectOnPlane(pip.transform.right, up).normalized;
+                        _target = p + aside * 4f - up * 2f; _targetKind = "dig"; _hasTarget = true; _forRequest = false; _targetSince = t;
+                        _jumpHold = 0.6f;
+                    }
+                    _progAt = t; _progPos = p; _progHits = _hits;
+                }
                 // (an anchored ramp re-picks the same spot, so rock too hard for the tool ends the ramp for the day)
                 // (a curio ramp tries two other sides first, like a geode approach: bot_r3's day 5 met a vein its tool couldn't
                 // cut 10 m from the curio, gave the request up without a word and filled the pouch instead)
@@ -476,6 +501,7 @@ namespace Shatterday.Testing
                 rec["eventClean"] = shiftState.eventClean;
             }
             rec["shellsInView"] = Automation.ShellsInView - shells0;
+            for (int i = 0; i < ImpactKeys.Length; i++) rec[ImpactKeys[i]] = Telemetry.Get(ImpactKeys[i]) - imp0[i];
             if (request != null)
             {
                 _requestKinds.Add(request.kind);
@@ -894,6 +920,9 @@ namespace Shatterday.Testing
             var rig = game.Shift != null ? game.Shift.CamRig : null;
             if (rig) sb.Append($"  \"camGuard\": {{\"cine\": {rig.GuardCine}, \"lens\": {rig.GuardLens}, \"offset\": {rig.GuardOffset}, \"fixed\": {rig.GuardFixed}}},\n");
             // world labels measured by the HUD itself: frames with a label on Pip, on a panel, on another label (pass 77)
+            sb.Append($"  \"impact\": {{{string.Join(", ", ImpactKeys.Select(k => $"\"{k}\": {Telemetry.Get(k)}"))}}},\n");
+            // pass 95: CPU cost of the impact layer's step per frame and of one hit's effects (load-independent-ish)
+            sb.Append($"  \"impactCost\": {{\"stepFrames\": {Shatterday.Visual.FX.StepCost.n}, \"stepAvgMs\": {F(Shatterday.Visual.FX.StepCost.AvgMs)}, \"stepMaxMs\": {F(Shatterday.Visual.FX.StepCost.maxMs)}, \"hits\": {Shatterday.Visual.FX.HitCost.n}, \"hitAvgMs\": {F(Shatterday.Visual.FX.HitCost.AvgMs)}, \"hitMaxMs\": {F(Shatterday.Visual.FX.HitCost.maxMs)}}},\n");
             sb.Append($"  \"hudLabels\": {{\"frames\": {Telemetry.Get("hudFrames")}, \"onPip\": {Telemetry.Get("hudLabelOnPip")}, \"onPanel\": {Telemetry.Get("hudLabelOnPanel")}, \"overlap\": {Telemetry.Get("hudLabelOverlap")}}},\n");
             if (rig) sb.Append($"  \"camClose\": {{\"pull\": {rig.ClosePull}, \"rock\": {rig.CloseRock}, \"ridge\": {rig.CloseRidge}, \"stoneLift\": {rig.StoneLift}}},\n");
             // the lens over the shift (pass 82): mean tilt below Pip's horizon, frames steeper than 30°, frames with sky
