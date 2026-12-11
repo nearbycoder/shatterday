@@ -12,7 +12,7 @@
   "difficulties": [
     {"id": "cozy", "name": "Cozy", "desc": "The Grumble drifts past. No deadline - dig as long as you like.", "priceMul": 1.0, "deadline": false},
     {"id": "classic", "name": "Classic", "desc": "90 Shatterdays to save Hollyhock. The way it's meant to be played.", "priceMul": 1.0, "deadline": true},
-    {"id": "tough", "name": "Tough", "desc": "Harder rock: hits dig 15% less. 15% less air. Ore pays 15% less.", "priceMul": 0.85, "digMul": 0.85, "airMul": 0.85, "deadline": true}
+    {"id": "tough", "name": "Tough", "desc": "Harder rock: hits dig 20% less. 15% less air. Ore pays 15% less.", "priceMul": 0.85, "digMul": 0.8, "airMul": 0.85, "deadline": true}
   ],
   "ores": [
     {"id": "frostcandy", "name": "Frostcandy", "usual": 5, "demand": 3000, "squishGroup": 1, "desc": "Crunchy space ice. Worth more than Pebblite, and it digs fast."},

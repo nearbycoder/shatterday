@@ -646,7 +646,15 @@ namespace Shatterday.Testing
                     bool stillOre = targetIsOre && IsSolidOre(target.Value);
                     if (targetIsOre && !stillOre) target = null;
                     else if (_reqTarget && req != null && req.complete) { target = null; _reqTarget = false; }
-                    else if (!targetIsOre && (target.Value - pos).sqrMagnitude < 0.5f && !IsSolid(target.Value)) target = null;
+                    else if (!targetIsOre && (target.Value - pos).sqrMagnitude < 0.5f && !IsSolid(target.Value))
+                    {
+                        // a geode whose lining the cannons have already eaten can't crack: give its top up for the
+                        // shift. Otherwise the request re-picked the same empty spot every scan and the sim stood
+                        // there all shift (classic_balanced: every 6th day from day 46 once pass 88 rotated geode
+                        // requests into the late game, pass 87)
+                        if (_reqTarget) _blocked.Add(target.Value);
+                        target = null;
+                    }
                 }
                 if (!target.HasValue && scanCd <= 0)
                 {

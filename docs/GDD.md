@@ -33,7 +33,7 @@ Morning on the Turnip ─► rituals (tea, cookie tin, water the leaf) ─► sh
 
 - **One shift = one day.** The shift timer is Pip's **air**. Get back into the Teacup before it runs out.
 - **Win**: reduce the Grumble's volume to zero before impact. **Lose** (Classic): impact day arrives → bittersweet ending + "Try again with your upgrades?" (New Game+ keeps museum).
-- **Difficulty**: *Cozy* (Grumble drifts slower, no impact — play forever), *Classic* (90 days, recommended), *Tough* (harder rock and thinner air: hits dig 15% less, 15% less air, ore pays 15% less).
+- **Difficulty**: *Cozy* (Grumble drifts slower, no impact — play forever), *Classic* (90 days, recommended), *Tough* (harder rock and thinner air: hits dig 20% less, 15% less air, ore pays 15% less).
 
 ## 3. Controls
 
