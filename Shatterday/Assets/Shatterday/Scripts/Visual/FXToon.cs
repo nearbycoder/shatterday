@@ -468,6 +468,7 @@ namespace Shatterday.Visual
 
         void StepMarks(float dt)
         {
+            if (_fxShotDir != null) StepProbe();
             if (!_marksLive) return;
             bool any = false;
             Vector3 lo = Vector3.positiveInfinity, hi = Vector3.negativeInfinity;
@@ -513,6 +514,21 @@ namespace Shatterday.Visual
             }
         }
 
+        static float _fxNextProbe = 20f;
+        static int _fxProbes;
+        bool _probing;
+
+        /// <summary>Under <c>-fx-shots</c>, in play: a probe whenever 100 or more puffs are live, at most every 20 s.</summary>
+        void StepProbe()
+        {
+            if (_probing || !ToonReady || !_hasCenter || Time.time < _fxNextProbe || _fxProbes >= 12) return;
+            int live = _toon.particleCount + _toonRise.particleCount + _toonFire.particleCount + _toonTrail.particleCount;
+            if (live < 100) return;
+            _fxNextProbe = Time.time + 20f;
+            _fxProbes++;
+            StartCoroutine(ProbeLater("play" + _fxProbes, 0f));
+        }
+
         /// <summary>Under <c>-fx-shots</c>: probe the drawn puffs' render cost after the first blast and mid-shower.</summary>
         public static void TestProbe(bool blast)
         {
@@ -532,7 +548,8 @@ namespace Shatterday.Visual
             while (Time.time < until) yield return null;
             yield return new WaitForEndOfFrame();
             var cam = Cam;
-            if (!cam) yield break;
+            if (!cam || _probing) yield break;
+            _probing = true;
             var rt = new RenderTexture(1920, 1080, 24, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB) { antiAliasing = Core.GraphicsTier.Msaa };
             var px = new Texture2D(1, 1, TextureFormat.RGBA32, false);
             var systems = new[] { _toon, _toonRise, _toonFire, _toonTrail, _streakSparks };
@@ -564,6 +581,7 @@ namespace Shatterday.Visual
             Debug.Log($"[SHATTERDAY] fx probe {what}: {live} puffs live, render {mOn:F2} ms with them, {mOff:F2} ms without, cost {mOn - mOff:F2} ms (medians of {on.Count}/{off.Count})");
             Destroy(px);
             rt.Release(); Destroy(rt);
+            _probing = false;
             FxShot("probe_" + what, 0f);
         }
 
