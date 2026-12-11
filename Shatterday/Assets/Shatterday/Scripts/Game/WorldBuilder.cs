@@ -30,7 +30,7 @@ namespace Shatterday.Game
         public static void Generate(VoxelWorld w, GameSession session)
         {
             var s = session.S;
-            AsteroidGenerator.Generate(w, new AsteroidGenerator.Settings { seed = s.seed, radius = Radius });
+            AsteroidGenerator.Generate(w, new AsteroidGenerator.Settings { seed = s.seed, radius = Radius, keepOut = SiteDirs(session) });
             w.ClearWear();
             s.pads.Clear(); s.padUps.Clear();
             foreach (var site in session.Data.sites)
@@ -54,10 +54,20 @@ namespace Shatterday.Game
         public static bool Load(VoxelWorld w, GameSession session, int slot)
         {
             if (!SaveSystem.LoadVoxels(w, slot)) return false;
+            // the first surface isn't saved: replay the seed for it (the mesher's depth bands)
+            AsteroidGenerator.Describe(w, session.S.seed, Radius, SiteDirs(session));
             w.BuildAll();
             w.SetInitialVolume(session.S.initialVolume);
             session.S.remainingVolume = w.RemainingVolume;
             return true;
+        }
+
+        static Vector3[] SiteDirs(GameSession session)
+        {
+            var sites = session.Data.sites;
+            var dirs = new Vector3[sites.Length];
+            for (int i = 0; i < sites.Length; i++) dirs[i] = sites[i].Dir;
+            return dirs;
         }
 
         public static Vector3 PadPosition(GameSession s, int site) => site < s.S.pads.Count ? s.S.pads[site] : Vector3.up * Radius;

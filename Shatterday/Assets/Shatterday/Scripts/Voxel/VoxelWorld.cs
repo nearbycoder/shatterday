@@ -51,6 +51,9 @@ namespace Shatterday.Voxel
         public event Action<DigResult, Vector3> Dug;
 
         NativeArray<Color32> _palette;
+        /// <summary>The Grumble's first surface (<see cref="AsteroidShape"/>): the mesher colours rock by its depth
+        /// under it. All zero until the generator (or a loaded game) describes it; the mesher then reads depth 0.</summary>
+        public NativeArray<float4> Shape;
         VoxelChunk[] _chunks;
         readonly HashSet<int> _dirty = new HashSet<int>();
         readonly List<int> _dirtyList = new List<int>();
@@ -80,6 +83,7 @@ namespace Shatterday.Voxel
             Material = new NativeArray<byte>(n, Allocator.Persistent);
             Wear = new NativeArray<byte>(n, Allocator.Persistent);
             _palette = new NativeArray<Color32>(VoxelMaterials.MaxMaterials, Allocator.Persistent);
+            Shape = new NativeArray<float4>(AsteroidShape.Slots, Allocator.Persistent);
             RefreshPalette();
         }
 
@@ -229,6 +233,7 @@ namespace Shatterday.Voxel
             var V = new List<Vector3>[seedsWorld.Length]; var N = new List<Vector3>[seedsWorld.Length];
             var C = new List<Color32>[seedsWorld.Length]; var U = new List<Vector2>[seedsWorld.Length];
             var B = new List<Vector2>[seedsWorld.Length]; var I = new List<int>[seedsWorld.Length];
+            var O = new List<Vector4>[seedsWorld.Length]; var F = new List<Vector4>[seedsWorld.Length];
             int cells = SurfaceNetsJob.CN * SurfaceNetsJob.CN * SurfaceNetsJob.CN;
             const int Batch = 48;
             var jobs = new SurfaceNetsJob[Batch];
@@ -241,15 +246,17 @@ namespace Shatterday.Voxel
                     var (ci, g) = work[start + k];
                     jobs[k] = new SurfaceNetsJob
                     {
-                        density = Density, material = Material, wear = Wear, palette = _palette, size = Size, closed = 2,
+                        density = Density, material = Material, wear = Wear, palette = _palette, shape = Shape, size = Size, closed = 2,
                         groupMap = groups, group = g, chunkMin = _chunks[ci].Min, voxelSize = voxelSize,
                         vertices = new NativeList<float3>(2048, Allocator.TempJob), normals = new NativeList<float3>(2048, Allocator.TempJob),
                         colors = new NativeList<Color32>(2048, Allocator.TempJob), indices = new NativeList<int>(2048, Allocator.TempJob),
                         uvs = new NativeList<float2>(2048, Allocator.TempJob), bary = new NativeList<float2>(2048, Allocator.TempJob),
+                        ores = new NativeList<float4>(2048, Allocator.TempJob), fields = new NativeList<float4>(2048, Allocator.TempJob),
                         crystals = new NativeList<float4>(16, Allocator.TempJob), crystalNormals = new NativeList<float3>(16, Allocator.TempJob),
                         cellVerts = new NativeArray<float3>(cells, Allocator.TempJob), cellValid = new NativeArray<byte>(cells, Allocator.TempJob),
                         cellAO = new NativeArray<float>(cells, Allocator.TempJob), cellNormals = new NativeArray<float3>(cells, Allocator.TempJob),
                         cellColors = new NativeArray<Color32>(cells, Allocator.TempJob),
+                        cellOre = new NativeArray<float4>(cells, Allocator.TempJob), cellField = new NativeArray<float4>(cells, Allocator.TempJob),
                     };
                     handles[k] = jobs[k].Schedule();
                 }
@@ -263,12 +270,14 @@ namespace Shatterday.Voxel
                     {
                         V[g] ??= new List<Vector3>(); N[g] ??= new List<Vector3>(); C[g] ??= new List<Color32>();
                         U[g] ??= new List<Vector2>(); B[g] ??= new List<Vector2>(); I[g] ??= new List<int>();
+                        O[g] ??= new List<Vector4>(); F[g] ??= new List<Vector4>();
                         var off = (Vector3)_chunks[work[start + k].ci].transform.localPosition;
                         int b0 = V[g].Count;
-                        for (int q = 0; q < j.vertices.Length; q++) { V[g].Add((Vector3)j.vertices[q] + off); N[g].Add(j.normals[q]); C[g].Add(j.colors[q]); U[g].Add(j.uvs[q]); B[g].Add(j.bary[q]); }
+                        for (int q = 0; q < j.vertices.Length; q++) { V[g].Add((Vector3)j.vertices[q] + off); N[g].Add(j.normals[q]); C[g].Add(j.colors[q]); U[g].Add(j.uvs[q]); B[g].Add(j.bary[q]); O[g].Add(j.ores[q]); F[g].Add(j.fields[q]); }
                         for (int q = 0; q < j.indices.Length; q++) I[g].Add(j.indices[q] + b0);
                     }
                     j.vertices.Dispose(); j.normals.Dispose(); j.colors.Dispose(); j.indices.Dispose(); j.uvs.Dispose(); j.bary.Dispose();
+                    j.ores.Dispose(); j.fields.Dispose(); j.cellOre.Dispose(); j.cellField.Dispose();
                     j.crystals.Dispose(); j.crystalNormals.Dispose();
                     j.cellVerts.Dispose(); j.cellValid.Dispose(); j.cellAO.Dispose(); j.cellNormals.Dispose(); j.cellColors.Dispose();
                 }
@@ -283,7 +292,7 @@ namespace Shatterday.Voxel
                 go.layer = gameObject.layer;
                 go.transform.SetParent(transform, false);
                 var mesh = new Mesh { name = go.name, indexFormat = IndexFormat.UInt32 };
-                mesh.SetVertices(V[g]); mesh.SetNormals(N[g]); mesh.SetColors(C[g]); mesh.SetUVs(0, U[g]); mesh.SetUVs(1, B[g]);
+                mesh.SetVertices(V[g]); mesh.SetNormals(N[g]); mesh.SetColors(C[g]); mesh.SetUVs(0, U[g]); mesh.SetUVs(1, B[g]); mesh.SetUVs(2, O[g]); mesh.SetUVs(3, F[g]);
                 mesh.SetTriangles(I[g], 0);
                 mesh.RecalculateBounds();
                 go.AddComponent<MeshFilter>().sharedMesh = mesh;
@@ -636,12 +645,14 @@ namespace Shatterday.Voxel
                 ch.EnsureBuffers();
                 jobs[k] = new SurfaceNetsJob
                 {
-                    density = Density, material = Material, wear = Wear, palette = _palette, size = Size, closed = _closed ? 1 : 0,
+                    density = Density, material = Material, wear = Wear, palette = _palette, shape = Shape, size = Size, closed = _closed ? 1 : 0,
                     groupMap = Wear, group = 0,
                     chunkMin = ch.Min, voxelSize = voxelSize,
                     vertices = ch.Verts, normals = ch.Norms, colors = ch.Cols, indices = ch.Idx, uvs = ch.UVs, bary = ch.Bary,
+                    ores = ch.Ores, fields = ch.Fields,
                     crystals = ch.Crystals, crystalNormals = ch.CrystalNormals,
-                    cellVerts = ch.CellVerts, cellValid = ch.CellValid, cellAO = ch.CellAO, cellNormals = ch.CellNormals, cellColors = ch.CellColors
+                    cellVerts = ch.CellVerts, cellValid = ch.CellValid, cellAO = ch.CellAO, cellNormals = ch.CellNormals, cellColors = ch.CellColors,
+                    cellOre = ch.CellOre, cellField = ch.CellField
                 };
                 handles[k] = jobs[k].Schedule();
             }
@@ -684,6 +695,7 @@ namespace Shatterday.Voxel
             if (Material.IsCreated) Material.Dispose();
             if (Wear.IsCreated) Wear.Dispose();
             if (_palette.IsCreated) _palette.Dispose();
+            if (Shape.IsCreated) Shape.Dispose();
             if (_floatVisited.IsCreated) _floatVisited.Dispose();
             if (_floatQueue.IsCreated) _floatQueue.Dispose();
             if (_floatComps.IsCreated) _floatComps.Dispose();
