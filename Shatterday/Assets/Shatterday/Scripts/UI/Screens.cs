@@ -212,8 +212,51 @@ namespace Shatterday.UI
             {
                 ConfirmPanel.Open(root, "Quit this shift?", "Today's digging is lost and the day starts over.", () => { game.SetPaused(false); game.QuitToTitle(); }, panel);
             }, "btn ghost", panel);
-            var help = Text("Move WASD · Jump/Jetpack Space · Mine Left mouse\nBungee home hold R · Scan C · Popper G (V to switch) · Board E", "small", panel);
-            help.style.marginTop = 14; help.style.whiteSpace = WhiteSpace.Normal; help.style.unityTextAlign = TextAnchor.MiddleCenter;
+            // field notes: the controls and the rules a shift runs on, kept here instead of over the dig (pass 103)
+            Btn("Field notes", () => FieldNotes.Open(root, panel), "btn ghost", panel);
+            _keys = Text("", "small pause-keys", panel);
+            _keys.enableRichText = true;
+            _keys.style.marginTop = 14; _keys.style.whiteSpace = WhiteSpace.Normal; _keys.style.unityTextAlign = TextAnchor.MiddleCenter;
+        }
+
+        readonly Label _keys;
+
+        public override void Show(bool on)
+        {
+            base.Show(on);
+            if (on && _keys != null) _keys.text = Shatterday.Game.Coach.Controls();
+        }
+    }
+
+    /// <summary>The pause menu's field notes: the controls, and each rule of a shift in a line or two.</summary>
+    public static class FieldNotes
+    {
+        public static void Open(VisualElement host, VisualElement under)
+        {
+            var back = El("modal-backdrop", host);
+            back.pickingMode = PickingMode.Position;
+            ModalStack.HideWhile(under, back);
+            var p = El("panel col", back);
+            p.style.width = 720; p.style.maxWidth = Length.Percent(92); p.style.maxHeight = Length.Percent(90);
+            Text("Field notes", "h2", p, true);
+            var scroll = new ScrollView(); scroll.AddToClassList("scroll"); p.Add(scroll);
+            var keys = Text(Shatterday.Game.Coach.Controls(), "field-keys", scroll);
+            keys.enableRichText = true;
+            void Note(string head, string body)
+            {
+                var row = El("field-note col", scroll);
+                Text(head, "field-head", row, true);
+                Text(body, "field-text", row);
+            }
+            Note("Ore", "Glowing, colourful rock is ore. Dig it into your pouch and sell it to Mossby back on the Turnip. Prices drift every day.");
+            Note("Air", "Your air runs down all shift. Walk back to the Teacup and board it, or hold the bungee, before it runs out, or Clover reels you home and half the pouch spills.");
+            Note("Bank trips", "A full pouch drops what you dig. Board the Teacup mid-shift to bank the load and head straight back out.");
+            Note("Groove", $"Dig without a break and every bite brings more ore, up to ×{(Shatterday.Game.GameRoot.I != null ? Shatterday.Game.GameRoot.I.Session.Data.grooveMax : 1.5f):0.0#}. Pause and it cools off.");
+            Note("Deep veins", $"Ore dug {GameSession.DeepAt:0} m or more below the pad counts ×{GameSession.DeepMulAt(GameSession.DeepAt):0.##}, and ×{GameSession.DeepMulAt(GameSession.DeeperAt):0.##} from {GameSession.DeeperAt:0} m down.");
+            Note("Close calls", $"Bank a load or fly home with under {GameSession.CloseCallAir * 100f:0}% air left and Clover adds {GameSession.CloseCallBonus * 100f:0}% more ore.");
+            Note("Cracks", "Every crack you dig open knocks a chunk off the Grumble's rim the next morning. Open them all and dig it down to a pebble before Shatterday.");
+            var foot = El("modal-foot", p);
+            Btn("Back", () => back.RemoveFromHierarchy(), "btn teal", foot);
         }
     }
 
@@ -236,6 +279,12 @@ namespace Shatterday.UI
     }
 
     // ─────────────────────────────── Shift summary ───────────────────────────────
+    /// <summary>
+    /// The night's report (pass 103): docked right over a light veil, with the live Grumble and its cracks framed on
+    /// the left, four headline tiles (the ore to sell, Clover's request, today's finds, the cracks), the one new thing
+    /// to know, and the purse. Every line of the day is a "Details" tap away. Eval20 fun critic: "a 12-line report ...
+    /// three or four big lines with a details toggle", and the visual critic: "a blurred void behind it".
+    /// </summary>
     public class SummaryScreen : UIScreen
     {
         readonly VisualElement _panel;
@@ -245,40 +294,114 @@ namespace Shatterday.UI
             // the top band is the toast's (Toasts.Anchor.Report): a longer report reached up under the toast still
             // showing from the shift, "NEW ORE!" on the panel's corner (pass 93, tour 09_summary)
             root.AddToClassList("report-backdrop");
-            _panel = El("panel modal col", root);
-            // wide, with the lines in two columns: a single tall column scrolled, and the last rows (finds, the
-            // days left) sat under the fold where nobody saw them
-            _panel.style.maxWidth = 1100;
-            _panel.style.width = 1060;
-            // all of what's under the band (88% of it scrolled sooner than before the band)
-            _panel.style.maxHeight = Length.Percent(100);
+            _panel = El("panel modal col report-panel", root);
         }
+
+        VisualElement _brief, _details, _body;
+        Button _toggle;
+        bool _showDetails;
 
         public void Present(GameSession.ShiftSummary sum)
         {
             _panel.Clear();
             _rows.Clear();
+            _showDetails = false;
+            // the camera backs off and slides the Grumble into the free left half (the orbit glides there)
+            game.HubCam.distance = 178f; game.HubCam.height = 22f; game.HubCam.speed = 2f;
+            game.HubCam.screenOffset = new Vector3(74f, -2f, 0f);
             var day = S.S.day - 1;
-            Text(sum.blackout ? $"Day {day}: Nap time!" : $"Day {day}: Shift report", "h1", _panel, true);
+            var head = El("row report-head", _panel);
+            Text(sum.blackout ? $"Day {day}: Nap time!" : $"Day {day}: Shift report", "h1 report-title grow", head, true);
+            if (S.Diff.deadline) Text($"{Mathf.Max(0, S.DaysLeft)} days to Shatterday", "report-days" + (S.DaysLeft < 10 ? " bad" : ""), head, true);
             if (sum.blackout)
             {
                 var t = Text($"Pip ran out of air and Grandma Clover reeled them home. Half the pouch spilled ({Units(sum.cargoLostToBlackout)}).", "small bad", _panel);
                 t.style.whiteSpace = WhiteSpace.Normal;
             }
-            // the Grumble on day 1 and tonight, with today's chunk breaking off (pass 85)
-            GrumblePicture.Add(_panel, game.World, S);
-            var scroll = new ScrollView(); scroll.AddToClassList("scroll"); scroll.AddToClassList("tight"); _panel.Add(scroll);
-            var cc = scroll.contentContainer;
-            cc.style.flexDirection = FlexDirection.Row; cc.style.flexWrap = Wrap.Wrap; cc.style.justifyContent = Justify.SpaceBetween;
+            _body = El("col report-body", _panel);
+            _brief = El("col", _body);
+            Tiles(_brief, sum);
+            NewLines(_brief, sum);
+            _details = El("col report-details", _body);
+            UIKit.Show(_details, false);
+            _detailsSum = sum;
+            CashIn(sum);
+            var foot = El("row report-foot", _panel);
+            _toggle = Btn("Details", ToggleDetails, "btn ghost report-toggle", foot);
+            Btn(S.S.won ? "It's over!" : S.S.lost ? "Uh oh…" : "Back to the Turnip", game.AfterSummary, "btn big teal grow", foot);
+            Sfx.Play(sum.blackout ? "sleep_snore" : "cash_register", 0.8f);
+        }
 
-            // the goal first: how much of the Grumble is gone and what today added (it used to sit below the fold)
-            // in cubic metres, the same unit as the shift HUD and the hub ("0.11% dug away" only said how little),
-            // and today's total is the hub's "yesterday", split by who did it, so the numbers agree
+        GameSession.ShiftSummary _detailsSum;
+
+        void ToggleDetails()
+        {
+            _showDetails = !_showDetails;
+            // built the first time it's asked for: most nights nobody opens it
+            if (_showDetails && _details.childCount == 0 && _detailsSum != null) BuildDetails(_details, _detailsSum);
+            UIKit.Show(_brief, !_showDetails);
+            UIKit.Show(_details, _showDetails);
+            _toggle.text = _showDetails ? "Summary" : "Details";
+            Sfx.Play("ui_click");
+        }
+
+        /// <summary>The four headline tiles. Each is one number a player acts on, and what it is.</summary>
+        void Tiles(VisualElement parent, GameSession.ShiftSummary sum)
+        {
+            var grid = El("report-tiles", parent);
+            void Tile(string label, string big, string sub, string cls)
+            {
+                var t = El("report-tile col " + cls, grid);
+                Text(label, "report-tile-label", t, true);
+                Text(big, "report-tile-big", t, true);
+                if (!string.IsNullOrEmpty(sub)) Text(sub, "report-tile-sub", t);
+            }
+            // 1. the ore: what it will sell for at Mossby's (the purse grows when it's sold)
+            float units = sum.cargoUnits + sum.holdUnits;
+            long ore = S.StockValue();
+            Tile("ORE TO SELL", ore > 0 ? "≈ " + Money(ore) : "$0",
+                units >= 0.5f ? $"{Units(units)} came home today" + (sum.bankTrips > 0 ? $", {sum.bankTrips} bank trip{(sum.bankTrips > 1 ? "s" : "")}" : "")
+                              : ore > 0 ? "from earlier days" : "no ore came home today", "ore");
+            // 2. Clover's request
+            if (sum.requestDone) Tile("CLOVER'S REQUEST", "+" + Money(sum.requestReward), "done!", "gold");
+            else if (sum.requestPartial > 0) Tile("CLOVER'S REQUEST", "+" + Money(sum.requestPartial), "halfway: " + sum.requestMissed, "gold");
+            else if (!string.IsNullOrEmpty(sum.requestMissed)) Tile("CLOVER'S REQUEST", "missed", sum.requestMissed, "bad");
+            else Tile("CLOVER'S REQUEST", "—", "none today", "dim");
+            // 3. what was found: curios and the satellite's salvage as one line each ("Satellite salvage +$75" and
+            // "Found: Sprout-1 Satellite +$250" were two rows for one wreck, eval20)
+            long found = sum.salvage; string what = null; int n = 0;
+            foreach (var f in sum.finds)
+            {
+                var c = Curios.Find(f);
+                if (c == null) continue;
+                found += c.cash; n++;
+                what = what == null ? c.name : n == 2 ? what + " & " + c.name : what;
+            }
+            if (n > 2) what += $" +{n - 2} more";
+            if (sum.salvage > 0 && !sum.finds.Contains("sprout_1")) what = what == null ? "satellite salvage" : what + " & salvage";
+            else if (sum.salvage > 0) what += " (with salvage)";
+            if (what != null) Tile("FOUND", found > 0 ? "+" + Money(found) : "a curio!", what, "teal");
+            else if (sum.milestoneBonus > 0) Tile("DIG MILESTONES", "+" + Money(sum.milestoneBonus), "for digging deep and wide", "teal");
+            else Tile("DUG TODAY", $"{sum.dugByHand:N0} m³", "by Pip's own tools", "teal");
+            // 4. the cracks: how many of all of them, and how near the next is (never a % that reads as the whole goal)
             var th = Shatterday.Visual.GrumbleCracks.Thresholds;
             int cracks = Shatterday.Visual.GrumbleCracks.StageFor(S.Destroyed01);
+            int fresh = Mathf.Max(0, cracks - S.S.cracksSeen);
+            string crackSub = fresh > 0 ? (fresh == 1 ? "a new crack! A chunk breaks off at dawn" : $"{fresh} new cracks! Chunks break off at dawn")
+                : cracks >= th.Length ? "every crack is open"
+                : $"the next crack is {Mathf.FloorToInt(Mathf.Clamp01((S.Destroyed01 - (cracks == 0 ? 0f : th[cracks - 1])) / Mathf.Max(1e-7f, th[cracks] - (cracks == 0 ? 0f : th[cracks - 1]))) * 100f)}% dug";
+            Tile("THE GRUMBLE", $"{cracks} of {th.Length} cracks", crackSub, "crack");
+        }
+
+        /// <summary>Every line of the day, as the report used to show it, behind the Details toggle.</summary>
+        void BuildDetails(VisualElement parent, GameSession.ShiftSummary sum)
+        {
+            // the Grumble on day 1 and tonight, with today's chunk breaking off (pass 85)
+            GrumblePicture.Add(parent, game.World, S);
+            var scroll = new ScrollView(); scroll.AddToClassList("scroll"); scroll.AddToClassList("tight"); parent.Add(scroll);
+            var cc = scroll.contentContainer;
+            cc.style.flexDirection = FlexDirection.Row; cc.style.flexWrap = Wrap.Wrap; cc.style.justifyContent = Justify.SpaceBetween;
             double vol0 = S.S.initialVolume;
-            string nextCrack = cracks < th.Length && vol0 > 0 ? $" · next in {System.Math.Ceiling(System.Math.Max(1.0, (th[cracks] - S.Destroyed01) * vol0)):N0} m³" : "";
-            Line(scroll, "The Big Grumble", $"{cracks} of {th.Length} cracks{nextCrack}", "gold", wide: true);
             float M3(float pct) => (float)(pct / 100.0 * vol0);
             float todayM3 = M3(sum.pctToday);
             if (todayM3 >= 1f)
@@ -287,37 +410,32 @@ namespace Shatterday.UI
                 if (M3(sum.pctPip) >= 1f) parts.Add($"Pip {M3(sum.pctPip):N0}");
                 if (M3(sum.pctAuto) >= 1f) parts.Add($"cannons {M3(sum.pctAuto):N0}");
                 if (M3(sum.pctOther) >= 1f) parts.Add($"craters & events {M3(sum.pctOther):N0}");
-                // a full-width row: beside the Grumble's line the breakdown squeezed the label onto three lines,
-                // "Dug away / today: 683 / m³" (eval19 d3_summary)
                 Line(scroll, $"Dug away today: {todayM3:N0} m³", string.Join(" · ", parts), "teal", wide: true);
             }
             else Line(scroll, "Rock dug by Pip", $"{sum.dugByHand:N0} m³");
             Line(scroll, "Ore brought home", Units(sum.cargoUnits + sum.holdUnits));
-            // (part of the ore brought home, so say so: "110 brought home" beside "55 banked" read as a mismatch)
             if (sum.bankTrips > 0) Line(scroll, sum.bankTrips == 1 ? "…of it banked mid-shift (1 trip)" : $"…of it banked mid-shift ({sum.bankTrips} trips)", Units(sum.bankedUnits), "teal");
             if (sum.closeCalls > 0 && sum.closeCallUnits >= 0.5f) Line(scroll, sum.closeCalls == 1 ? "Close call bonus" : $"Close call bonus ×{sum.closeCalls}", $"+{sum.closeCallUnits:N0} ore", "orange");
             if (sum.lostUnits > 0.5f) Line(scroll, "Ore that didn't fit", Units(sum.lostUnits), "bad");
-            // what the day's trouble cost (or paid): a BONK out in the open, air burnt in the sun, a satellite's salvage
             if (sum.bonks > 0) Line(scroll, $"{(string.IsNullOrEmpty(sum.eventName) ? "Pebbles" : sum.eventName)}: {sum.bonks} BONK{(sum.bonks > 1 ? "S" : "")}", $"−{sum.bonkAir:0} s air · −{sum.bonkOre:0} ore", "bad");
             if (sum.sunAir >= 0.5f) Line(scroll, "Caught in the sun sneeze", $"−{sum.sunAir:0} s air", "bad");
-            if (sum.salvage > 0) Line(scroll, "Satellite salvage", "+" + Money(sum.salvage), "gold");
             if (sum.rubbleEarned > 0) Line(scroll, "Mossby bought the rubble", Money(sum.rubbleEarned), "gold");
             if (sum.requestDone) Line(scroll, "Clover's request", "+" + Money(sum.requestReward), "gold");
             else if (sum.requestPartial > 0) Line(scroll, "Halfway there: " + sum.requestMissed, "+" + Money(sum.requestPartial), "gold");
             else if (!string.IsNullOrEmpty(sum.requestMissed)) Line(scroll, "Request missed: " + sum.requestMissed, "try again", "bad");
             if (sum.milestoneBonus > 0) Line(scroll, "Dig milestones", "+" + Money(sum.milestoneBonus), "gold");
+            // one line per find; the satellite's salvage rides on Sprout-1's own line when it came home the same day
+            bool salvageShown = false;
             foreach (var f in sum.finds)
             {
                 var c = Curios.Find(f);
-                if (c != null) Line(scroll, "Found: " + c.name, c.cash > 0 ? "+" + Money(c.cash) : "", "teal");
+                if (c == null) continue;
+                long cash = c.cash;
+                if (f == "sprout_1" && sum.salvage > 0) { cash += sum.salvage; salvageShown = true; }
+                Line(scroll, "Found: " + c.name + (f == "sprout_1" && salvageShown ? " (with salvage)" : ""), cash > 0 ? "+" + Money(cash) : "", "teal");
             }
-            if (!S.Diff.deadline) Line(scroll, "Days", $"Day {S.S.day} (no deadline)");
-            else Line(scroll, "Days until Shatterday", $"{Mathf.Max(0, S.DaysLeft)}", S.DaysLeft < 10 ? "bad" : null);
-            EmitRows(scroll, sum);
-
-            CashIn(sum);
-            Btn(S.S.won ? "It's over!" : S.S.lost ? "Uh oh…" : "Back to the Turnip", game.AfterSummary, "btn big teal", _panel);
-            Sfx.Play(sum.blackout ? "sleep_snore" : "cash_register", 0.8f);
+            if (sum.salvage > 0 && !salvageShown) Line(scroll, "Satellite salvage", "+" + Money(sum.salvage), "gold");
+            EmitRows(scroll);
         }
 
         /// <summary>
@@ -326,7 +444,7 @@ namespace Shatterday.UI
         /// </summary>
         void CashIn(GameSession.ShiftSummary sum)
         {
-            long gained = sum.rubbleEarned + (sum.requestDone ? sum.requestReward : sum.requestPartial) + sum.milestoneBonus;
+            long gained = sum.rubbleEarned + (sum.requestDone ? sum.requestReward : sum.requestPartial) + sum.milestoneBonus + sum.salvage;
             foreach (var f in sum.finds) { var c = Curios.Find(f); if (c != null) gained += c.cash; }
             long now = S.S.money, from = System.Math.Max(0, now - gained);
             long ore = S.StockValue();
@@ -335,10 +453,11 @@ namespace Shatterday.UI
             bool hasGoal = S.NextGoal(out string goalName, out long goalPrice, out _, out _, out _);
 
             var box = El("cashin col", _panel);
+            box.style.flexShrink = 0;
             var top = El("row", box);
             Text("PURSE", "cashin-label", top, true);
             var purse = Text(Money(from), "cashin-purse grow", top, true);
-            if (ore > 0) Text($"+ ore at Mossby's ≈ {Money(ore)}", "cashin-ore", top, true);
+            // (the ore's value is the first tile above: said once)
             Label goalText = null; VisualElement fill = null;
             if (hasGoal)
             {
@@ -392,15 +511,13 @@ namespace Shatterday.UI
         }
 
         /// <summary>
-        /// The headline rows across the top (the Grumble, today's dig), then the night's one new-mechanic note, then
-        /// the rest in two columns, with any row too long for half the width after them: a long "Request missed: …"
+        /// The details: the wide rows across the top (today's dig), then the rest in two columns, with any row too long for half the width after them: a long "Request missed: …"
         /// in the middle of the grid left a hole beside its neighbour, and a note at the end sat under the fold.
         /// </summary>
-        void EmitRows(VisualElement parent, GameSession.ShiftSummary sum)
+        void EmitRows(VisualElement parent)
         {
             for (int pass = 0; pass < 3; pass++)
             {
-                if (pass == 1) NewLines(parent, sum);
                 foreach (var (label, value, cls, kind) in _rows)
                 {
                     if (kind != (pass == 0 ? 0 : pass == 1 ? 1 : 2)) continue;
@@ -431,6 +548,10 @@ namespace Shatterday.UI
                 Text("NEW", "report-note-chip", row, true);
                 Text(text, "report-note-text", row);
             }
+            // pass 103: the Groove and the deep veins explain themselves here, the night after the shift met them, not
+            // as a card over the dig ("move tutorial text out of the shift", eval20 visual critic)
+            Note(S.S.HasFlag(Hud.MetGroove), "groove", $"Groove: dig without a break and every bite brings more ore, up to ×{S.GrooveMax:0.0#}. Pause and it cools off.");
+            Note(S.S.HasFlag(Hud.MetDeep), "deep", $"Deep veins: ore dug {GameSession.DeepAt:0} m or more below the pad counts ×{GameSession.DeepMulAt(GameSession.DeepAt):0.##}, and ×{GameSession.DeepMulAt(GameSession.DeeperAt):0.##} from {GameSession.DeeperAt:0} m down.");
             // (the rarer ones first: the rubble is sold every night, so its note can wait a day)
             Note(sum.closeCalls > 0 && sum.closeCallUnits >= 0.5f, "closecall", $"Close call bonus: a load banked or flown home with under {GameSession.CloseCallAir * 100f:0}% air left earns {GameSession.CloseCallBonus * 100f:0}% more ore.");
             Note(sum.lostUnits > 0.5f, "lostore", "Ore that didn't fit: a full pouch drops what you dig. Bank it at the Teacup mid-shift, or buy a bigger Cargo Pouch.");
@@ -478,7 +599,9 @@ namespace Shatterday.UI
                 Portrait("UI/portrait_clover");
                 Para("The Big Grumble skimmed so close to Hollyhock that it knocked every acorn off the Great Oak. Everyone was safe " +
                      "in their burrows, but Grandma Clover's turnip patch will never be the same — and the Grumble is swinging round for another pass.");
-                Para($"The Grumble was {S.Destroyed01 * 100f:0.0}% dug away. So close!");
+                // in cracks, the one progress metric (pass 103)
+                int cr = Shatterday.Visual.GrumbleCracks.StageFor(S.Destroyed01), crAll = Shatterday.Visual.GrumbleCracks.Thresholds.Length;
+                Para($"Pip opened {cr} of the Grumble's {crAll} cracks. So close!");
                 Stats(s, s.day - 1);
                 Sfx.Say("clover.ending.lose", true);
             }
@@ -529,7 +652,7 @@ namespace Shatterday.UI
             Cell($"{hand:N0} m³", "dug by Pip");
             Cell($"{auto:N0} m³", "dug by helpers");
             Cell($"{s.finds.Count}/{Curios.TotalInSets + 1}", "curios");
-            Cell(s.achievements.Count.ToString(), "achievements");
+            Cell(Achievements.Count(s.achievements).ToString(), "achievements");
         }
 
         void Portrait(string resource)
@@ -566,6 +689,9 @@ namespace Shatterday.UI
 
         /// <summary>True = this (title, body) is already being said elsewhere on screen: don't toast it too.</summary>
         public static System.Func<string, string, bool> Swallow;
+
+        /// <summary>Takes a toast somewhere else (the shift HUD's message lane): true = taken, don't show it here.</summary>
+        public static System.Func<string, string, string, bool> Divert;
 
         public static void Init(GameRoot game, VisualElement parent)
         {
@@ -617,6 +743,7 @@ namespace Shatterday.UI
         public static void Push(string title, string body, string cls = null)
         {
             if (_host == null) return;
+            if (Divert != null && Divert(title, body, cls)) return;
             // the same news already waiting isn't queued twice
             for (int i = 0; i < _queue.Count; i++) if (_queue[i].title == title && _queue[i].body == body) return;
             if (_live.Count > 0) { _queue.Add((title, body, cls, Time.unscaledTime)); if (_queue.Count > 4) _queue.RemoveAt(0); return; }
