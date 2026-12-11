@@ -89,6 +89,10 @@ namespace Shatterday.Testing
             Light fill = null;
             foreach (var l in Object.FindObjectsByType<Light>(FindObjectsSortMode.None)) if (l.name == "Fill" && l.enabled) fill = l;
             if (fill) { fill.enabled = false; Save(cam, rt, dir, name + "_nofill", false); fill.enabled = true; }
+            // pass 90: the terrain's facets shadowing each other where the sun grazes, as before
+            float facet = Shader.GetGlobalFloat(Shatterday.Visual.DeepLight.FacetBiasId);
+            Shader.SetGlobalFloat(Shatterday.Visual.DeepLight.FacetBiasId, 0f); Save(cam, rt, dir, name + "_facets", false);
+            Shader.SetGlobalFloat(Shatterday.Visual.DeepLight.FacetBiasId, facet);
 
             // anti-aliasing (lossless, for edges): the base is what the player gets; these are the alternatives
             var aa = data.antialiasing;

@@ -31,6 +31,7 @@ Shader "Shatterday/Toon"
         _Debris ("Loose rock: lit like the rock round it (sky fill, full lamp, dig glow)", Float) = 0
         _Crystal ("Gem facets: hard glints from the sun and Pip's lamp", Float) = 0
         _LinearVertexColor ("Vertex colours are already linear (particle systems convert them)", Float) = 0
+        _HeroRim ("Hero rim: a full-strength cool rim in shade and in the deep (Pip)", Float) = 0
         [Enum(UnityEngine.Rendering.BlendMode)] _SrcBlend ("Src Blend", Float) = 1
         [Enum(UnityEngine.Rendering.BlendMode)] _DstBlend ("Dst Blend", Float) = 0
         [Enum(Off,0,On,1)] _ZWrite ("ZWrite", Float) = 1
@@ -69,6 +70,7 @@ Shader "Shatterday/Toon"
             half _Debris;
             half _Crystal;
             half _LinearVertexColor;
+            half _HeroRim;
         CBUFFER_END
 
         // Tunnel cut-away (set by ThirdPersonCamera): terrain between the camera and Pip is dissolved
@@ -262,6 +264,7 @@ Shader "Shatterday/Toon"
 
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Lighting.hlsl"
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/AmbientOcclusion.hlsl"
+            #include "DeepLight.hlsl"
 
             // ── the sun's shadow (pass 89) ──
             // _SDShadowDebug (diagnostics, Testing/ShotLab): 1 tints the sunlight by cascade (red, green, blue, yellow;
@@ -813,7 +816,9 @@ Shader "Shatterday/Toon"
                 }
                 // gem clusters (OreCrystals): every facet edge glows, brightest toward the tip (pass 91)
                 if (_Crystal > 0.5h) seamEm += CrystalRims(i.fld, albedo, i.color.a);
-                Light mainLight = SunLight(i.positionWS, n);
+                // (pass 90: on the terrain the sun's shadow is looked up a little toward the sun, so the facets
+                // don't shadow each other where it grazes; SunShadowPos in DeepLight.hlsl)
+                Light mainLight = SunLight(SunShadowPos(i.positionWS, n, step(0.5h, _RockDetail)), n);
                 AmbientOcclusionFactor ssao = (AmbientOcclusionFactor)0;
                 ssao.directAmbientOcclusion = 1; ssao.indirectAmbientOcclusion = 1;
                 #if defined(_SCREEN_SPACE_OCCLUSION)
@@ -830,44 +835,45 @@ Shader "Shatterday/Toon"
                 half cave = smoothstep(0.2h, 0.85h, ao);
                 half caveFloor = lerp(lerp(0.25h, 0.16h, _RockDetail), 0.5h, far * far * _RockDetail);
                 half3 col = ShadeLight(mainLight, albedo, n) * lerp(caveFloor, 1.0h, cave) * ssao.directAmbientOcclusion;
+                // light in the deep (pass 90, DeepLight.hlsl): the deeper the rock, the cooler and darker its shade.
+                // Rock the sun really reaches (down a shaft) keeps the sun.
+                half sunReach = smoothstep(0.2h, 0.8h, mainLight.shadowAttenuation) * mainLight.distanceAttenuation;
+                half dk = DeepK((half)i.fld.w, ao, fieldsOn, far);
+                // (the cut-away's cross-section is rock seen from inside: no sun, and at least as deep as Pip)
+                if (capK > 0.5h) { sunReach = 0.0h; dk = max(dk, (half)(_DeepLight.x * _DeepLight.y)); }
+                half3 deepShade = DeepShade(dk);
+                col *= lerp(deepShade, half3(1.0h, 1.0h, 1.0h), sunReach);
+                half nearShade = NearShadeK(n, mainLight.direction, sunReach, far, step(0.5h, _RockDetail));
 
                 // ambient (spherical harmonics) keeps caves readable, but much dimmer deep inside
                 // (and it falls with depth: below the crust the sky's violet wash dims, so the lamp and the glowing
                 // seams carry a deep tunnel; eval17 "caves are lit the same flat purple as the surface")
-                half depthLight = lerp(1.0h, 0.58h, deepK);
+                // (pass 90: the deep shade replaces the flat 58%: cooler as well as darker, and by the rock's own depth)
+                half3 depthLight = _DeepLight.y > 0.5 ? deepShade : (half3)lerp(1.0h, 0.58h, deepK);
                 half3 skyAmb = SampleSH(n);
                 skyAmb = lerp(skyAmb, (half3)Luminance(skyAmb), gShadeNeutral * 0.8h);
                 col += albedo * skyAmb * 0.42h * lerp(0.12h, 1.0h, ao * ao) * ssao.indirectAmbientOcclusion * depthLight;
                 half hemi = dot(n, (half3)radialUp) * 0.5h + 0.5h;
                 col += albedo * lerp(half3(0.05h, 0.045h, 0.06h), half3(0.13h, 0.125h, 0.12h), hemi) * lerp(0.25h, 1.0h, ao) * _RockDetail * depthLight;
+                col += albedo * DeepFloor(dk);   // (pass 90: dark, never black)
 
                 // the headlamp: a warm lantern with a toy-like falloff (an inverse-square point light was a tenth as
                 // bright 3 m out, so tunnels stayed purple murk). Smooth, not banded: in a crater the bands drew
-                // concentric rings round Pip that read as ghost arcs over the ground (eval12 d1_s011, d1_s020)
-                if (_PipLampCol.a > 0.001h)
-                {
-                    float3 lv = _PipLamp.xyz - i.positionWS;
-                    float ld = length(lv);
-                    half fall = saturate(1.0h - (half)(ld / max(_PipLamp.w, 0.1)));
-                    // more directional than before (0.6/0.4 wrapped light round every wall into one flat purple):
-                    // with the lamp just behind the lens, walls facing you light up and grazing ones fall dark,
-                    // so a tunnel shows its shape
-                    float3 ldir = lv / max(ld, 1e-3);
-                    half lndl = saturate(dot(n, (half3)ldir) * 0.85h + 0.15h);
-                    // ...and a beam: where the lens looks, the lantern reaches further and pools on the wall ahead with
-                    // a soft but clear edge, so a tunnel has a lit place and dark sides ("murky purple soup", eval16)
-                    half cone = smoothstep(0.8h, 0.95h, (half)dot(-ldir, -UNITY_MATRIX_V[2].xyz));
-                    // (in shade only: on a sunlit crater floor a pool of lamplight read as the "orange glow" of eval16)
-                    half beam = saturate(1.0h - (half)(ld / max(_PipLamp.w * 1.7, 0.1))) * lerp(1.0h, 0.2h, mainLight.shadowAttenuation * cave);
-                    half lamp = lndl * (fall * fall * 1.05h + cone * beam * beam * 1.1h);
-                    col += albedo * _PipLampCol.rgb * lamp * lerp(0.35h, 1.0h, _RockDetail);
-                }
+                // concentric rings round Pip that read as ghost arcs over the ground (eval12 d1_s011, d1_s020).
+                // Pass 90: carried at Pip's shoulder, amber, with a tighter reach, so it makes a pool round Pip that falls
+                // off into the dark (from beside the lens it lit every wall in view alike: eval19's flat purple void)
+                col += LampAlbedo(albedo) * LampLight(i.positionWS, n, mainLight.shadowAttenuation * cave, _RockDetail) + LampHaze(i.positionWS);
+                // the way out glows (and floods with light in a sun sneeze), and ore lights the rock round it
+                col += albedo * WindowLight(i.positionWS, n) * (1.0h - 0.8h * sunReach);
+                col += albedo * (_SneezeSun.rgb * sunReach + SneezeBounce(ao, (half)i.fld.w * fieldsOn, sunReach));
+                col += albedo * OreLights(i.positionWS, n) * lerp(0.4h, 1.0h, max(dk, 1.0h - sunReach));
 
                 #if defined(_ADDITIONAL_LIGHTS)
                     InputData inputData = (InputData)0;
                     inputData.positionWS = i.positionWS;
                     inputData.normalizedScreenSpaceUV = GetNormalizedScreenSpaceUV(i.positionCS);
                     uint count = GetAdditionalLightsCount();
+                    half3 addStart = col;
                     #if USE_CLUSTER_LIGHT_LOOP
                     UNITY_LOOP for (uint li = 0; li < min(URP_FP_DIRECTIONAL_LIGHTS_COUNT, MAX_VISIBLE_LIGHTS); li++)
                     {
@@ -881,12 +887,19 @@ Shader "Shatterday/Toon"
                         half d = saturate(dot(n, l.direction) * 0.5h + 0.5h) * l.distanceAttenuation * l.shadowAttenuation;
                         col += albedo * l.color * Band(d);
                     LIGHT_LOOP_END
+                    // (pass 90: the nebula's bounce doesn't reach the deep, and it no longer greys near shaded rock)
+                    col = addStart + (col - addStart) * deepShade * (1.0h - 0.6h * nearShade);
                 #endif
 
                 // rim light
                 half3 v = normalize(GetWorldSpaceViewDir(i.positionWS));
                 half rim = pow(1.0h - saturate(dot(n, v)), _RimPower) * _RimStrength;
-                col += _RimColor.rgb * rim * (0.35h + 0.65h * mainLight.shadowAttenuation) * ao;
+                rim *= 1.0h - 0.8h * nearShade;   // (pass 90: the terrain's rim lifted near shade into a milky haze)
+                half rimGate = (0.35h + 0.65h * mainLight.shadowAttenuation) * ao;
+                // Pip's rim (pass 90): in shade and underground it no longer dims with the sun, and it turns a cool cyan
+                // against the warm lantern, so Pip stands off the rock in every frame
+                half heroK = _HeroRim * (half)_DeepLight.y * saturate(max(dk * 1.5h, 1.0h - sunReach));
+                col += lerp(_RimColor.rgb, half3(0.5h, 0.86h, 1.0h), heroK) * rim * lerp(rimGate, 1.7h, heroK);
 
                 // ── loose rock and gems (pass 83) ──
                 // dig chips and blast boulders are lit like the rock they came from. The terrain gets a sky fill, the
@@ -895,7 +908,7 @@ Shader "Shatterday/Toon"
                 if (_Debris > 0.5h)
                 {
                     half hemiD = dot(n, (half3)radialUp) * 0.5h + 0.5h;
-                    col += albedo * (lerp(half3(0.05h, 0.045h, 0.06h), half3(0.13h, 0.125h, 0.12h), hemiD) + 0.1h);
+                    col += albedo * (lerp(half3(0.05h, 0.045h, 0.06h), half3(0.13h, 0.125h, 0.12h), hemiD) + 0.1h) * deepShade;
                     if (_PipLampCol.a > 0.001h)
                     {
                         float3 dl = _PipLamp.xyz - i.positionWS;
