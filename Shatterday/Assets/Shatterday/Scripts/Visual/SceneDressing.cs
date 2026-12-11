@@ -25,7 +25,7 @@ namespace Shatterday.Visual
             go.AddComponent<AudioListener>();
             var data = go.AddComponent<UniversalAdditionalCameraData>();
             data.renderPostProcessing = true;
-            data.antialiasing = Application.isMobilePlatform ? AntialiasingMode.FastApproximateAntialiasing : AntialiasingMode.SubpixelMorphologicalAntiAliasing;
+            data.antialiasing = Core.GraphicsTier.PostAA;     // MSAA on High (the URP asset), post AA otherwise
             data.renderShadows = true;
             return cam;
         }

@@ -101,7 +101,7 @@ namespace Shatterday.Testing
         {
             Directory.CreateDirectory(_out);
             Directory.CreateDirectory(Path.Combine(_out, "film"));
-            _camRT = new RenderTexture(W, H, 24, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB);
+            _camRT = new RenderTexture(W, H, 24, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB) { antiAliasing = Shatterday.Core.GraphicsTier.Msaa };   // the player's MSAA (pass 89)
             _uiRT = new RenderTexture(W, H, 24, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB);
             _px = new Texture2D(1, 1, TextureFormat.RGBA32, false);
             while (GameRoot.I == null || UIRoot.Instance == null || GameRoot.I.Current == GameRoot.Mode.Boot) yield return null;
@@ -846,6 +846,7 @@ namespace Shatterday.Testing
                 }
             }
             jpg.Dispose();
+            ShotLab.Run(game != null ? game.Cam : null, _camRT, Path.Combine(_out, "lab"), name);   // -shotlab only
             var shc = game != null ? game.Shift : null;
             if (shc != null && shc.State == ShiftController.Phase.Playing && shc.CamRig)
                 Debug.Log($"[SHATTERDAY] bot: film {name} {shc.CamRig.Describe()}");
