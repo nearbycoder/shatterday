@@ -36,9 +36,24 @@ namespace Shatterday.UI
     }
 
     // ─────────────────────────────── Title ───────────────────────────────
+    /// <summary>
+    /// Menus never overlap: a modal opened over a menu hides that menu until it closes. The title's buttons used to
+    /// show beside and through the New Game picker (eval18 01c_new_game), and Settings opened on top of the pause
+    /// and hub menus.
+    /// </summary>
+    public static class ModalStack
+    {
+        public static void HideWhile(VisualElement under, VisualElement modal)
+        {
+            if (under == null || modal == null) return;
+            under.style.visibility = Visibility.Hidden;
+            modal.RegisterCallback<DetachFromPanelEvent>(_ => under.style.visibility = StyleKeyword.Null);
+        }
+    }
+
     public class TitleScreen : UIScreen
     {
-        readonly VisualElement _menu;
+        readonly VisualElement _menu, _col;
         Button _continue;
         VisualElement _modal;
 
@@ -47,7 +62,7 @@ namespace Shatterday.UI
             root.style.alignItems = Align.FlexStart;
             root.style.justifyContent = Justify.Center;
             root.style.paddingLeft = 70;
-            var col = El("col title-col", root);
+            var col = _col = El("col title-col", root);
             col.style.alignItems = Align.Center;
             var logo = Img("UI/logo", "logo", col);
             logo.style.width = 700; logo.style.height = 190;
@@ -63,7 +78,7 @@ namespace Shatterday.UI
             _menu.Clear();
             _continue = Btn("Continue", () => { if (!game.ContinueGame()) Toasts.Push("No save found", "Start a new game!", "warn"); }, "btn big teal", _menu);
             Btn("New Game", OpenNewGame, "btn big", _menu);
-            Btn("Settings", () => SettingsPanel.Open(root), "btn ghost", _menu);
+            Btn("Settings", () => SettingsPanel.Open(root, _col), "btn ghost", _menu);
             if (!Application.isMobilePlatform && Application.platform != RuntimePlatform.WebGLPlayer)
                 Btn("Quit", game.QuitApp, "btn ghost", _menu);
         }
@@ -82,6 +97,8 @@ namespace Shatterday.UI
         {
             if (_modal != null) _modal.RemoveFromHierarchy();
             _modal = El("modal-backdrop", root);
+            _modal.pickingMode = PickingMode.Position;
+            ModalStack.HideWhile(_col, _modal);
             var panel = El("panel modal col", _modal);
             panel.style.maxWidth = 760;
             Text("How do you like to dig?", "h2", panel, true);
@@ -95,18 +112,21 @@ namespace Shatterday.UI
                 var id = d.id;
                 Btn("Start", () => { _modal.RemoveFromHierarchy(); _modal = null; game.NewGame(id); }, id == "classic" ? "btn" : "btn teal", card);
             }
-            Btn("Back", () => { _modal.RemoveFromHierarchy(); _modal = null; }, "btn ghost", panel);
+            // centred under the cards with clear space above it, not a full-width bar on the panel's edge (eval18 01c)
+            var foot = El("modal-foot", panel);
+            Btn("Back", () => { _modal.RemoveFromHierarchy(); _modal = null; }, "btn ghost", foot);
         }
     }
 
     // ─────────────────────────────── Settings ───────────────────────────────
     public static class SettingsPanel
     {
-        public static void Open(VisualElement host)
+        public static void Open(VisualElement host, VisualElement under = null)
         {
             var st = Settings.Current;
             var back = El("modal-backdrop", host);
             back.pickingMode = PickingMode.Position;
+            ModalStack.HideWhile(under, back);
             var panel = El("panel modal col", back);
             panel.style.maxWidth = 720;
             Text("Settings", "h2", panel, true);
@@ -129,7 +149,8 @@ namespace Shatterday.UI
             Toggle(scroll, "Show tips (first days and pace advice)", st.coachTips, v => st.coachTips = v);
             Choice(scroll, "Graphics", GraphicsTier.Names, st.quality + 1, i => st.quality = i - 1);
 
-            Btn("Done", () => { Settings.Save(); back.RemoveFromHierarchy(); }, "btn teal", panel);
+            var foot = El("modal-foot", panel);
+            Btn("Done", () => { Settings.Save(); back.RemoveFromHierarchy(); }, "btn teal", foot);
         }
 
         static void Slider(VisualElement parent, string label, float value, float min, float max, System.Action<float> set)
@@ -186,10 +207,10 @@ namespace Shatterday.UI
             panel.style.alignItems = Align.Stretch;
             Text("Paused", "h1", panel, true);
             Btn("Keep digging", () => game.SetPaused(false), "btn big teal", panel);
-            Btn("Settings", () => SettingsPanel.Open(root), "btn ghost", panel);
+            Btn("Settings", () => SettingsPanel.Open(root, panel), "btn ghost", panel);
             Btn("Quit to title", () =>
             {
-                ConfirmPanel.Open(root, "Quit this shift?", "Today's digging is lost and the day starts over.", () => { game.SetPaused(false); game.QuitToTitle(); });
+                ConfirmPanel.Open(root, "Quit this shift?", "Today's digging is lost and the day starts over.", () => { game.SetPaused(false); game.QuitToTitle(); }, panel);
             }, "btn ghost", panel);
             var help = Text("Move WASD · Jump/Jetpack Space · Mine Left mouse\nBungee home hold R · Scan C · Popper G (V to switch) · Board E", "small", panel);
             help.style.marginTop = 14; help.style.whiteSpace = WhiteSpace.Normal; help.style.unityTextAlign = TextAnchor.MiddleCenter;
@@ -198,10 +219,11 @@ namespace Shatterday.UI
 
     public static class ConfirmPanel
     {
-        public static void Open(VisualElement host, string title, string body, System.Action yes)
+        public static void Open(VisualElement host, string title, string body, System.Action yes, VisualElement under = null)
         {
             var back = El("modal-backdrop", host);
             back.pickingMode = PickingMode.Position;
+            ModalStack.HideWhile(under, back);
             var p = El("panel col", back);
             p.style.width = 520;
             Text(title, "h2", p, true);

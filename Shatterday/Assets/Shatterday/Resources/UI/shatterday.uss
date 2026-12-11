@@ -8,8 +8,11 @@
     --teal: #24C6B7;
     --teal-dark: #158F84;
     --plum: #8D6EA8;
-    --panel: rgba(36, 28, 58, 0.92);
-    --panel-light: rgba(64, 52, 96, 0.95);
+    /* panels are opaque: at 0.92 the Grumble's giant eyes showed through the Buddy Hutch list (eval18 d1_buddies) */
+    --panel: rgb(36, 28, 58);
+    --panel-light: rgb(64, 52, 96);
+    /* the HUD's small plates: nearly opaque, so text reads on any ground */
+    --plate: rgba(24, 18, 40, 0.92);
     --good: #7BE38B;
     --bad: #FF6B7A;
     --gold: #FFC93C;
@@ -75,8 +78,8 @@
 .btn:disabled { background-color: #6E657E; border-color: #544C66; color: rgba(255,255,255,0.6); }
 .btn.teal { background-color: var(--teal); border-color: var(--teal-dark); }
 .btn.teal:hover { background-color: #3ED8C9; }
-.btn.ghost { background-color: rgba(30, 23, 50, 0.9); border-color: rgba(0,0,0,0.4); color: var(--cream); }
-.btn.ghost:hover { background-color: rgba(70, 58, 104, 0.95); }
+.btn.ghost { background-color: rgb(30, 23, 50); border-color: rgba(0,0,0,0.4); color: var(--cream); }
+.btn.ghost:hover { background-color: rgb(70, 58, 104); }
 .btn.big { font-size: 30px; min-height: 68px; padding: 10px 34px; border-radius: 20px; }
 .btn.small-btn { font-size: 18px; min-height: 40px; padding: 4px 12px; }
 
@@ -96,9 +99,16 @@
 .price { font-size: 22px; color: var(--gold); -unity-text-align: middle-right; min-width: 110px; }
 
 /* ── HUD ─────────────────────────────────────────── */
-.hud-top-center { position: absolute; top: 10px; left: 0; right: 0; align-items: center; }
-.hud-pill { align-items: center; background-color: rgba(24, 18, 40, 0.62); border-radius: 18px; padding: 0 22px 6px 22px; }
-.hud-label { font-size: 14px; color: var(--cream); -unity-text-align: middle-center; background-color: rgba(24, 18, 40, 0.72); border-radius: 10px; padding: 2px 10px; margin-top: 4px; align-self: center; }
+/* Zones (pass 86): top-left Clover (request, then Clover's lines), top-centre the goal and real news, top-right toasts
+   and the event card, bottom-left the minimap, bottom-centre air, bottom-right the pouch. The centre stays quiet.
+   Every zone is a flex column, so nothing inside one can butt against its neighbour: 14 px from the screen edge,
+   10 px between cards. */
+.hud-top-center { position: absolute; top: 14px; left: 0; right: 0; align-items: center; }
+.hud-pill { align-items: center; background-color: var(--plate); border-radius: 18px; padding: 0 22px 6px 22px; }
+/* (at most 30% of the width: on a 4:3 screen Clover's line would reach the top-centre stack) */
+.hud-tl { position: absolute; top: 14px; left: 14px; width: 468px; max-width: 30%; align-items: flex-start; }
+.hud-bl { position: absolute; bottom: 14px; left: 14px; align-items: flex-start; }
+.hud-label { font-size: 14px; color: var(--cream); -unity-text-align: middle-center; background-color: var(--plate); border-radius: 10px; padding: 2px 10px; margin-top: 4px; align-self: center; }
 .odometer { font-size: 34px; color: var(--cream); -unity-text-align: middle-center; letter-spacing: 2px; text-shadow: 2px 2px 0 rgba(0,0,0,0.55); }
 .hud-day { font-size: 18px; color: var(--tangerine); text-shadow: 1px 1px 0 rgba(0,0,0,0.6); }
 .cashin { flex-shrink: 0; margin-top: 10px; padding: 12px 16px; border-radius: 16px; background-color: rgba(255, 201, 60, 0.10); border-width: 2px; border-color: rgba(255, 201, 60, 0.35); }
@@ -114,8 +124,10 @@
 .milestone-bar { width: 120px; height: 7px; border-radius: 4px; }
 .bar-fill.gold { background-color: var(--gold); }
 .hud-shift { font-size: 18px; color: var(--teal); text-shadow: 1px 1px 0 rgba(0,0,0,0.6); }
-.hud-request { position: absolute; top: 12px; left: 12px; width: 300px; }
-.hud-toasts { position: absolute; top: 12px; right: 12px; width: 320px; align-items: flex-end; }
+.hud-request { width: 300px; }
+/* "6 m to go" under the request's bar: a bare bar said nothing (eval18 fun critic) */
+.req-progress { font-size: 14px; color: var(--good); margin: 4px 0 0 0; padding: 0; -unity-font-style: bold; }
+.hud-toasts { position: absolute; top: 14px; right: 14px; width: 320px; align-items: flex-end; }
 /* the open room: under the top bar's right end, off the Grumble's face and the Turnip (the TODAY pill has the left) */
 .hud-toasts.hub-center { top: 98px; right: 14px; width: 340px; align-items: flex-end; }
 .hud-toasts.hub-left { top: 98px; right: auto; left: 14px; width: 340px; align-items: flex-start; }
@@ -129,33 +141,58 @@
 .hud-bottom-center { position: absolute; bottom: 14px; left: 0; right: 0; align-items: center; }
 .air-bar { width: 420px; height: 24px; border-radius: 12px; }
 /* on a plate, like the other HUD cards: bare white "AIR 54" vanished over bright ground (eval16 d1_s019) */
-.air-text { font-size: 30px; text-shadow: 2px 2px 0 rgba(0,0,0,0.5); background-color: rgba(24, 18, 40, 0.74); border-radius: 14px; padding: 0 16px; margin-bottom: 5px; }
+.air-text { font-size: 30px; text-shadow: 2px 2px 0 rgba(0,0,0,0.5); background-color: var(--plate); border-radius: 14px; padding: 0 16px; margin-bottom: 5px; }
 .jet-bar { width: 260px; height: 10px; margin-top: 4px; }
 /* the jetpack bar says what it is; the row's right padding matches the tag so the bar stays centred */
 .jet-row { margin-top: 4px; padding-right: 42px; align-items: center; }
 .jet-row .jet-bar { margin-top: 0; }
-.jet-tag { width: 36px; margin-right: 6px; padding: 0; font-size: 12px; color: var(--tangerine); -unity-text-align: middle-center; background-color: rgba(24, 18, 40, 0.74); border-radius: 6px; }
-.hud-cargo { position: absolute; bottom: 14px; right: 14px; width: 300px; }
-/* sized to its words on a dark plate: orange "+12 Rustroot" vanished on orange ground (eval16) */
-.haul { position: absolute; bottom: 150px; right: 18px; font-size: 24px; -unity-text-align: middle-right; background-color: rgba(24, 18, 40, 0.8); border-radius: 12px; padding: 1px 14px; -unity-font-style: bold; -unity-text-outline-width: 1px; -unity-text-outline-color: rgba(22, 14, 38, 0.95); text-shadow: 2px 3px 0 rgba(0,0,0,0.5); transform-origin: right bottom; }
-.hud-radar { position: absolute; bottom: 14px; left: 14px; width: 210px; }
-.radar { width: 210px; height: 210px; flex-shrink: 0; border-radius: 105px; background-color: rgba(20, 16, 36, 0.78); border-width: 3px; border-color: rgba(36,198,183,0.5); }
+.jet-tag { width: 36px; margin-right: 6px; padding: 0; font-size: 12px; color: var(--tangerine); -unity-text-align: middle-center; background-color: var(--plate); border-radius: 6px; }
+.hud-cargo { position: absolute; bottom: 14px; right: 14px; width: 320px; }
+/* the pouch pulse: what a dig just added lights up the bar and says itself in the pouch's own header, instead of
+   a "+7 Pebblite · $20" plate floating over the ground after every chunk (eval18: "roll the per-chunk popups into
+   a pulse on the pouch bar") */
+.pouch-gain { font-size: 17px; color: var(--gold); margin: 0 10px 0 0; padding: 0; -unity-text-align: middle-right; }
+.pouch-bar { height: 18px; }
+.bar-gain { position: absolute; top: 0; bottom: 0; border-radius: 9px; background-color: rgb(255, 236, 170); }
+.pouch-row { margin: 1px 0 0 0; padding: 0 4px; border-radius: 6px; }
+/* the chips drop under the depth line, right-aligned, when the line is long (the Groove chip ran into the card's
+   edge beside "2 m below the pad · ×1.25 at 6 m") */
+.pouch-foot { margin-top: 5px; align-items: center; flex-wrap: wrap; justify-content: flex-end; }
+.pouch-chip { font-size: 13px; -unity-font-style: bold; border-radius: 7px; padding: 0 7px; margin: 2px 0 0 5px; flex-shrink: 0; }
+.pouch-chip.groove { color: rgb(24, 18, 40); background-color: var(--tangerine); }
+.pouch-chip.deep { color: rgb(24, 18, 40); background-color: rgb(140, 242, 255); }
+.hud-radar { width: 210px; }
+.radar { width: 210px; height: 210px; flex-shrink: 0; border-radius: 105px; background-color: rgba(20, 16, 36, 0.92); border-width: 3px; border-color: rgba(36,198,183,0.5); }
+/* the minimap says what its dots are (eval18: "an unlabeled cloud of coloured dots") */
+.radar-legend { flex-direction: row; flex-wrap: wrap; justify-content: center; margin-top: 4px; padding: 2px 6px; border-radius: 10px; background-color: var(--plate); }
+.legend-item { flex-direction: row; align-items: center; margin: 1px 5px; }
+.legend-dot { width: 9px; height: 9px; border-radius: 5px; margin-right: 4px; border-width: 1px; border-color: rgba(255, 255, 255, 0.7); }
+.legend-text { font-size: 13px; color: var(--cream); margin: 0; padding: 0; }
+/* scanner news ("a curio is nearby") lives with the minimap that shows it, on a solid plate: centre-screen it
+   faded into the purple rock and was missed (eval18 d1_s016) */
+.radar-news { max-width: 300px; margin-bottom: 10px; font-size: 17px; white-space: normal; background-color: var(--panel); border-radius: 12px; padding: 5px 12px; border-left-width: 6px; -unity-font-style: bold; }
+.home-row { align-self: stretch; flex-direction: row; justify-content: center; align-items: center; background-color: var(--plate); border-radius: 10px; padding: 2px 10px; margin-top: 4px; }
+.home-row .hud-label { background-color: rgba(0, 0, 0, 0); margin: 0; padding: 0; }
 .crosshair { position: absolute; width: 22px; height: 22px; left: 50%; top: 50%; translate: -11px -11px; }
 .blip-pin { width: 2px; }
 .blip-dot { position: absolute; bottom: -4px; left: -3px; width: 8px; height: 8px; border-radius: 4px; border-width: 1px; border-color: rgba(24, 18, 40, 0.8); }
-.blip-label { font-size: 15px; -unity-font-style: bold; background-color: rgba(24, 18, 40, 0.72); border-radius: 8px; padding: 1px 8px; border-bottom-width: 2px; border-color: rgba(255, 255, 255, 0.35); text-shadow: 1px 1px 0 rgba(0,0,0,0.6); }
-.target-label { position: absolute; left: 50%; top: 50%; translate: -50% 26px; font-size: 18px; -unity-text-align: middle-center; text-shadow: 1px 1px 0 rgba(0,0,0,0.7); background-color: rgba(24, 18, 40, 0.66); border-radius: 10px; padding: 1px 10px; }
-.groove { position: absolute; left: 50%; top: 50%; translate: 26px -30px; font-size: 22px; color: var(--tangerine); text-shadow: 1px 1px 0 rgba(0,0,0,0.7); background-color: rgba(24, 18, 40, 0.7); border-radius: 10px; padding: 0 9px; }
+.blip-label { font-size: 15px; -unity-font-style: bold; background-color: rgba(24, 18, 40, 0.88); border-radius: 8px; padding: 1px 8px; border-bottom-width: 2px; border-color: rgba(255, 255, 255, 0.35); text-shadow: 1px 1px 0 rgba(0,0,0,0.6); }
+.target-label { position: absolute; left: 50%; top: 50%; translate: -50% 26px; font-size: 18px; -unity-text-align: middle-center; text-shadow: 1px 1px 0 rgba(0,0,0,0.7); background-color: rgba(24, 18, 40, 0.88); border-radius: 10px; padding: 1px 10px; }
 .hud-stack { margin-top: 10px; align-items: center; }
 /* floating world text rides a rounded plate (eval16: "give floating text a dark outline or backing plate") */
-.popup { -unity-font-style: bold; -unity-text-outline-width: 1px; -unity-text-outline-color: rgba(22, 14, 38, 0.95); text-shadow: 2px 3px 0 rgba(0,0,0,0.5); background-color: rgba(24, 18, 40, 0.8); border-radius: 14px; padding: 1px 14px; }
+.popup { -unity-font-style: bold; -unity-text-outline-width: 1px; -unity-text-outline-color: rgba(22, 14, 38, 0.95); text-shadow: 2px 3px 0 rgba(0,0,0,0.5); background-color: var(--plate); border-radius: 14px; padding: 1px 14px; }
 /* HOME / SPROUT-1 world markers: the arrow outlined, the name on a chip */
 .marker-arrow { -unity-text-outline-width: 1px; -unity-text-outline-color: rgba(22, 14, 38, 0.9); }
-.marker-chip { font-size: 15px; -unity-font-style: bold; color: var(--cream); background-color: rgba(24, 18, 40, 0.8); border-radius: 8px; padding: 1px 8px; margin-top: -2px; }
-.callout { font-size: 22px; -unity-text-align: middle-center; background-color: rgba(24, 18, 40, 0.84); border-radius: 12px; padding: 4px 18px; margin-bottom: 6px; text-shadow: 1px 1px 0 rgba(0,0,0,0.5); }
-.alert { margin-bottom: 6px; background-color: rgba(200, 40, 70, 0.92); border-radius: 16px; padding: 10px 22px; font-size: 24px; -unity-text-align: middle-center; }
+.marker-chip { font-size: 15px; -unity-font-style: bold; color: var(--cream); background-color: var(--plate); border-radius: 8px; padding: 1px 8px; margin-top: -2px; }
+/* centre lines are for real news only (a jackpot, a milestone, a bank trip), on a solid plate edged in their colour */
+.callout { font-size: 24px; -unity-text-align: middle-center; background-color: rgba(24, 18, 40, 0.96); border-radius: 12px; border-width: 2px; padding: 4px 18px; margin-bottom: 6px; text-shadow: 1px 1px 0 rgba(0,0,0,0.5); }
+.alert { margin-bottom: 6px; background-color: rgb(200, 40, 70); border-radius: 16px; padding: 10px 22px; font-size: 24px; -unity-text-align: middle-center; }
 .prompt { position: absolute; bottom: 120px; left: 50%; translate: -50% 0; background-color: var(--panel); border-radius: 14px; padding: 8px 18px; font-size: 22px; }
-.subtitle { position: absolute; top: 132px; left: 12px; width: 468px; -unity-text-align: middle-left; font-size: 18px; background-color: rgba(18, 12, 30, 0.72); border-radius: 12px; padding: 6px 14px; }
+/* Clover's line flows under the request card in the top-left zone (it was pinned at 132 px and butted against the
+   card, eval18 04_on_pad, d1_s011) */
+.subtitle { width: 100%; margin-top: 10px; -unity-text-align: middle-left; font-size: 18px; background-color: var(--panel); border-radius: 14px; padding: 6px 14px; border-width: 2px; border-color: rgba(255, 255, 255, 0.08); }
+/* the controls card sits in the bottom-left zone, above the minimap */
+.hud-hints { width: 300px; margin-bottom: 10px; white-space: normal; background-color: var(--panel); border-radius: 12px; padding: 8px 12px; }
 .vignette { position: absolute; left: 0; top: 0; right: 0; bottom: 0; }
 
 /* ── touch controls ─────────────────────────────── */
@@ -187,7 +224,7 @@
 .menu-panel { width: 440px; align-items: stretch; }
 
 .hub-side { position: absolute; top: 98px; bottom: 116px; width: 318px; }
-.today-pill { position: absolute; top: 98px; left: 14px; max-width: 318px; background-color: rgba(30, 23, 50, 0.86); border-radius: 14px; padding: 7px 14px 9px 12px; border-width: 2px; border-color: rgba(255,255,255,0.08); }
+.today-pill { position: absolute; top: 98px; left: 14px; max-width: 318px; background-color: var(--panel); border-radius: 14px; padding: 7px 14px 9px 12px; border-width: 2px; border-color: rgba(255,255,255,0.08); }
 .plan-cols { align-items: flex-start; }
 .plan-col { flex-grow: 1; flex-basis: 0; margin: 0 8px; }
 .plan-foot { justify-content: center; margin-top: 12px; }
@@ -229,8 +266,11 @@
 .station-panel { position: absolute; top: 98px; bottom: 116px; right: 14px; width: 54%; max-width: 980px; padding: 14px 16px 10px 18px; }
 .modal-head { margin-bottom: 4px; }
 .tabs { margin: 2px 0 8px 0; flex-wrap: wrap; }
-.modal-backdrop { position: absolute; left: 0; top: 0; right: 0; bottom: 0; background-color: rgba(10, 6, 20, 0.55); align-items: center; justify-content: center; }
+.modal-backdrop { position: absolute; left: 0; top: 0; right: 0; bottom: 0; background-color: rgba(10, 6, 20, 0.66); align-items: center; justify-content: center; }
 .modal { width: 92%; max-width: 980px; max-height: 88%; }
+/* a modal's last row: centred, clear of the cards above and of the panel's own edge (eval18 01c_new_game) */
+.modal-foot { flex-direction: row; justify-content: center; margin-top: 12px; flex-shrink: 0; }
+.modal-foot .btn { min-width: 220px; margin: 0 6px; }
 .scroll { flex-grow: 1; flex-shrink: 1; }
 /* skinned scrollbars: a slim gold thumb on a faint track, no arrow buttons */
 .unity-scroll-view .unity-scroller--vertical { width: 10px; margin-left: 6px; border-width: 0; background-color: rgba(0, 0, 0, 0); }
@@ -256,12 +296,14 @@
 .menu-col { width: 360px; margin-top: 10px; }
 
 /* ── shift events + curios ── */
-.event-banner { margin-bottom: 6px; min-width: 380px; max-width: 560px; align-items: center; background-color: rgba(24, 18, 40, 0.86); border-radius: 16px; padding: 8px 22px 10px 22px; border-width: 2px; border-color: var(--tangerine); }
-.event-banner.hot { border-color: rgb(255, 107, 122); background-color: rgba(60, 20, 40, 0.88); }
+.event-banner { margin-bottom: 6px; min-width: 380px; max-width: 560px; align-items: center; background-color: rgba(24, 18, 40, 0.96); border-radius: 16px; padding: 8px 22px 10px 22px; border-width: 2px; border-color: var(--tangerine); }
+.event-banner.hot { border-color: rgb(255, 107, 122); background-color: rgba(60, 20, 40, 0.96); }
 .event-title { font-size: 28px; color: var(--tangerine); -unity-text-align: middle-center; text-shadow: 2px 2px 0 rgba(0,0,0,0.5); }
 .event-sub { font-size: 17px; color: var(--cream); -unity-text-align: middle-center; white-space: normal; }
-.event-rail { position: absolute; right: 16px; top: 34%; width: 270px; align-items: flex-start; background-color: rgba(24, 18, 40, 0.86); border-radius: 14px; padding: 8px 14px 10px 14px; border-left-width: 6px; border-color: var(--tangerine); }
-.event-rail.hot { border-color: rgb(255, 107, 122); background-color: rgba(60, 20, 40, 0.88); }
+/* the event card docks in the top-right zone, under the toasts (Hud sets its top each frame); at 34% height it
+   floated mid-screen on its own */
+.event-rail { position: absolute; right: 14px; top: 14px; width: 300px; align-items: flex-start; background-color: rgba(24, 18, 40, 0.96); border-radius: 14px; padding: 8px 14px 10px 14px; border-left-width: 6px; border-color: var(--tangerine); }
+.event-rail.hot { border-color: rgb(255, 107, 122); background-color: rgba(60, 20, 40, 0.96); }
 .event-rail.fresh { width: 330px; border-left-width: 10px; border-top-width: 2px; border-right-width: 2px; border-bottom-width: 2px; }
 .event-rail.fresh .event-rail-title { font-size: 23px; }
 .event-rail-title { font-size: 20px; color: var(--tangerine); margin: 0; text-shadow: 1px 1px 0 rgba(0,0,0,0.5); }
@@ -269,11 +311,11 @@
 .shelter-chip { margin-top: 6px; border-radius: 10px; padding: 2px 14px; font-size: 15px; color: rgb(20, 16, 32); }
 .shelter-chip.safe { background-color: rgb(110, 224, 160); }
 .shelter-chip.exposed { background-color: rgb(255, 120, 134); }
-.curio-label { position: absolute; width: 140px; -unity-text-align: middle-center; font-size: 14px; color: rgb(255, 217, 102); background-color: rgba(24, 18, 40, 0.7); border-radius: 8px; padding: 1px 6px; }
+.curio-label { position: absolute; width: 140px; -unity-text-align: middle-center; font-size: 14px; color: rgb(255, 217, 102); background-color: rgba(24, 18, 40, 0.88); border-radius: 8px; padding: 1px 6px; }
 
 /* ── first-timer coach ── */
-.coach-card { margin-bottom: 6px; max-width: 620px; align-items: center; background-color: rgba(24, 18, 40, 0.86); border-radius: 14px; padding: 8px 16px; border-width: 2px; border-color: var(--teal); }
-.hub-coach { position: absolute; bottom: 116px; left: 346px; max-width: 460px; align-items: center; background-color: rgba(24, 18, 40, 0.9); border-radius: 14px; padding: 8px 16px; border-width: 2px; border-color: var(--teal); }
+.coach-card { margin-bottom: 6px; max-width: 620px; align-items: center; background-color: rgba(24, 18, 40, 0.96); border-radius: 14px; padding: 8px 16px; border-width: 2px; border-color: var(--teal); }
+.hub-coach { position: absolute; bottom: 116px; left: 346px; max-width: 460px; align-items: center; background-color: var(--panel); border-radius: 14px; padding: 8px 16px; border-width: 2px; border-color: var(--teal); }
 .coach-chip { background-color: var(--teal); color: rgb(20, 16, 32); border-radius: 8px; padding: 1px 8px; margin-right: 10px; font-size: 15px; }
 .coach-text { font-size: 18px; color: var(--cream); white-space: normal; flex-shrink: 1; }
 .station-btn.coach { border-color: var(--teal); border-width: 3px; }

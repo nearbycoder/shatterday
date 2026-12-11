@@ -439,8 +439,8 @@ namespace Shatterday.Game
                 using (Shatterday.Core.Telemetry.Watch("Land.Audio"))
                 {
                     Sfx.Play("door_hiss");
-                    if (session.S.day == 1) Sfx.Say("clover.intro", true);
-                    else if (UnityEngine.Random.value < 0.45f) Sfx.Say("grumble.land");
+                    // day 1: Clover's hello waits for the first ore (the HUD says it, pass 86: one thing at a time)
+                    if (session.S.day > 1 && UnityEngine.Random.value < 0.45f) Sfx.Say("grumble.land");
                 }
             }
         }
