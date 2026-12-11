@@ -576,7 +576,7 @@ Eight passes, run in parallel on three shared Unity slots. The target is still a
 | 100 | Inside the rock: the cutaway as a diorama slice (a solid banded section cap with a crisp outline), lit tunnel walls with veins, no speckled void, the stray grid mesh gone |
 | 101 | Effects with a shape language: toon smoke and dust instead of spheres, stretched sparks and impact flashes, a ground-hugging scan wave, a cannon shell with a trail |
 | 102 | The Grumble's finish and its shrink: each crack takes a big visible piece from the hub view, front-loaded cracks and a dawn beat, a smooth sculpted face, a glowing-core finale, a detailed Turnip |
-| 103 | A calm HUD, short reports, an honest hub: one toast lane, a small minimap, cracks as the only progress metric, a three-line report over the cracked Grumble, panels sized to content, Mossby in view, real-feat achievements, no first-hub-frame stall |
+| 103 | A calm HUD, short reports and an honest hub: one toast lane; cracks are the only progress metric (the "% gone" readout is gone); the shift report is a four-tile card beside the cracked Grumble, with Details on demand; Mossby in view; 17 grind achievements retired; AudioManager.FinishWarm before the first hub frame (stall not yet proven fixed). HUD cover 15.9% to 11.5% |
 | 104 | Stakes and the first shift: casual and novice finishing near the deadline, bonks and sun that cost visible ore and air, a strong day 1, air and pouch both mattering, a morning choice that stays alive |
 | 105 | Events and places: a different landing site each day, two or three new events by day 10, the satellite seen falling, a hard request tier, the bot coping with all of it |
 
