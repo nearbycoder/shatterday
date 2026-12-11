@@ -296,22 +296,26 @@ Shader "Shatterday/Toon"
                 // terrain seen from inside (the camera drops culling while it cuts a window or sits near a wall):
                 // the far side of the shell is drawn as a solid cross-section of rock, so the stars never show
                 // through the walls of a cut-away and a lens in a wall sees rock, not the sky behind it
+                half capK = 0.0h;
                 if (_Cutaway > 0.5h && !IS_FRONT_VFACE(isFront, true, false))
                 {
-                    // the section is the rock's own colour, darker and grained, with a lit rim where the cut ends
-                    // (a flat dark purple read as "half the screen empty void", eval11 d5_s059 / d4_s050)
-                    half grain = 0.8h + 0.32h * (half)VNoise(i.positionWS * 0.9) + 0.1h * (half)VNoise(i.positionWS * 3.1);
-                    half3 rockc = _BaseColor.rgb * i.color.rgb * 0.46h * grain;
-                    half3 capc = lerp(rockc, rockc * 1.7h + half3(0.1h, 0.07h, 0.04h), cutRim);
                     // the finale's molten core: veined and uneven, hottest in the seams (a flat orange read as
                     // "large flat, unlit orange planes")
                     if (_CapGlow.a > 0.001h)
                     {
+                        half grain = 0.8h + 0.32h * (half)VNoise(i.positionWS * 0.9) + 0.1h * (half)VNoise(i.positionWS * 3.1);
+                        half3 rockc = _BaseColor.rgb * i.color.rgb * 0.46h * grain;
+                        half3 capc = lerp(rockc, rockc * 1.7h + half3(0.1h, 0.07h, 0.04h), cutRim);
                         half vein = VNoise(i.positionWS * 0.35);
                         half hot = smoothstep(0.35h, 0.75h, vein) * 0.8h + 0.2h * VNoise(i.positionWS * 1.3);
                         capc += _CapGlow.rgb * lerp(0.25h, 1.4h, hot) + half3(0.25h, 0.18h, 0.08h) * hot * hot;
+                        return half4(ApplyDepthFog(capc, i.positionWS), 1);
                     }
-                    return half4(ApplyDepthFog(capc, i.positionWS), 1);
+                    // In play the section is the rock itself: turned to face the lens, it runs through the same lit,
+                    // grained, layered shading as any wall below, a shade darker so it still reads as cut. (Its own flat
+                    // colour at 46% filled half of eval18's d3_s050 with "huge flat blue untextured planes".)
+                    i.normalWS = -i.normalWS;
+                    capK = 1.0h;
                 }
                 half far = saturate((distance(i.positionWS, _WorldSpaceCameraPos) - 30.0) / 70.0);
                 // (0.42 smeared the far terminator into watercolour, eval16 "smeary"; 0.3 still hides per-facet flips)
@@ -529,6 +533,8 @@ Shader "Shatterday/Toon"
                 col += Pulses(i.positionWS, oreMask) * saturate(_RockDetail + oreMask);
 
                 // clean, softly lit rim where the tunnel cut-away opens the rock
+                // (a cut section a shade darker than the walls round it, so it reads as cut, not as more tunnel)
+                col *= lerp(1.0h, 0.8h, capK);
                 col = lerp(col, col * 0.6h + half3(0.95h, 0.75h, 0.5h) * 0.35h, cutRim * 0.7h);
 
                 col = MixFog(col, i.fog);

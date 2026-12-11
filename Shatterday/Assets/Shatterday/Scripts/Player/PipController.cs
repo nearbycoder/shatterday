@@ -37,6 +37,8 @@ namespace Shatterday.Player
         public PlayerInput input;
         public bool controlsEnabled = true;
         public bool faceAim;
+        ThirdPersonCamera _rig;
+        bool _rigLooked;
 
         Rigidbody _rb;
         CapsuleCollider _col;
@@ -195,7 +197,19 @@ namespace Shatterday.Player
 
             // orientation: stand on the surface; face movement or aim
             Vector3 face;
-            if (faceAim && cameraTransform != null) face = Vector3.ProjectOnPlane(cameraTransform.forward, Up);
+            if (faceAim && cameraTransform != null)
+            {
+                face = Vector3.ProjectOnPlane(cameraTransform.forward, Up);
+                // turn to the spot the tool is working (under the crosshair, ahead and to the right of Pip), not just
+                // along the lens: from over the shoulder Pip then works three-quarters on, not a white back (eval18)
+                if (!_rigLooked) { _rig = cameraTransform.GetComponent<ThirdPersonCamera>(); _rigLooked = true; }
+                if (_rig && _rig.HasAimPoint)
+                {
+                    var to = Vector3.ProjectOnPlane(_rig.AimPoint - _rb.position, Up);
+                    if (to.sqrMagnitude > 0.36f && face.sqrMagnitude > 1e-4f)
+                        face = Vector3.RotateTowards(face.normalized, to.normalized, 40f * Mathf.Deg2Rad, 0f);
+                }
+            }
             else if (vPlanar.sqrMagnitude > 0.25f) face = vPlanar;
             else face = Vector3.ProjectOnPlane(transform.forward, Up);
             if (face.sqrMagnitude < 0.0001f) face = Vector3.ProjectOnPlane(transform.up, Up);
