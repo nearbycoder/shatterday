@@ -64,6 +64,7 @@ After v1.0.0 the goal moved up: the game should look, run and feel like a top-ti
 | eval17 | 75 | **74.5** | 20.0 | 15.0 | 15.0 | 15.0 | 3.5 | 6.0 |
 | eval18 | 81 | **75.3** | 20.0 | 15.0 | 15.0 | 15.0 | 3.0 | 7.3 |
 | eval19 | 88 | **75.4** | 20.0 | 15.0 | 15.0 | 15.0 | 3.5 | 6.9 |
+| eval20 | 97 | **74.7** | 18.8 | 15.0 | 15.0 | 15.0 | 4.0 | 6.9 |
 
 \* eval8: an outside ffmpeg job at 900% CPU during the bot run. † eval11: hitch bursts that a re-run reproduced (pass 53). ‡ eval12: 27 hitches in five bursts, with an outside Chromium at about 1000% CPU and no memory stalls in vmstat.
 
@@ -224,6 +225,31 @@ Then the brief changed: "Do 10 more rounds of performance and quality optimizing
 - **There is a cliff after the drill** (the laser costs $15,000).
 - **Nothing is at stake:** being caught in an event "has no visible cost".
 - **Numbers contradict each other:** the hub's "+416 m³ yesterday" against the report's "Rock dug by Pip 161 m³", and 110 units brought home against 55 banked.
+
+## What eval20 said (after pass 97)
+
+−0.7. Block S (89–97, nine parallel passes) moved the visual critic from 4.9 to 5.0 and left the fun critic at 6.3; one 221 ms stall on the very first hub frame cost 1.2 automated points. The target is still 80.
+
+**The automated half, 63.8 of 65:** 4.96 ms average frame (eval19 4.32: the nine passes together cost about 0.6 ms), 8.4 ms p99, one hitch (the first hub frame, 214 ms of main-thread work), 0 garbage collections, 0 errors. The bot finished all five requests, one of each kind (geode, curio, satellite race, a 16.5 m curio dive, riding out the shower), with no blackouts; it now takes the dive when it didn't do a curio job the day before. The sim: balanced 72, casual 80, novice 80, greedy 71, coached 76, Tough 85.
+
+**Visual critic: 4.9 → 5.0** (lighting 5, materials 4, characters 6, effects 5 (up from 4), ui 6, composition 4, world 5).
+- **Rock still has no material read:** smooth pastel lumps with blurry blotches, and dug walls are flat brown planes with soft smudges. Pass 91 removed the facets eval19 disliked; the critic now wants grain, strata and crisp cel bands.
+- **The camera is still buried:** inside rock in d3_s053, the pad's black-and-yellow plinth filling a third of d5_s077, the Teacup cut by the near plane, near cliffs covering a side.
+- **Events off screen:** the sneeze's sun behind the top panel, the satellite peeking under the HUD and not in frame once landed, "GEODE JACKPOT!" with no geode in view.
+- **Underground and cutaway views** read as abstract slabs in purple noise; a stray grid mesh in d4_s067.
+- **Effects lack a shape language:** cotton-ball spheres for dust and smoke, a green capsule for the cannon shot.
+- **The Grumble's finish:** smeary face, blocky eyelids, a flat purple mouth, stepped noisy shard interiors in the finale.
+- **Hub and reports:** panels cut lists mid-row, reports are spreadsheets over a blurred void, Mossby hidden behind the scales, a plain Turnip exterior.
+
+**Fun critic: 6.3 → 6.3** (clarity 7, up from 6; core feel 6, rewards 6, down from 7; progression 6, variety 6, onboarding 7, retention 6).
+- **The Grumble doesn't visibly shrink:** 0.32% gone after five days; the new "% gone" readout works against the cracks. Drop it and make each crack take a big visible piece.
+- **No stakes:** every profile wins (casual and novice on day 80), 0 bonks, no sun air lost, events solved by standing in a hole.
+- **Day 1 is the weakest shift:** 70 s at 11/120 on plain rock, "Starjam: too hard!", a 36 s reward gap.
+- **Underground reads poorly** in a fifth of play (cutPct 20%), and close pulls hide the dig face.
+- **The pouch, not air, ends almost every shift.**
+- **Thin variety:** three event types, all seen by day 4; the satellite never seen falling; every shift starts at the same pad.
+- **Numbers pile up:** four progress metrics in the hub bar, a 12-line report, money inflating to millions.
+- **The morning choice goes flat** while money piles up; cheap achievements pad the rewards.
 
 ## What eval19 said (after pass 88)
 
