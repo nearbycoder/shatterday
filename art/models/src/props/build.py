@@ -527,7 +527,7 @@ def build(src):
 
 def main(args):
     srcs = []
-    for folder in ["Tools", "Vehicles", "Ores", "Station", "Buddies", "Poppers", "Cannons", "World", "Curios"]:
+    for folder in ["Tools", "Vehicles", "Ores", "Station", "Hub", "Buddies", "Poppers", "Cannons", "World", "Curios"]:
         d = os.path.join(HERE, folder)
         if not os.path.isdir(d):
             continue
@@ -556,7 +556,7 @@ if __name__ == "__main__" and sys.argv[1:] == ["--md"]:
 
 
 # ---------------------------------------------------------------- PROPS.md
-ORDER = ["Tools", "Vehicles", "Ores", "Station", "Buddies", "Poppers", "Cannons", "World", "Curios"]
+ORDER = ["Tools", "Vehicles", "Ores", "Station", "Hub", "Buddies", "Poppers", "Cannons", "World", "Curios"]
 
 
 def write_props_md(path=os.path.join(REPO, "art", "models", "PROPS.md")):

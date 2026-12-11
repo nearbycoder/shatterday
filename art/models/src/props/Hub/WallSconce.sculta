@@ -1,0 +1,12 @@
+#@ {"budget": 1200, "kind": "wall", "require": ["Plate", "Shade", "Bulb"],
+#@  "notes": "Turnip-room wall sconce: a brass back plate and curled arm holding a fluted frosted-glass tulip shade with a warm bulb inside and a brass cup and finial. Wall at y=0 behind it; front +Y, up +Z. Replaces the flat yellow ovals (pass 97)."}
+# Wall sconce. Front = +Y (into the room), up = +Z, wall plane at y = 0.
+_plate = cyl(0.075, 0.03, segs=12, axis=y, at=(0, 0.015, 0)) | bevel(all, 0.008)
+_arm = tube([(0, 0.02, -0.02), (0, 0.09, -0.05), (0, 0.17, -0.01), (0, 0.19, 0.05)], r=0.014)
+_cup = cone(0.045, 0.06, 0.04, segs=12) | move(0, 0.19, 0.05)
+_finial = sphere(0.018, segs=8, rings=4, at=(0, 0.015, -0.085))
+Plate = m_brass(union([_plate, _arm, _cup, _finial, cyl(0.012, 0.05, segs=6, at=(0, 0.015, -0.06))]))
+# fluted tulip: a thin ring profile revolved, scalloped by eight shallow cuts
+_tulip = revolve([(0.05, 0.0), (0.085, 0.04), (0.118, 0.12), (0.128, 0.17), (0.118, 0.175), (0.108, 0.125), (0.075, 0.045), (0.042, 0.008)], segs=24)
+Shade = mat(_tulip | move(0, 0.19, 0.085), "ShadeGlass", color=(1.0, 0.9, 0.72), emissive=(1.0, 0.62, 0.3), emissive_strength=0.9, roughness=0.4)
+Bulb = m_glowwarm(sphere(0.045, segs=10, rings=6, at=(0, 0.19, 0.15)))

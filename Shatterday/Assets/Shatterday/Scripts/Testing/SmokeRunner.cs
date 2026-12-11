@@ -394,6 +394,7 @@ namespace Shatterday.Testing
             game.Hub.OpenStation("curios");
             yield return Wait(1.8f);
             yield return Shot("18_curio_cabinet");
+            yield return game.Diorama.ProbeCabinetLamp(game.Cam, Log);   // pass 97: the cabinet lamp's cost, lamp on vs off
             game.Hub.CloseModal();
 
             // the ending card + New Game+ (pretend the Grumble just shattered)
