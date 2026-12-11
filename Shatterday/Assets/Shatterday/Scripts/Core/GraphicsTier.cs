@@ -27,18 +27,30 @@ namespace Shatterday.Core
         /// <summary>Multiplier for debris/puff/spark counts.</summary>
         public static float ParticleScale => Effective == 0 ? 0.45f : Effective == 1 ? 0.75f : 1f;
 
+        /// <summary>MSAA samples of the tier's URP asset (High: 2x, pass 89). The tour's and the bot's capture
+        /// textures take it too, so their frames show the edges a player gets.</summary>
+        public static int Msaa => GraphicsSettings.currentRenderPipeline is UniversalRenderPipelineAsset u ? Mathf.Max(1, u.msaaSampleCount) : 1;
+
+        /// <summary>The camera's post anti-aliasing: none where the asset multisamples (MSAA keeps Pip's ears and the
+        /// ink outline whole; SMAA broke the outline into dashes and FXAA only blurred it, eval19 12b_pebble_shower,
+        /// 02b_trade, d1_suit; 4x looked smoother still but cost about twice the frame budget), else FXAA on phones
+        /// and SMAA elsewhere.</summary>
+        public static AntialiasingMode PostAA => Msaa > 1 ? AntialiasingMode.None
+            : Application.isMobilePlatform ? AntialiasingMode.FastApproximateAntialiasing : AntialiasingMode.SubpixelMorphologicalAntiAliasing;
+
         public static void Apply()
         {
             int t = Effective;
             int level = Array.IndexOf(QualitySettings.names, t == 2 ? "PC" : "Mobile");
             if (level >= 0 && QualitySettings.GetQualityLevel() != level) QualitySettings.SetQualityLevel(level, true);
             // never write to the URP assets inside the editor: they are project files there
-            if (Application.isEditor) return;
-            if (GraphicsSettings.currentRenderPipeline is UniversalRenderPipelineAsset urp && t < 2)
+            if (!Application.isEditor && GraphicsSettings.currentRenderPipeline is UniversalRenderPipelineAsset urp && t < 2)
             {
                 urp.renderScale = t == 0 ? 0.65f : 0.8f;
                 urp.shadowDistance = t == 0 ? 28f : 50f;
             }
+            var cam = Camera.main;
+            if (cam && cam.TryGetComponent(out UniversalAdditionalCameraData data)) data.antialiasing = PostAA;
         }
     }
 }

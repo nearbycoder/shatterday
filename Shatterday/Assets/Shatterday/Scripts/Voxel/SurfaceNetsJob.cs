@@ -13,7 +13,9 @@ namespace Shatterday.Voxel
     /// Vertex colour alpha carries the emission mask (glowing ores).
     /// UV0.x = ambient occlusion baked from the density field (caves and tunnels go dark),
     /// UV0.y = material id (the shader picks a surface pattern per material).
-    /// Vertex colour = the plain rock (weathering and wear, no province tint); alpha = the ore glow × ore weight.
+    /// UV1 = fresh-break wear (0 weathered .. 1 just dug) and cavity at about 2.5 m (−1 ridge .. +1 hollow): the
+    /// shader cuts the wear crisp, so a dug hole has a sharp rim and a fresh inside, and darkens the hollows.
+    /// Vertex colour = the plain weathered rock (no province tint, no wear); alpha = the ore glow × ore weight.
     /// UV2 = ore colour (linear) × ore weight, ore weight; UV3 = province fields a and b, convexity (1/m: + ridge,
     /// − crease), depth under the Grumble's first surface (m). The Toon shader thresholds these per pixel, so
     /// veins, province borders and depth bands come out crisp instead of smeared across the facets.
@@ -51,7 +53,7 @@ namespace Shatterday.Voxel
         public NativeList<Color32> colors;
         public NativeList<int> indices;
         public NativeList<float2> uvs;
-        public NativeList<float2> bary;          // UV1: distance to the quad's real edges (the diagonal isn't one)
+        public NativeList<float2> bary;          // UV1: wear, cavity (per corner; the shader cuts them per pixel)
         public NativeList<float4> ores;          // UV2: ore colour (linear) × weight, weight
         public NativeList<float4> fields;        // UV3: province a, province b, convexity, depth
         public NativeList<float4> crystals;      // xyz = local position, w = material id
@@ -63,10 +65,12 @@ namespace Shatterday.Voxel
         public NativeArray<Color32> cellColors;   // rock colour per surface cell (alpha = ore glow × weight)
         public NativeArray<float4> cellOre;       // ore colour × weight, weight (the shader cuts the vein edge per pixel)
         public NativeArray<float4> cellField;     // province a, b, convexity, depth
+        public NativeArray<float2> cellExtra;     // wear (0..1), cavity (−1 ridge .. +1 hollow)
 
-        // how far vertex normals lean from the flat facet toward the smooth surface: chunky facets that still
-        // shade as one rounded form instead of a field of separately lit triangles
-        const float Smooth = 0.74f;
+        // how far vertex normals lean from the flat facet toward the smooth surface: the rock shades as one carved
+        // form, and the triangles no longer show (0.74 left "triangle faceting everywhere", eval19); sharp edges
+        // still keep their facet (Lean)
+        const float Smooth = 0.93f;
 
         byte M(int x, int y, int z)
         {
@@ -169,8 +173,9 @@ namespace Shatterday.Voxel
                 float3 dirc = pc / math.max(rr, 1e-3f);
                 // (exact, per cell: an 8 m lattice was a metre out in places, and spires' ice showed on plain ground)
                 float depth = R > 0f ? AsteroidShape.FaceCarved(AsteroidShape.Depth(pc, rr, R * (1f + AsteroidShape.Lump(dirc, seedOff)), shape) * voxelSize, dirc) : 0f;
-                cellColors[ci] = CellColor(bx, by, bz, mask, g, depth, out var oreW);
+                cellColors[ci] = CellColor(bx, by, bz, mask, g, depth, out var oreW, out float wornF);
                 cellOre[ci] = oreW;
+                cellExtra[ci] = new float2(wornF, Cavity(g));
                 cellField[ci] = new float4(noise.snoise(dirc * 1.25f + 3.1f), noise.snoise(dirc * 1.4f + 11.7f), 0f, depth);
             }
 
@@ -248,14 +253,13 @@ namespace Shatterday.Voxel
                     float3 v00 = cellVerts[i00], v10 = cellVerts[i10], v11 = cellVerts[i11], v01 = cellVerts[i01];
                     float a00 = cellAO[i00], a10 = cellAO[i10], a11 = cellAO[i11], a01 = cellAO[i01];
                     float3 n00 = cellNormals[i00], n10 = cellNormals[i10], n11 = cellNormals[i11], n01 = cellNormals[i01];
+                    float2 e00 = cellExtra[i00], e10 = cellExtra[i10], e11 = cellExtra[i11], e01 = cellExtra[i01];
                     uint h = math.hash(new int3(sx, sy, sz));
-                    // tri 1 (v00 v10 v11): its diagonal v00-v11 is opposite v10, so v10 gets (0,0)
                     float j1 = Jitter(h), j2 = Jitter(h * 747796405u + 2891336453u);
                     // (the facet's brightness jitter rides in the fraction of the material id, not baked into the colour:
                     // the shader keeps it up close and fades it out far away, where it read as a "sponge" of noise)
-                    Tri(v00, v10, v11, a00, a10, a11, n00, n10, n11, new float2(1, 0), new float2(0, 0), new float2(0, 1), mat, JitFrac(j1), dir, k00, k10, k11, o00, o10, o11, f00, f10, f11);
-                    // tri 2 (v00 v11 v01): diagonal v00-v11 is opposite v01
-                    Tri(v00, v11, v01, a00, a11, a01, n00, n11, n01, new float2(1, 0), new float2(0, 1), new float2(0, 0), mat, JitFrac(j2), dir, k00, k11, k01, o00, o11, o01, f00, f11, f01);
+                    Tri(v00, v10, v11, a00, a10, a11, n00, n10, n11, e00, e10, e11, mat, JitFrac(j1), dir, k00, k10, k11, o00, o10, o11, f00, f10, f11);
+                    Tri(v00, v11, v01, a00, a11, a01, n00, n11, n01, e00, e11, e01, mat, JitFrac(j2), dir, k00, k11, k01, o00, o11, o01, f00, f11, f01);
                     // gems: about one exposed ore face in three grows a crystal cluster
                     if (mat >= VoxelMaterials.FirstOre && mat <= VoxelMaterials.LastOre && (h % 3u) == 0u)
                     {
@@ -366,11 +370,12 @@ namespace Shatterday.Voxel
         /// so the shader can cut the vein's edge per pixel: a crisp, rounded vein, neither a voxel square nor the
         /// soft smear of a colour blended across the facets ("watercolour bleed", eval18).
         /// </summary>
-        Color32 CellColor(int bx, int by, int bz, int mask, float3 p, float depth, out float4 oreOut)
+        Color32 CellColor(int bx, int by, int bz, int mask, float3 p, float depth, out float4 oreOut, out float wornOut)
         {
             float3 ore = 0; float oreA = 0; int oreN = 0, solidN = 0; byte rock = 0; float worn = 0;
             bool cut = false;
             oreOut = 0;
+            wornOut = 0;
             for (int k = 0; k < 8; k++)
             {
                 int vx = bx + (k & 1), vy = by + ((k >> 1) & 1), vz = bz + ((k >> 2) & 1);
@@ -403,7 +408,9 @@ namespace Shatterday.Voxel
                                 : depth < 34f ? VoxelMaterials.Bramblerock : depth < 46f ? VoxelMaterials.Sulkstone : VoxelMaterials.Heartshell;
             var rc = palette[rock];
             if (rc.a == 0) rc = Weather(rc, p, size * 0.5f);
-            rc = Broken(rc, cut ? 1f : worn / (255f * math.max(1, solidN)));
+            // freshly broken rock is no longer painted into the corners (that blend made every crater "a soft-edged
+            // dent", eval19): the wear rides in UV1 and the shader cuts the hole's rim crisp
+            wornOut = cut ? 1f : worn / (255f * math.max(1, solidN));
             rc.a = 0;
             if (oreN == 0) return rc;
             float w = oreN == solidN ? 1f : math.smoothstep(0f, 0.7f, oreN / (float)math.max(1, solidN));
@@ -411,22 +418,6 @@ namespace Shatterday.Voxel
             oreOut = new float4(o * w, w);
             rc.a = (byte)math.clamp(oreA / oreN * w, 0f, 255f);
             return rc;
-        }
-
-        /// <summary>
-        /// Freshly broken rock: darker and cooler than the sun-bleached crust, so a crater reads as a hole carved
-        /// into stone at a glance. w is 0 (weathered) .. 1 (just dug). (It used to be "richer": more saturated and
-        /// warm, which on the sandy crust made every crater an orange-brown glow, and from orbit a burn smudge.)
-        /// </summary>
-        static Color32 Broken(Color32 c, float w)
-        {
-            if (w <= 0.004f) return c;
-            float3 col = new float3(c.r, c.g, c.b);
-            float lum = math.dot(col, new float3(0.3f, 0.59f, 0.11f));
-            float3 rich = math.lerp(new float3(lum), col, 0.85f) * new float3(0.58f, 0.56f, 0.68f);
-            col = math.lerp(col, rich, math.smoothstep(0f, 1f, w));
-            col = math.clamp(col, 0f, 255f);
-            return new Color32((byte)col.x, (byte)col.y, (byte)col.z, c.a);
         }
 
         /// <summary>A facet jitter (0.91-1.09) as a fraction 0-0.9 to add to the material id (Toon decodes it).</summary>
@@ -462,6 +453,29 @@ namespace Shatterday.Voxel
         {
             if (math.dot(face, smooth) < 0.2f) return face;     // a sharp edge: keep the facet
             return math.normalize(math.lerp(face, smooth, Smooth));
+        }
+
+        /// <summary>
+        /// How hollow the rock round a surface point is, at about 2.5 m: the share of solid rock in a shell round it.
+        /// −1 on a ridge or a lone knob, 0 on flat ground, +1 down in a crease or the floor of a pit. The shader
+        /// darkens the hollows and lights the ridges with it, so the colour follows the form.
+        /// </summary>
+        float Cavity(float3 p)
+        {
+            float solid = 0f; int n = 0;
+            for (int dz = -1; dz <= 1; dz++)
+            for (int dy = -1; dy <= 1; dy++)
+            for (int dx = -1; dx <= 1; dx++)
+            {
+                if (dx == 0 && dy == 0 && dz == 0) continue;
+                float3 d = math.normalize(new float3(dx, dy, dz));
+                int3 q0 = (int3)math.round(p + d * 1.6f);
+                int3 q1 = (int3)math.round(p + d * 2.9f);
+                solid += D(q0.x, q0.y, q0.z) + D(q1.x, q1.y, q1.z) * 0.8f;
+                n++;
+            }
+            float f = solid / (n * 1.8f * 255f);
+            return math.clamp((f - 0.5f) * 2.6f, -1f, 1f);
         }
 
         /// <summary>

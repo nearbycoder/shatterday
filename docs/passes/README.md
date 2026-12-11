@@ -539,6 +539,22 @@ A first run of this eval was thrown away. Pass 60's first squeezed-text audit me
 | eval9 | 70.2 | 64.2 | 4.5 | 5.4 |
 | eval10 | 71.0 | 64.0 | 4.1 | 6.0 |
 
+## Plan for 89–97 (from eval19)
+
+Nine passes, run in parallel, sharing three Unity slots (at most three editors or players at once) instead of one GPU lock. The target is now an eval of 80.
+
+| Pass | Theme |
+|---|---|
+| 89 | A clean image: 2× MSAA keeps Pip's ears and outline whole (captures too), the rock's straight seams (hard cel-band edges, not shadows) soften within 30 m, a layered storybook sun whose sneeze rays are never cut. The near-rock haze turned out to be the terrain rim and fill lights, not fog (left to 90) |
+| 90 | Light in the deep: a warm lamp on Pip, cooler and darker ambient with depth, ore that lights the rock round it, a rim on Pip, the sun sneeze flooding into tunnels |
+| 91 | Rock and ore that read: dug faces show terracotta rock under the crust with a crisp pale lip; a new rock colour every 5 m below the first 1.2 m, with glowing seams between bands; hollows darker and crests lighter from a 2.5 m cavity the mesher measures; smoother normals (0.74 → 0.93) and no per-facet jitter; ore veins as cut gems set in host rock, crystal clusters glowing along their facet edges; a steel pad plinth with hazard trim (+0.2–0.4 ms). Smooth shading now shows angular shadow-map patches on grazing slopes (sent to 90) |
+| 92 | Pip framed clear of the HUD, no top-down views, no holes: Pip's whole body held inside one tunable safe-zone rect in play and in event beats (99.4% of frames, was 59%), the view held to 40° down (0.1% over, was 2.6%), under rock the boom drops, lifts or shortens before it cuts, and a cut is a section plane just behind Pip instead of a cone porthole; the lander tipped out from under the top panels, a 4° wider lens while digging |
+| 93 | A calm HUD and honest numbers: air, pouch and one goal strip by default, one toast at a time, first-time callouts for multipliers, one live price everywhere, a tidy shift report |
+| 94 | Stakes and choices: novice and casual finish close to the deadline, a projected finish day in the hub, mornings with a real choice, tool tiers that change how you dig, risky deep dives |
+| 95 | Rock that breaks, and events that land: chunky stones that bounce and settle, three-ball dust clouds and a comic star per hit, bigger with each tool tier and a signature per tool, a camera kick on breakthroughs, the dig glow cut to 40%; real pebbles with smoke trails, shadows and craters (60% land in frame); a toy-style satellite wreck that crashes in view, smokes, sparks and throws parts, its salvage glowing on the crater rim; no event kind repeats within three days |
+| 96 | The Grumble shrinks and shatters: the whole Grumble sits in the hub dome (315 m out), so each crack's chunk shows on its outline; a 27-crack ladder (first five thresholds unchanged) so a chunk comes every 3–4 days at most; one crack-and-chunk vocabulary ("Crack 1 of 27: a chunk broke off!"); sockets, lit brows, frown lines and a crevice mouth with fangs instead of ink; a zoomed wince beat per crack; an ending where shards fly metres apart with gold light in the gaps, and a happy-pebble portrait on the win card. Sim unchanged |
+| 97 | A crafted hub room that keeps the score: modelled lamps, jars, pegboard, monitor and rebuilt stations; painted pictures (a WANTED poster of the Grumble, a travel poster); crisp TRADE and PIP signs; a calendar that gains an X a day, sprouts that bud and bloom, a trophy shelf with one Grumble chunk per crack, rosettes for awards, ROUND 2 bunting in New Game+; Pip turned to the camera in every station close-up; a lit curio cabinet. Pip in the overview is still the same size |
+
 ## Plan for 82–88 (from eval18)
 
 Seven passes, run in parallel as in block Q.

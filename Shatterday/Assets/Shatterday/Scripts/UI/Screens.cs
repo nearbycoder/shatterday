@@ -465,7 +465,7 @@ namespace Shatterday.UI
                 game.HubCam.screenOffset = new Vector3(34f, -1f, 0f);
                 Sfx.Music("victory_festival");
                 Text("SHATTERED!", "h1 gold", _panel, true);
-                Portrait("UI/portrait_grumble");
+                Portrait("UI/portrait_pebble");
                 Para("The Big Grumble is just a pebble now — a tiny, happy one. It rides down to Hollyhock in Pip's pocket, " +
                      "and on Shatterday the whole garden throws a flower festival instead of hiding in the cellar.");
                 Stats(s, Mathf.Min(s.day - 1, S.Data.days));

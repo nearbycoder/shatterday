@@ -64,7 +64,7 @@ namespace Shatterday.UI
             var oRow = El("row", c2);
             _odo = Text("", "stat-title grow", oRow, true);
             _odoPct = Text("", "stat-pct", oRow, true);
-            // the headline goal: the Grumble's 14 cracks, one pip each, the next one filling as you dig
+            // the headline goal: the Grumble's cracks, one pip each, the next one filling as you dig
             var pips = El("crack-pips", c2);
             _crackPips = new VisualElement[Shatterday.Visual.GrumbleCracks.Thresholds.Length];
             _crackFill = new VisualElement[_crackPips.Length];
@@ -239,7 +239,7 @@ namespace Shatterday.UI
             var th = Shatterday.Visual.GrumbleCracks.Thresholds;
             float dd = S.Destroyed01;
             int stage = Shatterday.Visual.GrumbleCracks.StageFor(dd);
-            _odo.text = stage >= th.Length ? "All 14 cracks!" : $"{stage} of {th.Length} cracks";
+            _odo.text = stage >= th.Length ? $"All {th.Length} cracks!" : $"{stage} of {th.Length} cracks";
             _odoPct.text = (dd * 100f < 0.0005f ? "0%" : Pct(Mathf.Clamp(dd * 100f, 0f, 100f))) + " gone";
             for (int i = 0; i < _crackPips.Length; i++)
             {

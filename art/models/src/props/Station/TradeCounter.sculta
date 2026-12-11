@@ -1,7 +1,8 @@
 #@ {"budget": 3600, "kind": "ground", "allow_offcentre": true, "require": ["Counter", "CounterTop", "GemScale", "Screen", "ScreenGlow"],
 #@  "locators": {"MossbySpot": {"at": [0, -0.9, 0], "yaw": 0}, "CustomerSpot": {"at": [0, 1.1, 0], "yaw": 180},
-#@               "ScaleTray": {"at": [-0.62, 0.05, 1.32]}},
-#@  "notes": "Moss & Mole Trading Post counter: moss body with leaf panels in wood frames, turned corner posts with brass caps, a wood top with a dark lip, a TRADE sign on posts. On top: brass gem scale, price screen, ore basket, bell, coin stacks, a candy jar of gems and Mossby's ledger. Ore sacks and a crate at the end. Customer (Pip) side = +Z, Mossby stands behind (-Z). Parts are grouped by material."}
+#@               "ScaleTray": {"at": [-0.62, 0.05, 1.32]},
+#@               "SignFace": {"at": [0, -0.347, 1.85], "yaw": 0}, "ScreenFace": {"at": [0.6, 0.147, 1.48], "yaw": 0}},
+#@  "notes": "Moss & Mole Trading Post counter: moss body with leaf panels in wood frames, turned corner posts with brass caps, a wood top with a dark lip, a TRADE sign on posts (its lettering is SDF text at SignFace, pass 97). On top: brass gem scale, price screen (the price board picture sits at ScreenFace), ore basket, bell, coin stacks, a candy jar of gems and Mossby's ledger. Ore sacks and a crate at the end. Customer (Pip) side = +Z, Mossby stands behind (-Z). Parts are grouped by material."}
 # Mossby's trade counter. Front (customer side) = +Y, up = +Z.
 Counter = m_moss(box(2.4, 0.8, 1.0, at=(0, 0, 0.5)) | bevel(vertical, 0.08))
 Panels = m_leaf([box(0.6, 0.04, 0.56, at=(-0.75 + 0.75 * i, 0.405, 0.52)) | bevel(all, 0.015) for i in range(3)])
@@ -27,8 +28,8 @@ _bell = sphere(0.06, segs=8, rings=4, at=(1.05, 0.3, 1.12)) | cut(box(0.2, 0.2, 
 GemScale = m_brass(union([_sbase, _post, _beam, _bell]) | add(_pans) | add(_hang) | add(_caps) | add(_coins))
 ScaleGems = ore([crystal(0.03, 0.03, -0.92, 0.05, 1.37, 0, 20), crystal(0.025, 0.025, -0.88, 0.02, 1.37, -15, -10)], "Ore_DisplayTeal", 0.30, 0.95, 0.85, 1.5)
 # screen (right), facing the customer
-Screen = m_dark(union([box(0.62, 0.06, 0.44) | bevel(all, 0.03) | rot(-8, 0, 0) | move(0.6, 0.1, 1.48), cyl(0.03, 0.2, segs=6, at=(0.6, 0.06, 1.2)), box(0.26, 0.16, 0.03, at=(0.6, 0.06, 1.115))]))
-ScreenGlow = m_screen(box(0.52, 0.02, 0.34, at=(0, 0.035, 0)) | rot(-8, 0, 0) | move(0.6, 0.1, 1.48))
+Screen = m_dark(union([box(0.62, 0.06, 0.44) | bevel(all, 0.03) | move(0.6, 0.1, 1.48), cyl(0.03, 0.2, segs=6, at=(0.6, 0.06, 1.2)), box(0.26, 0.16, 0.03, at=(0.6, 0.06, 1.115))]))
+ScreenGlow = m_screen(box(0.52, 0.02, 0.34, at=(0, 0.035, 0)) | move(0.6, 0.1, 1.48))
 # ore basket, candy jar of gems, ore poking out of the sacks
 OreBasket = m_wood(cyl(0.22, 0.16, segs=8, at=(0.05, 0.25, 1.18)) | cut(cyl(0.19, 0.2, segs=8, at=(0.05, 0.25, 1.24))))
 _bgems = [crystal(0.035, 0.04, 0.05 + 0.08 * cos(2 * pi * i / 4), 0.25 + 0.08 * sin(2 * pi * i / 4), 1.13, 12 * (i % 2), -15 + 10 * i) for i in range(4)]
@@ -36,11 +37,10 @@ _jgems = [crystal(0.03, 0.035, -1.08 + 0.05 * (i % 2), -0.2 + 0.04 * floor(i / 2
 _sgems = [crystal(0.04, 0.05, 1.42 + 0.36 * i, 0.62, 0.3 - 0.04 * i, 35 - 70 * i, 20) for i in range(2)]
 BasketGems = ore(union(_bgems) | add(_jgems) | add(_sgems), "Ore_DisplayPink", 1.0, 0.55, 0.75, 1.5)
 CandyJar = m_glass(cyl(0.1, 0.2, segs=8, at=(-1.06, -0.2, 1.2)))
-# cream: sign lettering, ledger pages, jar lid, sack ties
-_text = text3d("TRADE", height=0.13, depth=0.02) | rot(90, 0, 0) | rot(0, 0, 180) | move(0.25, -0.355, 1.79)
+# cream: ledger pages, jar lid, sack ties (the sign's lettering is SDF text now: text3d read as blocky, eval19)
 _pages = [box(0.17, 0.25, 0.02) | rot(0, 6 * (2 * i - 1), 0) | move(-0.05 + 0.09 * (2 * i - 1), -0.27, 1.135) for i in range(2)]
 _ties = [cyl(0.075, 0.04, segs=8, at=(1.5 + 0.2 * i, 0.5, 0.43 - 0.06 * i)) for i in range(2)]
-Lettering = m_cream(union([_text, cyl(0.105, 0.04, segs=8, at=(-1.06, -0.2, 1.31))]) | add(_pages) | add(_ties))
+Lettering = m_cream(union([cyl(0.105, 0.04, segs=8, at=(-1.06, -0.2, 1.31))]) | add(_pages) | add(_ties))
 Sign = m_tangerine(box(0.9, 0.06, 0.22, at=(0, -0.38, 1.85)) | bevel(all, 0.03))
 # two burlap ore sacks slumped at the customer end
 _sacks = [sphere(1, segs=10, rings=6) | scale(0.27 - 0.03 * i, 0.24, 0.24 - 0.03 * i) | move(1.5 + 0.2 * i, 0.5, 0.2 - 0.03 * i) for i in range(2)]

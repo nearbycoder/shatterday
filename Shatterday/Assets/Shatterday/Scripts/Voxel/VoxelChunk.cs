@@ -29,6 +29,7 @@ namespace Shatterday.Voxel
         public NativeArray<Color32> CellColors;
         public NativeArray<float4> CellOre;
         public NativeArray<float4> CellField;
+        public NativeArray<float2> CellExtra;
         public int CrystalVersion { get; private set; }
 
         MeshFilter _mf;
@@ -70,6 +71,7 @@ namespace Shatterday.Voxel
             CellColors = new NativeArray<Color32>(cells, Allocator.Persistent);
             CellOre = new NativeArray<float4>(cells, Allocator.Persistent);
             CellField = new NativeArray<float4>(cells, Allocator.Persistent);
+            CellExtra = new NativeArray<float2>(cells, Allocator.Persistent);
         }
 
         /// <summary>Uploads the job output. Returns true if a collider bake is needed.</summary>
@@ -128,6 +130,7 @@ namespace Shatterday.Voxel
             if (CellColors.IsCreated) CellColors.Dispose();
             if (CellOre.IsCreated) CellOre.Dispose();
             if (CellField.IsCreated) CellField.Dispose();
+            if (CellExtra.IsCreated) CellExtra.Dispose();
         }
 
         public bool HasCrystals => Crystals.IsCreated && Crystals.Length > 0 && _hasGeometry;

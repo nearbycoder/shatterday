@@ -39,6 +39,7 @@ namespace Shatterday.Testing
             yield return Wait(2f);
             var game = GameRoot.I;
             yield return Grumble(game, Path.Combine(_out, "portrait_grumble.png"));
+            yield return Pebble(Path.Combine(_out, "portrait_pebble.png"));
 
             // ── characters: posed alone far from the asteroid, lit three-quarter by the real sun ──
             yield return Character("Pip", "portrait_pip.png", new Color(0.16f, 0.27f, 0.33f), 0.46f, 0.3f);
@@ -88,6 +89,28 @@ namespace Shatterday.Testing
             if (sun) { sun.transform.rotation = sun0; sun.color = sunC; sun.intensity = sunI; }
             foreach (var (r, mm) in swapped) if (r) r.sharedMaterial = mm;
             Destroy(clean);
+        }
+
+        /// <summary>
+        /// The ending card's portrait (pass 96): the happy pebble the Grumble shrinks to, grinning, on a warm festival
+        /// backdrop. The card used to show the Grumble's glowering portrait beside "a tiny, happy one" (eval19).
+        /// </summary>
+        public static IEnumerator Pebble(string path)
+        {
+            var sun = RenderSettings.sun ? RenderSettings.sun.transform.forward : new Vector3(-0.4f, -0.6f, 0.7f);
+            var lit = Vector3.ProjectOnPlane(-sun, Vector3.up).normalized;
+            var pos = -lit * 4200f + Vector3.up * 320f;
+            var holder = new GameObject("PebblePortrait").transform;
+            var peb = Finale.HappyPebble(holder);
+            // its face looks down -Z: turn it a little off the sun line, three-quarter on
+            var toCam = (Quaternion.AngleAxis(-24f, Vector3.up) * lit).normalized;
+            holder.SetPositionAndRotation(pos, Quaternion.LookRotation(-toCam, Vector3.up) * Quaternion.Euler(4f, 0f, -5f));
+            holder.localScale = Vector3.one * 2f;
+            yield return null;
+            var look = pos + Vector3.up * 0.12f;
+            float fov = 30f, dist = 1.45f / Mathf.Tan(fov * 0.5f * Mathf.Deg2Rad);
+            yield return Render(GameRoot.I.Cam, look + toCam * dist + Vector3.up * 0.35f, look, fov, new Color(0.42f, 0.27f, 0.36f), path);
+            Destroy(holder.gameObject);
         }
 
         IEnumerator Character(string model, string file, Color bg, float frame, float raise)

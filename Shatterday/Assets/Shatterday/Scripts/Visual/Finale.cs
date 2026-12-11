@@ -18,9 +18,10 @@ namespace Shatterday.Visual
         Transform _pebble;
         Vector3 _centre;
         float _t0, _radius;
-        // the bang: a flash in front of the rock, a shock ring round its silhouette, a tilted ring, a glowing core
-        Transform _flash, _shock, _shock2, _core;
-        Material _flashMat, _shockMat, _shock2Mat, _coreMat;
+        // the bang: a flash in front of the rock, a shock ring round its silhouette, a tilted ring, a glowing core, and
+        // the light inside pouring out between the shards (two fans of rays at the core, counter-turning)
+        Transform _flash, _shock, _shock2, _core, _rays, _rays2;
+        Material _flashMat, _shockMat, _shock2Mat, _coreMat, _raysMat;
         Vector3 _shock2Normal;
         static readonly int TintId = Shader.PropertyToID("_Tint");
 
@@ -158,8 +159,17 @@ namespace Shatterday.Visual
             _shock2 = Glow("Shock2", _shock2Mat, ringMesh);
             _shock2Normal = Quaternion.AngleAxis(25f, Vector3.right) * Vector3.up;
             _coreMat = Own(SunBillboard.Additive(null));
+            // white-hot at the heart, warming to gold at the rim: an orange core behind orange cut faces only made the
+            // break more orange (pass 96)
             _core = Glow("Core", _coreMat, Own(SunBillboard.RadialMesh("FinaleCore", new[] { 0.2f, 0.45f, 0.7f, 1f }, 40,
-                r => new Color(1f, 0.62f, 0.28f, Mathf.Pow(1f - r, 1.3f)))));
+                r => new Color(1f, Mathf.Lerp(0.97f, 0.7f, r), Mathf.Lerp(0.88f, 0.36f, r), Mathf.Pow(1f - r, 1.3f)))));
+            // the light inside: long rays from the core. They sit at the middle, behind every shard, so they show only
+            // in the gaps as the rock parts: light pouring through the cracks (eval19: "an ending shatter that is just
+            // bulging orange lumps ... make the ending a real fracture with ... light pouring through the cracks")
+            _raysMat = Own(SunBillboard.Additive(null));
+            _raysMat.renderQueue = 2991;
+            _rays = Glow("Rays", _raysMat, Own(RayMesh(rng, 22, 0.55f)));
+            _rays2 = Glow("Rays2", _raysMat, Own(RayMesh(rng, 15, 0.8f)));
             StepGlows(0f);
 
             _pebble = HappyPebble(transform);
@@ -215,11 +225,50 @@ namespace Shatterday.Visual
             _shock2.localScale = Vector3.one * r2 * 2f / 0.9f;
             _shock2Mat.SetColor(TintId, new Color(s2, s2 * 0.85f, s2 * 0.7f, s2));
 
-            float co = 1.1f * (1f - SunBillboard.Smooth(1.5f, 5f, t));
+            // (brighter and longer than it was: it is the light the gaps show, so it has to outshine the cut faces)
+            float co = 1.7f * (1f - SunBillboard.Smooth(2.2f, 5.5f, t));
             _core.gameObject.SetActive(co > 0.01f);
             _core.SetPositionAndRotation(_centre, face);
-            _core.localScale = Vector3.one * R * 2.4f;
+            _core.localScale = Vector3.one * R * 2.6f;
             _coreMat.SetColor(TintId, new Color(co, co, co, co));
+
+            // the rays swell as the rock parts, then fade as the pebble arrives
+            float ry = 1.5f * SunBillboard.Smooth(0f, 0.35f, t) * (1f - SunBillboard.Smooth(2.4f, 5f, t));
+            _rays.gameObject.SetActive(ry > 0.01f);
+            _rays2.gameObject.SetActive(ry > 0.01f);
+            _rays.SetPositionAndRotation(_centre, face * Quaternion.Euler(0f, 0f, t * 9f));
+            _rays2.SetPositionAndRotation(_centre, face * Quaternion.Euler(0f, 0f, 17f - t * 6f));
+            float reach = R * Mathf.Lerp(2.6f, 4.2f, SunBillboard.Smooth(0f, 2.5f, t));
+            _rays.localScale = Vector3.one * reach;
+            _rays2.localScale = Vector3.one * reach * 0.8f;
+            _raysMat.SetColor(TintId, new Color(ry, ry * 0.92f, ry * 0.78f, ry));
+        }
+
+        /// <summary>A fan of <paramref name="count"/> tapering rays from the middle of a unit quad, white-hot at the root
+        /// and fading to nothing at the tip (vertex alpha is the strength).</summary>
+        static Mesh RayMesh(System.Random rng, int count, float width)
+        {
+            float R() => (float)rng.NextDouble();
+            var v = new List<Vector3>(); var c = new List<Color>(); var t = new List<int>();
+            for (int i = 0; i < count; i++)
+            {
+                float a = (i + R() * 0.7f) * Mathf.PI * 2f / count;
+                float len = Mathf.Lerp(0.3f, 0.5f, R());
+                float w = Mathf.Lerp(0.5f, 1.2f, R()) * width * Mathf.PI / count;
+                Vector3 Dir(float ang) => new Vector3(Mathf.Cos(ang), Mathf.Sin(ang), 0f);
+                int k = v.Count;
+                v.Add(Dir(a - w) * 0.04f); v.Add(Dir(a + w) * 0.04f);
+                v.Add(Dir(a - w * 0.6f) * len * 0.45f); v.Add(Dir(a + w * 0.6f) * len * 0.45f);
+                v.Add(Dir(a) * len);
+                var root = new Color(1f, 0.95f, 0.84f, 0.95f); var midc = new Color(1f, 0.86f, 0.6f, 0.45f); var tip = new Color(1f, 0.72f, 0.4f, 0f);
+                c.Add(root); c.Add(root); c.Add(midc); c.Add(midc); c.Add(tip);
+                t.Add(k); t.Add(k + 2); t.Add(k + 1); t.Add(k + 1); t.Add(k + 2); t.Add(k + 3);
+                t.Add(k + 2); t.Add(k + 4); t.Add(k + 3);
+            }
+            var m = new Mesh { name = "FinaleRays" };
+            m.SetVertices(v); m.SetColors(c); m.SetTriangles(t, 0);
+            m.RecalculateBounds();
+            return m;
         }
 
         void Update()
@@ -264,7 +313,7 @@ namespace Shatterday.Visual
         /// A small rounded rock facing +Z (toward the menu camera): the Grumble, shrunk and happy. It keeps the big face's
         /// cyan eyes and wears a little crown of the same gems, so it reads as the Grumble and not a new character.
         /// </summary>
-        static Transform HappyPebble(Transform parent)
+        internal static Transform HappyPebble(Transform parent)
         {
             var root = new GameObject("HappyPebble").transform;
             root.SetParent(parent, false);

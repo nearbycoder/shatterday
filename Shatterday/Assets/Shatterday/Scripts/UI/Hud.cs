@@ -89,7 +89,7 @@ namespace Shatterday.UI
             _flare.style.unityBackgroundImageTintColor = new Color(1f, 0.7f, 0.42f);
             _flare.style.opacity = 0;
 
-            // top centre: the goal strip. One plate holds the whole goal: the Grumble's 14 cracks with how much of it
+            // top centre: the goal strip. One plate holds the whole goal: the Grumble's cracks with how much of it
             // is gone, the next crack, the day, and Clover's request under them. The request card (top left) and the
             // crack pill (top centre) used to be two big panels saying two halves of one thing (eval19: "merge the
             // request and crack progress into one compact strip")
@@ -97,7 +97,7 @@ namespace Shatterday.UI
             var pill = _pill = El("hud-pill hud-strip col", top);
             pill.pickingMode = PickingMode.Ignore;
             var r1 = El("row strip-row", pill);
-            // the goal: the Grumble's 14 cracks, the next one filling as you dig (same meter as the hub)
+            // the goal: the Grumble's cracks, the next one filling as you dig (same meter as the hub)
             _odometer = Text("", "strip-cracks", r1, true);
             var pips = El("crack-pips hud-pips", r1);
             _crackPips = new VisualElement[Shatterday.Visual.GrumbleCracks.Thresholds.Length];
@@ -375,7 +375,7 @@ namespace Shatterday.UI
             if (stage != _kStage)
             {
                 _kStage = stage;
-                _odometer.text = stage >= th.Length ? "ALL 14 CRACKS!" : $"{stage}/{th.Length} CRACKS";
+                _odometer.text = stage >= th.Length ? $"ALL {th.Length} CRACKS!" : $"{stage}/{th.Length} CRACKS";
                 for (int i = 0; i < _crackPips.Length; i++) { _crackPips[i].EnableInClassList("on", i < stage); if (i != stage) SetFill(_crackFill[i], 0f); }
             }
             if (stage < th.Length)
