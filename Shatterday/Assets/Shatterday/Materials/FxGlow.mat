@@ -31,6 +31,7 @@ Material:
     m_Floats:
     - _Boost: 2.5
     - _DstBlend: 1
+    - _SkyDepth: 0
     - _SrcBlend: 5
     m_Colors:
     - _Tint: {r: 1, g: 1, b: 1, a: 1}

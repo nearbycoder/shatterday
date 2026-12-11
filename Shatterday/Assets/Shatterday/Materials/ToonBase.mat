@@ -28,13 +28,17 @@ Material:
     - _Alpha: 1
     - _BakedAO: 0
     - _Bands: 3
+    - _Crystal: 0
     - _Cull: 2
     - _Cutaway: 0
+    - _Debris: 0
     - _DstBlend: 0
     - _Fade: 1
     - _FarShrink: 0
     - _FogStrength: 1
     - _FresnelAlpha: 0
+    - _HeroRim: 0
+    - _LinearVertexColor: 0
     - _NearFade: 0
     - _NearShrink: 0
     - _OreFlecks: 0
