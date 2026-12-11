@@ -31,6 +31,8 @@ namespace Shatterday.Game
         {
             var s = session.S;
             AsteroidGenerator.Generate(w, new AsteroidGenerator.Settings { seed = s.seed, radius = Radius, keepOut = SiteDirs(session) });
+            GrumbleSculpt.Apply(w);   // the face's brows, sockets, cheeks and scowl, carved into the rock (pass 85)
+            s.faceSculpted = true;
             w.ClearWear();
             s.pads.Clear(); s.padUps.Clear();
             foreach (var site in session.Data.sites)

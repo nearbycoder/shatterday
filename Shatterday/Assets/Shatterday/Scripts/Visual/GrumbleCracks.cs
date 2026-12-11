@@ -130,6 +130,7 @@ namespace Shatterday.Visual
         // ── the Grumble sheds: every crack knocks a few chunks loose that drift beside it ──
         readonly List<Transform> _chunks = new List<Transform>();
         Material _chunkMat;
+        readonly Mesh[] _chunkMeshes = new Mesh[8];
 
         void Shed(int count)
         {
@@ -137,12 +138,15 @@ namespace Shatterday.Visual
             int want = Mathf.Min(count * 3, 42);
             if (_chunkMat == null)
             {
-                // a plain toon rock (the chip mesh has no vertex colours for the terrain material), dissolving at the
-                // lens like the other loose rocks: in a shift these hang in the sky and the camera can reach them
-                var c = VoxelMaterials.Get(VoxelMaterials.Fluffstone).color;
-                _chunkMat = new Material(Mats.Toon(new Color(c.r / 255f * 0.85f, c.g / 255f * 0.8f, c.b / 255f * 0.85f))) { name = "Shed Chunks" };
+                // lumps of the Grumble in its crust colours with a glowing broken face (pass 85: the flat purple chips
+                // read as gems or litter, not as rock knocked off the face), dissolving at the lens like the other loose
+                // rocks: in a shift these hang in the sky and the camera can reach them
+                _chunkMat = Mats.VertexToon();
+                _chunkMat.name = "Shed Chunks";
+                _chunkMat.SetFloat("_OutlineWidth", 0f);
                 _chunkMat.SetFloat("_NearFade", 3f);
                 _chunkMat.SetFloat("_NearShrink", 2f);
+                for (int k = 0; k < _chunkMeshes.Length; k++) _chunkMeshes[k] = GrumbleBites.ChunkMesh(4243 + k * 17, k % 4 != 3);
             }
             var radius = _world.Size * _world.voxelSize * 0.5f;
             while (_chunks.Count < want)
@@ -166,7 +170,7 @@ namespace Shatterday.Visual
                 go.transform.rotation = Quaternion.Euler(R(0f, 360f), R(0f, 360f), R(0f, 360f));
                 go.transform.localScale = Vector3.one * R(2.5f, 7f);
                 _chunkHome.Add(go.transform.position); _chunkSurf.Add(surf); _chunkScale.Add(go.transform.localScale.x);
-                go.AddComponent<MeshFilter>().sharedMesh = FX.SharedRock(i);
+                go.AddComponent<MeshFilter>().sharedMesh = _chunkMeshes[i % _chunkMeshes.Length];
                 var r = go.AddComponent<MeshRenderer>();
                 r.sharedMaterial = _chunkMat;
                 _chunks.Add(go.transform);

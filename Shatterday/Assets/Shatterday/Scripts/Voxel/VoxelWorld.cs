@@ -49,6 +49,9 @@ namespace Shatterday.Voxel
         public Vector3 Center => transform.position;
         public bool IsReady { get; private set; }
         public event Action<DigResult, Vector3> Dug;
+        /// <summary>Every dig that took rock away: where, and how many m³ (GrumbleBites keeps a map of the digging for
+        /// the hub's view and the shift report). Allocation-free; listeners must stay cheap.</summary>
+        public static Action<Vector3, float> DigTap;
 
         NativeArray<Color32> _palette;
         /// <summary>The Grumble's first surface (<see cref="AsteroidShape"/>): the mesher colours rock by its depth
@@ -530,6 +533,7 @@ namespace Shatterday.Voxel
             }
             if (!changed) return;
             RemainingVolume -= result.totalRemoved - before;
+            DigTap?.Invoke(world, result.totalRemoved - before);
             int pad = Scar(c, rv);
             MarkDirtyRange(minX - pad, minY - pad, minZ - pad, maxX + pad, maxY + pad, maxZ + pad);
             if (raiseEvent) Dug?.Invoke(result, world);
