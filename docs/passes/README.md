@@ -518,7 +518,7 @@ Seven passes, run in parallel as in block Q.
 | Pass | Theme |
 |---|---|
 | 82 | Dig camera: lower and further back, sliding along walls, the tunnel mouth or horizon kept in frame, props faded at the lens, a capped cutaway |
-| 83 | Dig feel and effects: lit, rock-tinted debris, dust, a fresh-crater mark, hit-stop on ore, one signature per tool, faceted glinting crystals, layered blasts and a geode burst |
+| 83 | Hits you can see: chips no longer double-decoded to near-black and lit like the rock round them, a dust puff and a cooling bite mark per hit, a hit signature per tool, ore splinters with a 40–60 ms hit-stop, a geode burst and gold column, faceted glinting crystals, a layered popper blast |
 | 84 | One rock, cut crisp: the shader cuts veins, crust regions and depth bands per pixel with hard edges; ridge highlights and crease shade; terracotta-to-ember bands underground; the same rock on the hub Grumble; raised crater rims, spire clusters and boulder fields (+0.3 ms) |
 | 85 | A Grumble that shrinks and scowls: your craters shown from the hub, a chunk off at each crack, a before/after silhouette in the report, a carved face and a matching portrait |
 | 86 | A calm HUD and tidy panels: six fixed zones and a quiet centre, a modal hides the menu under it, an audit for panels over panels, solid hub panels sized to content, the pouch pulsing instead of "+N ore" plates, day 1 one thing at a time, a minimap legend, depth in metres to go |
