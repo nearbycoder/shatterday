@@ -30,7 +30,9 @@ namespace Shatterday.Game
         public static void Generate(VoxelWorld w, GameSession session)
         {
             var s = session.S;
-            AsteroidGenerator.Generate(w, new AsteroidGenerator.Settings { seed = s.seed, radius = Radius, keepOut = SiteDirs(session) });
+            var keep = SiteDirs(session);
+            // each landing site's own ground (pass 105): freckles, a crater rim, a crown, stubble, goosebumps
+            AsteroidGenerator.Generate(w, new AsteroidGenerator.Settings { seed = s.seed, radius = Radius, keepOut = keep }, SiteLandmarks.Carves(session, Radius, keep));
             GrumbleSculpt.Apply(w);   // the face's brows, sockets, cheeks and scowl, carved into the rock (pass 85)
             s.faceSculpted = true;
             w.ClearWear();

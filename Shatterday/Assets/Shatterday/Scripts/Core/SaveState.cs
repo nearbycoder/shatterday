@@ -12,14 +12,18 @@ namespace Shatterday.Core
     [Serializable]
     public class RequestState
     {
-        public string kind;      // dig, ore, depth, distance, rock, geode, curio, satellite, shelter
+        public string kind;      // dig, ore, depth, distance, rock, geode, curio, satellite, shelter, comet, hiccup
         public string target;    // ore id / rock id / curio id / event kind
         public float amount;
         public long reward;
-        public string difficulty; // easy / medium / hard
+        public string difficulty; // easy / medium / hard, or "dare" (pass 105)
         public string text;
         public float progress;
         public bool complete;
+        /// <summary>A dare (pass 105): Clover keeps this much if it's missed, and there's no half pay. 0 = not a dare.</summary>
+        public long stake;
+        /// <summary>A dare's tighter limit, where it has one (the satellite dare: seconds after the crash).</summary>
+        public float limit;
     }
 
     [Serializable]

@@ -362,6 +362,11 @@ namespace Shatterday.Game
             float best = float.MaxValue;
             _landCamDir = -fwd;
             var aim = PadPos + PadUp * 2f;
+            // pass 105: the site's own landmark (the crown, the stubble, the mole…) stands in the shot's background,
+            // across the pad from the lens, and Pip steps out facing it
+            Vector3 toMark = Vector3.zero;
+            if (State != Phase.Leaving && SiteLandmarks.Focus(session, Site, out var mark))
+                toMark = Vector3.ProjectOnPlane(world.Center + mark - PadPos, PadUp).normalized;
             for (int i = 0; i < 12; i++)
             {
                 var d = Quaternion.AngleAxis(i * 30f, PadUp) * fwd;
@@ -377,6 +382,7 @@ namespace Shatterday.Game
                     if (world.SampleDensity(PadPos + PadUp * e.y + d * e.x) > VoxelWorld.Iso - 16) solid += 20;
                 // prefer a three-quarter view from behind the cup: the hand-off to the follow camera is then short
                 float score = solid * 10f + Vector3.Angle(d, Quaternion.AngleAxis(35f, PadUp) * -fwd) / 90f;
+                if (toMark.sqrMagnitude > 0.5f) score += Vector3.Angle(d, -toMark) / 90f * 2.5f;
                 if (score < best) { best = score; _landCamDir = d; }
             }
             CamRig.fadeKeep = Teacup;
@@ -433,6 +439,8 @@ namespace Shatterday.Game
                     // day 1: Clover's hello waits for the first ore (the HUD says it, pass 86: one thing at a time)
                     if (session.S.day > 1 && UnityEngine.Random.value < 0.45f) Sfx.Say("grumble.land");
                 }
+                // where today's shift landed (pass 105: each site has its own ground now)
+                if (session.S.day > 1) Callout?.Invoke(SiteLandmarks.Arrival(session.Data.sites[Site]), new Color(1f, 0.93f, 0.8f));
             }
         }
 

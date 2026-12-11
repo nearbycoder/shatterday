@@ -42,6 +42,11 @@ namespace Shatterday.Core
         public bool eventClean;              // it ended without a bonk or a sunburn (Clover's "ride it out" request)
         public bool satRaced;                // the satellite was grabbed inside its race window
         public long salvage;                 // the satellite's hot-salvage bounty, paid on the grab
+        // pass 105: the comet fly-by and the Grumble's hiccups
+        public float satGrabSecs = -1f;      // seconds from the crash to the grab (the satellite dare's limit)
+        public int cometCaught;              // comet crystals picked up
+        public int hiccupGems;               // floating gems grabbed while the Grumble hiccuped
+        public long eventCash;               // what the comet's crystals paid on the spot
     }
 
     /// <summary>NotToday: a fitting that isn't on Clover's bench this morning. Fitted: today's one fitting is done.</summary>
@@ -73,6 +78,13 @@ namespace Shatterday.Core
         public event Action MoneyChanged;
 
         public GameSession(GameData data) { Data = data; }
+
+        /// <summary>
+        /// A real game (GameRoot), not the headless economy sim. Pass 105's comet fly-by, the Grumble's hiccups and
+        /// Clover's dares are played only in a live game: the sim never plays an event, and leaving its event plan and
+        /// its three offers exactly as they were keeps its campaigns byte for byte the same.
+        /// </summary>
+        public bool Live;
 
         // ───────────────────────── new game ─────────────────────────
         public void NewGame(string difficulty, int seed)
@@ -927,6 +939,7 @@ namespace Shatterday.Core
             public string eventName;         // today's trouble, and what it cost or paid (pass 88)
             public int bonks; public float bonkAir, bonkOre, sunAir;
             public long salvage;
+            public long dareLost;            // a missed dare's stake (pass 105)
         }
 
         /// <summary>Ends the shift: moves cargo to storage, sells rubble, pays requests, advances the day.</summary>
@@ -976,8 +989,17 @@ namespace Shatterday.Core
                 // half done still counts for something: Clover pays half (a miss used to be all or nothing, and
                 // most days ended on "try again")
                 var r = S.activeRequest;
-                if (r.amount > 0f && r.progress >= r.amount * 0.5f) { sum.requestPartial = Math.Max(1, r.reward / 2); Earn(sum.requestPartial); }
-                sum.requestMissed = r.text;
+                if (r.stake > 0)
+                {
+                    // a dare missed: no half pay, and Clover keeps the stake (pass 105)
+                    sum.dareLost = SettleDare(r);
+                    sum.requestMissed = r.text + (sum.dareLost > 0 ? $" · lost the ${sum.dareLost:N0} stake" : "");
+                }
+                else
+                {
+                    if (r.amount > 0f && r.progress >= r.amount * 0.5f) { sum.requestPartial = Math.Max(1, r.reward / 2); Earn(sum.requestPartial); }
+                    sum.requestMissed = r.text;
+                }
             }
             if (sh.blackout) { S.blackouts++; Unlock("nap_time"); }
             sum.finds.AddRange(sh.findsCollected);
@@ -1223,6 +1245,14 @@ namespace Shatterday.Core
                         r.amount = RoundNice(S.emaDistance * (0.9f + 0.35f * k));
                         r.text = $"Travel {r.amount:N0} m in one shift";
                         break;
+                    case "comet":
+                        r.amount = 3; r.target = "Comet";
+                        r.text = "A comet flies by today: catch 3 of its crystals";
+                        break;
+                    case "hiccup":
+                        r.amount = 2; r.target = "Hiccup";
+                        r.text = "The Grumble has hiccups: grab 2 floating gems";
+                        break;
                     default:
                     {
                         byte rock = (byte)Mathf.Clamp(1 + rng.Next(Mathf.Clamp(ToolTier + 1, 1, 5)), 1, 5);
@@ -1238,8 +1268,65 @@ namespace Shatterday.Core
                 // (the floor pays Tough's rate too: the first week's requests mostly pay the floor, and at full value
                 // they took Tough from day 67 to day 60, sim after pass 80)
                 r.reward = (long)RoundNice(Mathf.Max(floor[k] * Diff.priceMul, dayIncome * rewardMul[k]));
+                // the third card is Clover's dare from day 2 on, in a live game (pass 105; the sim's offers stay as they were)
+                if (k == 2 && Live) MakeDare(r, evt);
                 S.offeredRequests.Add(r);
             }
+        }
+
+        /// <summary>
+        /// The hard tier (pass 105): Clover's dare. Something with real risk in it, for twice the hard card's pay, and
+        /// Clover keeps a stake if it's missed (no half pay either). Today's trouble supplies it where it can: grab the
+        /// satellite's salvage inside 8 s, through the shrapnel; catch six comet crystals under the falling ice; grab
+        /// four of the hiccup's gems before the rocks drop. Otherwise it's a dive: the hinted curio deep down (days 3-5),
+        /// or 8 m deeper than Pip has ever been, where the bungee home is slow and the air runs short.
+        /// Eval20: "nothing is at stake… add a 'hard' request tier with real risk and reward".
+        /// </summary>
+        void MakeDare(RequestState r, string evt)
+        {
+            if (S.ngPlus > 0 || S.day < 2) return;
+            long baseReward = r.reward;
+            string task;
+            // pass 94's deep curio keeps its place on days 3-5, with a stake on it now; the event dares take the other days
+            if (r.kind == "curio" && r.text != null && r.text.StartsWith("Dive for"))
+                task = r.text;
+            else if (evt == "Satellite")
+            {
+                r.kind = "satellite"; r.target = "Satellite"; r.amount = 1; r.limit = 8f;
+                task = "Grab the satellite within 8 s of the crash, shrapnel and all";
+            }
+            else if (evt == "Comet")
+            {
+                r.kind = "comet"; r.target = "Comet"; r.amount = 6;
+                task = "Catch 6 comet crystals, under the falling ice";
+            }
+            else if (evt == "Hiccup")
+            {
+                r.kind = "hiccup"; r.target = "Hiccup"; r.amount = 4;
+                task = "Grab 4 floating gems before the rocks drop";
+            }
+            else
+            {
+                r.kind = "depth"; r.target = null;
+                // deeper than any other card on the board (the plain hard card asks for maxDepthEver + 16)
+                float deepest = S.maxDepthEver + 16f;
+                foreach (var o in S.offeredRequests) if (o.kind == "depth") deepest = Mathf.Max(deepest, o.amount + 4f);
+                r.amount = Mathf.Round(Mathf.Clamp(deepest, 12f, 70f));
+                task = $"Dive {r.amount:0} m below the pad";
+            }
+            r.reward = (long)RoundNice(baseReward * 2f);
+            r.stake = (long)RoundNice(Mathf.Max(30f * Diff.priceMul, baseReward * 0.5f));
+            r.difficulty = $"DARE · miss it and lose ${r.stake:N0}";
+            r.text = "DARE: " + task;
+        }
+
+        /// <summary>A dare is settled at the shift's end: missed, Clover keeps the stake (and pays nothing for half).</summary>
+        long SettleDare(RequestState r)
+        {
+            if (r == null || r.stake <= 0 || r.complete) return 0;
+            long lose = Math.Min(r.stake, Math.Max(0, S.money));
+            if (lose > 0) Spend(lose);
+            return lose;
         }
 
         /// <summary>Seconds after the crash inside which the satellite's grab counts for Clover's race request.</summary>
@@ -1266,10 +1353,14 @@ namespace Shatterday.Core
             "curio" => HintedCurio() != null,
             "satellite" => evt == "Satellite",
             "shelter" => evt == "PebbleShower" || evt == "SunSneeze",
+            "comet" => evt == "Comet",
+            "hiccup" => evt == "Hiccup",
             _ => true,
         };
 
         readonly List<string> _kindPick = new List<string>(12);
+        // (comet and hiccup are only ever available in a live game, so the sim's draws don't move)
+        static readonly string[] EventKinds = { "shelter", "satellite", "comet", "hiccup" };
 
         /// <summary>
         /// A kind for an offer from day 6 on (and the second and third offers every day): not one already on the
@@ -1279,7 +1370,7 @@ namespace Shatterday.Core
         string PickKind(System.Random rng, HashSet<string> used, List<string> recent, string evt, int k)
         {
             if (k == 0)
-                foreach (var ek in new[] { "shelter", "satellite" })
+                foreach (var ek in EventKinds)
                     if (!used.Contains(ek) && !recent.Contains(ek) && KindAvailable(ek, evt) && rng.NextDouble() < 0.6) return ek;
             for (int pass = 0; pass < 2; pass++)
             {
@@ -1311,7 +1402,7 @@ namespace Shatterday.Core
                 2 => new[] { "curio", "depth" },
                 3 => new[] { "satellite", "newore", "curio", "geode" },
                 4 => new[] { "depth", "curio" },
-                _ => new[] { "shelter", "satellite", "newore", "curio", "geode" },
+                _ => new[] { "comet", "shelter", "satellite", "newore", "curio", "geode" },
             };
             foreach (var want in plan)
             {
@@ -1368,13 +1459,19 @@ namespace Shatterday.Core
             int day = S.day;
             bool sprout = !S.finds.Contains("sprout_1");
             bool pebbleMet = S.HasFlag("evt_met_pebble"), satMet = S.HasFlag("evt_met_satellite"), sneezeMet = S.HasFlag("evt_met_sneeze");
+            bool cometMet = S.HasFlag("evt_met_comet"), hiccupMet = S.HasFlag("evt_met_hiccup");
             if (S.ngPlus <= 0)
             {
+                // pass 105: every day of the first week has its own trouble, five kinds in five days (eval20: three
+                // kinds, all met by day 4, the shower again on day 5). Day 1's hiccup is the Grumble noticing Pip: a
+                // gentle one, floating loose rock and a few gems, no rocks dropped on anyone who isn't standing under them
+                if (day == 1 && Live && !hiccupMet) return "Hiccup";
                 if (day == 2 && !pebbleMet) return "PebbleShower";
                 if (day == 3 && sprout && !satMet) return "Satellite";
                 if (day == 4 && !sneezeMet) return "SunSneeze";
                 if (day == 5)
                 {
+                    if (Live && !cometMet) return "Comet";
                     if (!pebbleMet) return "PebbleShower";
                     if (!sneezeMet) return "SunSneeze";
                     if (!satMet) return "Satellite";
@@ -1384,15 +1481,24 @@ namespace Shatterday.Core
             var rng = new System.Random(S.seed * 7349 + day * 1931 + S.ngPlus * 211);
             if (rng.NextDouble() > EventChance(day)) return "";
             double roll = rng.NextDouble();
-            string k = roll < 0.24 ? "Satellite" : roll < 0.62 ? "SunSneeze" : "PebbleShower";
+            // (the sim keeps the old three: its offers hang on the plan, and it plays no event either way)
+            var ring = Live ? EventRingLive : EventRing;
+            string k = Live
+                ? (roll < 0.2 ? "Satellite" : roll < 0.42 ? "SunSneeze" : roll < 0.62 ? "PebbleShower" : roll < 0.81 ? "Comet" : "Hiccup")
+                : (roll < 0.24 ? "Satellite" : roll < 0.62 ? "SunSneeze" : "PebbleShower");
             // none comes back within three days (eval19: the satellite fell on day 3 and again on day 5): the roll's
             // kind if it's free, else the next free one round the ring. Three kinds and a three-day gap always leave one.
-            if (!EventRecent(k, day)) return k;
-            string k2 = k == "Satellite" ? "SunSneeze" : k == "SunSneeze" ? "PebbleShower" : "Satellite";
-            if (!EventRecent(k2, day)) return k2;
-            string k3 = k2 == "Satellite" ? "SunSneeze" : k2 == "SunSneeze" ? "PebbleShower" : "Satellite";
-            return EventRecent(k3, day) ? "" : k3;
+            int at = System.Array.IndexOf(ring, k);
+            for (int i = 0; i < ring.Length; i++)
+            {
+                string ki = ring[(at + i) % ring.Length];
+                if (!EventRecent(ki, day)) return ki;
+            }
+            return "";
         }
+
+        static readonly string[] EventRing = { "Satellite", "SunSneeze", "PebbleShower" };
+        static readonly string[] EventRingLive = { "Satellite", "SunSneeze", "PebbleShower", "Comet", "Hiccup" };
 
         /// <summary>Days that must pass before the same event can strike again (day 2's shower may come back on day 5).</summary>
         public const int EventRepeatGap = 3;
@@ -1505,13 +1611,16 @@ namespace Shatterday.Core
                 case "geode": r.progress = S.geodesCracked - sh.geodesStart; break;
                 case "rock": r.progress = sh.dugByMaterial[VoxelMaterials.FromKey(r.target)]; break;
                 case "curio": r.progress = S.finds.Contains(r.target) ? 1 : 0; break;
-                case "satellite": r.progress = sh.satRaced ? 1 : 0; break;
+                // (a dare's tighter window: grabbed within r.limit seconds of the crash)
+                case "satellite": r.progress = sh.satRaced && (r.limit <= 0f || sh.satGrabSecs >= 0f && sh.satGrabSecs <= r.limit) ? 1 : 0; break;
                 case "shelter": r.progress = sh.eventClean ? 1 : 0; break;
+                case "comet": r.progress = sh.cometCaught; break;
+                case "hiccup": r.progress = sh.hiccupGems; break;
             }
             if (r.progress >= r.amount)
             {
                 r.complete = true;
-                Toast?.Invoke("REQUEST DONE!", $"+${r.reward:N0} when you get home");
+                Toast?.Invoke(r.stake > 0 ? "DARE DONE!" : "REQUEST DONE!", $"+${r.reward:N0} when you get home");
             }
             else if (!sh.requestHalfSaid && r.amount > 1f && r.progress >= r.amount * 0.5f)
             {
@@ -1519,7 +1628,9 @@ namespace Shatterday.Core
                 // depth or a distance it's the only thing that happens between leaving the pad and arriving
                 sh.requestHalfSaid = true;
                 long half = Math.Max(1, r.reward / 2);
-                Toast?.Invoke("HALFWAY!", r.kind == "ore"
+                // (a dare is all or nothing: no half pay to promise)
+                if (r.stake > 0) Toast?.Invoke("HALFWAY!", $"{RequestSoFar(r)} · it's a dare: all ${r.reward:N0} or lose ${r.stake:N0}");
+                else Toast?.Invoke("HALFWAY!", r.kind == "ore"
                     ? $"{r.progress:0} of {r.amount:0} {(Data.OreIndex(r.target) is int oi && oi >= 0 ? Data.ores[oi].name : r.target)} · bring them home for ${half:N0} at least"
                     : $"{RequestSoFar(r)} · ${half:N0} of Clover's ${r.reward:N0} is already yours");
             }
@@ -1529,6 +1640,8 @@ namespace Shatterday.Core
         {
             "depth" => $"{r.progress:0} of {r.amount:0} m down",
             "distance" => $"{r.progress:0} of {r.amount:0} m out",
+            "comet" => $"{r.progress:0} of {r.amount:0} crystals",
+            "hiccup" => $"{r.progress:0} of {r.amount:0} gems",
             _ => $"{r.progress:0} of {r.amount:0} m³",
         };
 

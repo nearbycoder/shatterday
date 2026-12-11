@@ -19,11 +19,17 @@ namespace Shatterday.Game
     ///    or your air drains four times as fast.
     ///  • Falling Satellite — Sprout-1 (later, more salvage) tumbles out of orbit and craters nearby. Its salvage
     ///    bounty cools from the crash on, and hot shrapnel rains round the crater for a few seconds: rush it and risk
-    ///    a BONK, or wait and watch the bounty drop.
+    ///    a BONK, or wait and watch the bounty drop. Its fall streaks across the sky, and a short camera cue frames the
+    ///    dive and the crash (pass 105).
+    ///  • Comet Fly-by (pass 105) — a comet crosses the sky over Pip, shedding ice crystals that streak down and stick
+    ///    in the ground, glowing: grab them before they melt. Out in the open, now and then a big chunk of its ice comes
+    ///    down on Pip's own spot.
+    ///  • Grumble Hiccups (pass 105) — the Grumble hiccups: loose rock and a few ore gems jump out of the ground round
+    ///    Pip and hang in the air. Grab the gems; when the hiccups stop, the rocks drop back where they came from.
     /// </summary>
-    public class ShiftEvents : MonoBehaviour
+    public partial class ShiftEvents : MonoBehaviour
     {
-        public enum Kind { None, PebbleShower, SunSneeze, Satellite }
+        public enum Kind { None, PebbleShower, SunSneeze, Satellite, Comet, Hiccup }
         public enum Stage { Idle, Warning, Active, Done }
 
         public GameSession session;
@@ -63,7 +69,8 @@ namespace Shatterday.Game
         const float AimEvery = 2.8f;
         const float BonkAir = 4f, BonkOre = 3f, BonkReach = 2.4f, StrayReach = 1.5f;
         const float SneezeWarn = 15f, SneezeLength = 7f;
-        const float SatWarn = 4f;
+        // (5 s, was 4: the wreck's streak crosses the sky for longer, and the camera cue has time to settle on it)
+        const float SatWarn = 5f;
 
         public void Begin()
         {
@@ -73,9 +80,14 @@ namespace Shatterday.Game
             _satImpacted = false; _wreckChecked = false; _satNow = Vector3.zero;
             ClearPrize();
             FX.Bind(world);
+            _cueOn = false; _cueTried = false; _satTrailAt = 0f; _satFallChecked = false; Focus = null;
+            _satStreak?.Reset();
             // the wreck is built in the morning, not at the crash (thirty-odd primitives: no spike on the event's frame)
             if (_planned == Kind.Satellite && !_wreck) _wreck = SatelliteWreck.Build(transform);
             if (_wreck) _wreck.Hide();
+            // so are the comet and the hiccup's rocks (pass 105)
+            if (_planned == Kind.Comet) BuildComet();
+            if (_planned == Kind.Hiccup) BuildHiccup();
             float air = session.Shift != null ? session.Shift.airMax : 60f;
             // the first week's events come early enough that a short shift still meets them: eval16's day-4 sneeze
             // was planned for 55 s and the shift ended at 42 s, so the week never showed it
@@ -96,6 +108,8 @@ namespace Shatterday.Game
                 case "PebbleShower": return Kind.PebbleShower;
                 case "SunSneeze": return Kind.SunSneeze;
                 case "Satellite": return Kind.Satellite;
+                case "Comet": return Kind.Comet;
+                case "Hiccup": return Kind.Hiccup;
             }
             return Kind.None;
         }
@@ -103,13 +117,43 @@ namespace Shatterday.Game
         Kind Mark(Kind k)
         {
             session.RecordEvent(k.ToString());
-            session.S.SetFlag(k == Kind.PebbleShower ? "evt_met_pebble" : k == Kind.Satellite ? "evt_met_satellite" : "evt_met_sneeze");
-            if (session.Shift != null) session.Shift.eventName = k == Kind.PebbleShower ? "Pebble shower" : k == Kind.Satellite ? "Falling satellite" : "Sun sneeze";
+            session.S.SetFlag(k switch
+            {
+                Kind.PebbleShower => "evt_met_pebble", Kind.Satellite => "evt_met_satellite", Kind.Comet => "evt_met_comet",
+                Kind.Hiccup => "evt_met_hiccup", _ => "evt_met_sneeze",
+            });
+            if (session.Shift != null) session.Shift.eventName = k switch
+            {
+                Kind.PebbleShower => "Pebble shower", Kind.Satellite => "Falling satellite", Kind.Comet => "Comet fly-by",
+                Kind.Hiccup => "Grumble hiccups", _ => "Sun sneeze",
+            };
             return k;
         }
 
+        /// <summary>
+        /// A moment worth a still (pass 105): bumped with a name as an event hits its peak (the satellite mid-dive and
+        /// down, the comet overhead, the hiccup's rocks in the air). The play bot shoots a film frame on each, so the
+        /// frames the critics see catch the events, not only the 7-second cadence.
+        /// </summary>
+        public int FilmCueSerial { get; private set; }
+        public string FilmCue { get; private set; } = "";
+        void Cue(string what) { FilmCue = what; FilmCueSerial++; }
+
+        /// <summary>
+        /// What the event wants on screen right now, for the camera (pass 99's hook): the falling wreck, the comet's head,
+        /// the hiccup's rocks. Null when nothing is happening. The satellite's dive is framed here with a short scripted
+        /// shot (<see cref="CueActive"/>); everything else asks the follow camera for a beat.
+        /// </summary>
+        public Vector3? Focus { get; private set; }
+        /// <summary>The satellite's camera cue holds the view (a scripted lens framing the dive and the crash).</summary>
+        public bool CueActive => _cueOn;
+
         public void End()
         {
+            EndCue();
+            _satStreak?.Hide();
+            EndComet();
+            EndHiccup();
             RestoreSun();
             if (_beacon) Destroy(_beacon.gameObject);
             if (_wreck) _wreck.Hide();
@@ -131,6 +175,11 @@ namespace Shatterday.Game
                 if (_planned != Kind.None && shift.PhaseTime >= _startAt) { Mark(_planned); StartWarning(_planned); }
                 return;
             }
+            // what an event leaves lying about (comet crystals, the hiccup's rocks coming down) outlasts it
+            TickCrystals(shift.Pip);
+            TickFloaters(shift.Pip);
+            TickCue();
+            if (_satImpacted && _satStreak != null && _satStreak.Showing) _satStreak.Drain(_satTarget);
             if (Phase == Stage.Done) return;
 
             StageLeft -= dt;
@@ -143,6 +192,8 @@ namespace Shatterday.Game
                 case Kind.PebbleShower: TickPebbles(dt, pip); break;
                 case Kind.SunSneeze: TickSneeze(dt, pip); break;
                 case Kind.Satellite: TickSatellite(pip); break;
+                case Kind.Comet: TickComet(dt, pip); break;
+                case Kind.Hiccup: TickHiccup(dt, pip); break;
             }
         }
 
@@ -177,6 +228,8 @@ namespace Shatterday.Game
                     // (on the wreck itself as it comes in, not a fixed patch of sky)
                     if (shift.CamRig) shift.CamRig.Beat(() => _satNow, Mathf.Max(2.4f, StageLeft + 0.4f), 44f);
                     break;
+                case Kind.Comet: StartComet(); break;
+                case Kind.Hiccup: StartHiccup(); break;
             }
             Debug.Log($"[SHATTERDAY] events: {k} warning");
         }
@@ -362,7 +415,7 @@ namespace Shatterday.Game
 
         Vector3 _slant;
 
-        void Fall(Vector3 pipPos, Vector3 dir, float dur, float size, float ring, bool aimed)
+        void Fall(Vector3 pipPos, Vector3 dir, float dur, float size, float ring, bool aimed, Color? tint = null)
         {
             var top = world.Center + dir * ((pipPos - world.Center).magnitude + 60f);
             if (!world.RaycastVoxels(top, -dir, 200f, out var hit, out _)) return;
@@ -376,7 +429,7 @@ namespace Shatterday.Game
             // (from 34 m up and 16 m across, over 1.2-1.8 s: from 52 m in about a second, a pebble crossed the dig
             // camera's frame in a couple of frames, and only its rings were left to see)
             var sky = hit + dir * 34f + Vector3.ProjectOnPlane(_slant, dir).normalized * 16f + Random.insideUnitSphere * (aimed ? 1f : 3f);
-            var col = new Color(1f, 0.78f, 0.45f, 1f);
+            var col = tint ?? new Color(1f, 0.78f, 0.45f, 1f);
             // pebbles big enough to see coming (under a metre they were thin lines in the sky)
             FX.Meteor(sky, hit, col, dur, size, () => PebbleImpact(hit, size, aimed));
             var n = (hit - world.Center).normalized;
@@ -688,8 +741,13 @@ namespace Shatterday.Game
                 float warnLen = Mathf.Max(0.1f, SatWarn * WarningScale);
                 float wk = Mathf.Clamp01(1f - StageLeft / warnLen);
                 _satNow = Vector3.Lerp(_satFar, _satSky, wk);
+                Focus = _satNow;
                 // (drawn big in the sky, a toy-scale cheat: at 70 m a 3 m hull was a few pixels)
                 if (_wreck) _wreck.Fly(_satNow, _satSky - _satFar, Mathf.Lerp(2.5f, 2.1f, wk));
+                SatTrail(1f);
+                // pass 105: a short camera cue frames the rest of the fall and the crash (eval20: satInSky 0 and wreckInView
+                // 0 on every shift; the bot was down a pit, where the follow camera can't look up)
+                if (wk >= 0.4f && !_cueTried) StartCue();
                 if (!_satSeen && wk >= 0.5f)
                 {
                     _satSeen = true;
@@ -735,8 +793,26 @@ namespace Shatterday.Game
                 if (fk >= 1f) { SatelliteImpact(); return; }
                 float e = fk * (0.45f + 0.55f * fk);
                 _satNow = Vector3.Lerp(_satSky, _satTarget, e);
+                Focus = _satNow;
                 if (_wreck) _wreck.Fly(_satNow, _satTarget - _satSky, Mathf.Lerp(2.1f, 1f, fk * fk));
                 else FX.Flash(_satNow, new Color(1f, 0.6f, 0.25f, 0.8f), 4f, 0.1f);
+                SatTrail(1.3f);
+                // halfway down: is the falling wreck in the frame with a clear line from the lens? (telemetry satFall)
+                if (!_satFallChecked && fk >= 0.45f)
+                {
+                    _satFallChecked = true;
+                    Cue("satellite_fall");
+                    if (!_cam) _cam = shift.CamRig ? shift.CamRig.GetComponent<Camera>() : null;
+                    if (_cam)
+                    {
+                        var vp = _cam.WorldToViewportPoint(_satNow);
+                        var lens = _cam.transform.position; var to = _satNow - lens; float dl = to.magnitude;
+                        bool inFrame = vp.z > 0f && vp.x > 0.02f && vp.x < 0.98f && vp.y > 0.02f && vp.y < 0.98f;
+                        bool clear = dl > 0.5f && !world.RaycastVoxels(lens, to / dl, dl - 1f, out _, out _);
+                        if (inFrame && clear) Shatterday.Core.Telemetry.Count("satFall");
+                        Debug.Log($"[SHATTERDAY] events: satellite falling at ({vp.x:0.00}, {vp.y:0.00}), {dl:0} m out{(inFrame ? "" : ", out of frame")}{(clear ? "" : ", behind rock")}{(_cueOn ? ", cue" : "")}");
+                    }
+                }
                 return;
             }
             if (_satPickup != null)
@@ -744,7 +820,7 @@ namespace Shatterday.Game
                 bool gone = _satPickup.t == null;
                 if (gone)
                 {
-                    Marker = null;
+                    Marker = null; Focus = null;
                     if (_beacon) Destroy(_beacon.gameObject);
                     ClearPrize();
                     Finish("", "");
@@ -790,6 +866,7 @@ namespace Shatterday.Game
                     bool inFrame = vp.z > 0f && vp.x > 0.02f && vp.x < 0.98f && vp.y > 0.02f && vp.y < 0.98f;
                     bool clear = dl > 0.5f && !world.RaycastVoxels(lens, to / dl, dl - 1.2f, out _, out _);
                     if (inFrame && clear) Shatterday.Core.Telemetry.Count("wreckInView");
+                    Cue("satellite_down");
                     Debug.Log($"[SHATTERDAY] events: wreck {(inFrame ? "in frame" : "out of frame")} at ({vp.x:0.00}, {vp.y:0.00}), {(clear ? "clear" : "behind rock")}, {dl:0} m from the lens");
                 }
             }
@@ -915,6 +992,7 @@ namespace Shatterday.Game
             long cash = SalvageNow();
             session.Earn(cash);
             sh.salvage += cash;
+            sh.satGrabSecs = secs;
             if (secs <= GameSession.SatRaceSeconds) sh.satRaced = true;
             session.UpdateRequestProgress();
             session.Notify(secs <= 8f ? "HOT SALVAGE!" : "SALVAGE!", $"+${cash:N0} · grabbed {secs:0} s after the crash");
@@ -925,6 +1003,8 @@ namespace Shatterday.Game
         void SatelliteImpact()
         {
             _satImpacted = true;
+            _cueUntil = Time.time + CueAfterCrash;
+            Focus = _satTarget;
             var n = (_satTarget - world.Center).normalized;
             var ground = FX.RockTint(world, _satTarget, VoxelMaterials.Get(VoxelMaterials.Fluffstone).color);
             var r = new DigResult();

@@ -75,7 +75,8 @@ namespace Shatterday.Game
             SunBillboard.Make(transform);
             HubCam = Cam.gameObject.AddComponent<HubCamera>();
 
-            Session = new GameSession(GameData.Instance);
+            // a real game: it plays pass 105's comet, hiccups and dares (the headless economy sim doesn't)
+            Session = new GameSession(GameData.Instance) { Live = true };
             World = WorldBuilder.CreateWorld(transform);
             Turnip = SceneDressing.MakeTurnip(transform, World.Center);
             HubCam.target = World.transform;
