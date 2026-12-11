@@ -571,7 +571,7 @@ Eight passes, run in parallel on three shared Unity slots. The target is still a
 
 | Pass | Theme |
 |---|---|
-| 98 | Rock with grain: stylised world-space grain, chips and strata lines that read at dig distance, crisp cel bands instead of blurry blotches, carved cut faces with a bright lip |
+| 98 | Rock with grain: a painted 3 m stone tile (plates, chips, cracks, worn edges, pits) in world space at two scales out to 65 m, chip tilt breaking the cel bands crisply, hollows in 2–3 crisp steps instead of smudges, carved cuts with a chipped pale lip, a darker interior and strata; boulders share the grain (+0.05–0.1 ms) |
 | 99 | A clear view: no near occluders or near-plane cuts, pull back while digging down, capped close pulls, events framed (the sneeze's sun, the satellite's fall and wreck, the geode jackpot) |
 | 100 | Inside the rock: the cutaway as a diorama slice (a solid banded section cap with a crisp outline), lit tunnel walls with veins, no speckled void, the stray grid mesh gone |
 | 101 | Effects with a shape language: toon smoke and dust instead of spheres, stretched sparks and impact flashes, a ground-hugging scan wave, a cannon shell with a trail |
