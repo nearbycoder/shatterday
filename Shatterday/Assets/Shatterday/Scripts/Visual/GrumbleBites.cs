@@ -57,12 +57,10 @@ namespace Shatterday.Visual
             }
         }
 
-        /// <summary>How big bite <paramref name="i"/> is: the first few biggest, so the first week shows (pass 85;
-        /// 10-13 m bites were still "the same rock except for crack lines" by day 5).</summary>
-        public static float BiteRadius(int i) => i < 5 ? Mathf.Lerp(15.5f, 13.5f, i / 4f) : i < 14 ? Mathf.Lerp(12f, 13f, (i - 5) / 8f)
-            // (pass 96 doubled the crack ladder: the later chunks are a little smaller, still over 10 m so they show
-            // from the dome, so the free rock the bites take stays near what fourteen took)
-            : 10.5f;
+        /// <summary>How big bite <paramref name="i"/> is (the main cut's radius; its lobe is 0.7 of it). Since pass 102 a
+        /// bite is a cut straight through the rock along the hub's line of sight, so a 10 m cut takes a 10 m notch out of
+        /// the outline the dome sees. The first eight (about the first week and a half) are biggest, then 8.5 m and 7 m.</summary>
+        public static float BiteRadius(int i) => i < 8 ? 10.5f : i < 17 ? 8.5f : 7f;
 
         /// <summary>Vertex colour for loose lumps that renders as the crust does from the hub and the title (the terrain
         /// shader settles the rock's cool material colours toward peach tops and rose flanks from orbit). Matched in
@@ -90,70 +88,117 @@ namespace Shatterday.Visual
             return mesh;
         }
 
-        /// <summary>Where bite <paramref name="i"/> lands: on the Grumble's outline as the hub's dome sees it every
-        /// morning, never within 35° of a landing site.</summary>
-        static void Spot(VoxelWorld w, GameSession s, int i, out Vector3 surf, out Vector3 n, out Vector3 t, out float r)
+        /// <summary>
+        /// Where bite <paramref name="i"/> lands, as the hub's dome sees the Grumble every morning: <paramref name="c"/>
+        /// is the middle of the notch, in the plane through the Grumble's centre square to the dome's line of sight;
+        /// <paramref name="side"/> points out of the outline there and <paramref name="t"/> along it.
+        /// <para>Pass 102: a bite used to be three spheres on the near limb, and "d5_hub shows ... the same silhouette as
+        /// d1_hub" (eval20): the outline the dome sees is drawn by every bit of rock along each line of sight, and behind a
+        /// sphere scooped off the limb there was more rock at the same height, so the outline never moved (pass 85 had
+        /// noticed it in the report's picture). Now each bite cuts straight through along the line of sight
+        /// (<see cref="Spheres"/>), so the notch is in the silhouette itself, a 9-11 m bite out of the rim.</para>
+        /// </summary>
+        static void Spot(VoxelWorld w, GameSession s, int i, out Vector3 c, out Vector3 side, out Vector3 t, out float r)
         {
-            // (row, angle round the hub's line of sight: 0° is the picture's left, 90° up, 180° its right). Row 0
-            // notches the outline, row 1 scoops just inside it. Since pass 96 the dome shows the whole Grumble down to
-            // a little under its middle (the room wall hides the rest), so the chunks walk round the upper outline,
-            // high shoulders first, side to side, then down the flanks; the crown gems fill the top. (Pass 85 had only
-            // two clear stretches, 35-45° and 120-145°, between the dome's frame and the wall. Two earlier tries aimed
-            // from the wrong place and carved hundreds of m³ behind the horizon without changing a pixel.)
-            (int row, float phi)[] plan =
+            // angle round the hub's line of sight: 0° is the picture's left, 90° up, 180° its right. The dome shows the
+            // Grumble down to a little under its middle (the room wall hides the rest), so the bites walk round the upper
+            // outline: the shoulders first, then side to side and down the flanks, then a second round that deepens
+            // the first notches. The crown gems and Brow Peak fill the top.
+            // Pass 102: the bites shave the flank the dome sees whole. The right of the picture is the Left Cheek landing
+            // site (no cut may pass within about 30° of a pad), and the top is the crown and the brows, so they work down
+            // the left: a row of notches a bite's width apart, then the cusps between them, so the flank is shaved back
+            // evenly rather than left as a comb of spikes, then the next row in, every bite taken from the outline as it
+            // stands that morning. Now and then one comes off the right shoulder, over the cheek. (Pass 96's plan put
+            // fourteen bites 6° apart round each shoulder; as through-cuts they left lacy slivers of rock between the
+            // notches, builds/gs_t1/g08_hub.png.)
+            float[] plan =
             {
-                (0, 135f), (0, 42f), (0, 158f), (0, 20f), (0, 118f), (0, 60f), (0, 178f), (0, 2f), (0, 194f),
-                (0, -12f), (1, 140f), (1, 38f), (1, 165f), (1, 14f), (1, 120f), (1, 62f), (1, 186f), (1, -4f),
-                (0, 147f), (0, 31f), (0, 168f), (0, 10f), (1, 152f), (1, 26f), (1, 176f), (1, 6f), (0, 128f),
+                34f, 140f, 12f, -10f, 23f, 1f, -32f, 128f, -21f,
+                34f, 12f, -10f, 23f, 1f, 146f, -32f, -21f,
+                34f, 12f, -10f, 23f, 1f, 134f, -32f, -21f, 34f, 12f,
             };
-            var (row, phi) = plan[i % plan.Length];
-            phi += (i / plan.Length) * 5f;
-            var eye = HubDiorama.OverviewEye(w.Center);
-            var axis = (eye - w.Center).normalized;
+            float phi0 = plan[i % plan.Length] + (i / plan.Length) * 6f;
+            var C = w.Center;
+            var eye = HubDiorama.OverviewEye(C);
+            var axis = (eye - C).normalized;
+            float D = (eye - C).magnitude;
             var basis = Quaternion.LookRotation(axis, Vector3.up);
             Vector3 right = basis * Vector3.right, up = basis * Vector3.up;
-            Vector3 Dir(float th, float ph)
-            {
-                float a = ph * Mathf.Deg2Rad, b = th * Mathf.Deg2Rad;
-                return (Mathf.Cos(b) * axis + Mathf.Sin(b) * (Mathf.Cos(a) * right + Mathf.Sin(a) * up)).normalized;
-            }
             r = BiteRadius(i);
-            float rr = r;
-            // the bite and its side lobes reach about 1.5 r from the spot: never into the brows or the eyes. (Once
-            // the shoulders were gone the outline walked in, and bites 6-8 ate the forehead, brows and all.)
-            bool FaceClear(Vector3 d)
+            var rng = new System.Random(4421 + i * 37);
+            // the cut's middle a little inside the outline: a notch about a radius deep
+            float inset = 0.0f + 0.15f * (float)rng.NextDouble();
+            c = C; side = right; t = up;
+            // step out either side of the planned spot (0, +6°, -6°, +12°, ...) to 24°, then anywhere on the outline the
+            // dome sees (-40° to 220°), nearest first: every crack takes its piece while there is rock to take
+            for (int tries = 0; tries < 44; tries++)
             {
-                float rock = Mathf.Max(20f, (w.SurfacePoint(d) - w.Center).magnitude);
+                float phi = phi0 + (tries % 2 == 1 ? 1f : -1f) * ((tries + 1) / 2) * 6f;
+                if (tries >= 9 && (phi < -40f || phi > 220f)) continue;
+                float a = phi * Mathf.Deg2Rad;
+                var sd = Mathf.Cos(a) * right + Mathf.Sin(a) * up;
+                float rho = OutlineAt(w, C, axis, D, sd);
+                if (rho < 20f) continue;
+                var cc = C + sd * (rho - r * inset);
+                c = cc; side = sd; t = Vector3.Cross(axis, sd).normalized;
+                if (CutClear(w, s, eye, cc, r * 1.4f)) return;
+                if (Log != null) Log.Append($" {phi:0}°:{_why}");
+            }
+            // nowhere clear: no bite this time (the chunk still breaks off, from the rim at the planned spot)
+            r = 0f;
+        }
+
+        /// <summary>How far the Grumble's outline reaches from its centre along <paramref name="sd"/> as the dome sees it,
+        /// in metres on the plane through the centre (the furthest of the surface points round the limb, put through the
+        /// dome's perspective).</summary>
+        static float OutlineAt(VoxelWorld w, Vector3 C, Vector3 axis, float D, Vector3 sd)
+        {
+            float best = 0f;
+            for (float th = 40f; th <= 116f; th += 2f)
+            {
+                float b = th * Mathf.Deg2Rad;
+                var p = w.SurfacePoint((axis * Mathf.Cos(b) + sd * Mathf.Sin(b)).normalized);
+                var q = p - C;
+                if (q.sqrMagnitude < 400f) continue;
+                float rho = Vector3.Dot(q, sd) * D / Mathf.Max(1f, D - Vector3.Dot(q, axis));
+                if (rho > best) best = rho;
+            }
+            return best;
+        }
+
+        /// <summary>The cut from the dome's eye through <paramref name="cc"/> stays this far clear of every landing site
+        /// (a pad hanging over a slot cut through the rock) and of the face's brows, eyes and mouth. (A cut may take the rim
+        /// of the face mask with it, out at the temples: the mask is laid again over whatever rock is left.)</summary>
+        static string _why;
+        /// <summary>While carving: why each try at a bite was turned down (for the log).</summary>
+        static System.Text.StringBuilder Log;
+        static bool CutClear(VoxelWorld w, GameSession s, Vector3 eye, Vector3 cc, float keep)
+        {
+            var C = w.Center;
+            var ray = (cc - eye).normalized;
+            for (float k = -70f; k <= 70f; k += 5f)
+            {
+                var q = cc + ray * k;
+                var d = q - C;
+                float m = d.magnitude;
+                if (m > 64f || m < 1f) continue;
+                d /= m;
+                // only where there is rock to cut: the sites and the face are on the surface
+                if (!w.IsSolidAt(q) && !w.IsSolidAt(q - d * keep)) continue;
+                if (s?.Data?.sites != null)
+                    foreach (var site in s.Data.sites)
+                        if (Vector3.Angle(d, site.Dir) < 26f + keep * 0.5f) { _why = "site " + site.id; return false; }
+                float rock = Mathf.Max(20f, m);
                 foreach (var f in FaceKeep)
-                    if (Vector3.Angle(d, GrumbleSculpt.Dir(f.x, f.y)) * Mathf.Deg2Rad * rock < rr * 1.5f + f.z) return false;
-                return true;
+                    if (Vector3.Angle(d, GrumbleSculpt.Dir(f.x, f.y)) * Mathf.Deg2Rad * rock < keep + f.z) { _why = $"face {f.x:0},{f.y:0}"; return false; }
+                // (pass 102) and of the whole face mask, so the skin never hangs over a cut: the nearest the cut's wall
+                // comes, in degrees on the rock
+                GrumbleMask.FaceLocal(d, out float fx, out float fy);
+                // (the cut's wall is its radius, keep / 1.4, off this line, and its lobe a third as far again; the mask's
+                // last few degrees are sunk into the rock)
+                if (GrumbleMask.Inside(fx, fy, keep / 1.4f * 1.3f / rock * Mathf.Rad2Deg - 3f)) { _why = $"mask {fx:0},{fy:0}"; return false; }
             }
-            for (int tries = 0; tries < 8; tries++)
-            {
-                // step out either side of the planned spot: 0, +5°, -5°, +10°, ...
-                float off = (tries % 2 == 1 ? 1f : -1f) * ((tries + 1) / 2) * 5f;
-                var d = Dir(62f, phi + off);
-                bool clear = true;
-                if (s?.Data?.sites != null) foreach (var site in s.Data.sites) if (Vector3.Angle(d, site.Dir) < 35f) { clear = false; break; }
-                if (clear) { phi += off; break; }
-            }
-            // The rock is lumpy, so walk out from the face and keep the point that stands furthest from the
-            // middle as the hub's camera sees it: that is where the outline really is along this angle. Spots too
-            // near the face's features are skipped; if every one is, the bite goes out on the far edge.
-            float best = -1f, bestTh = 78f;
-            for (float th = 48f; th <= 78f; th += 2f)
-            {
-                var dth = Dir(th, phi);
-                var p = w.SurfacePoint(dth);
-                if ((p - w.Center).sqrMagnitude < 400f) continue;
-                if (!FaceClear(Dir(th - (row == 1 ? 9f : 1f), phi))) continue;
-                float ang = Vector3.Angle(p - eye, w.Center - eye);
-                if (ang > best) { best = ang; bestTh = th; }
-            }
-            n = Dir(bestTh - (row == 1 ? 9f : 1f), phi);
-            // along the outline (round the hub's axis), so the side lobes widen the notch where it shows
-            t = Vector3.Cross(axis, n).normalized;
-            surf = w.SurfacePoint(n);
+            return true;
         }
 
         /// <summary>Face features the bites keep clear of: (across, up, extra metres). The brows end to end, and the
@@ -164,24 +209,47 @@ namespace Shatterday.Visual
             new Vector3(-5f, 23.5f, 3f), new Vector3(-15f, 27f, 3f), new Vector3(-26f, 29.5f, 3f),
             new Vector3(GrumbleSculpt.EyeX, GrumbleSculpt.EyeY, GrumbleSculpt.SocketR),
             new Vector3(-GrumbleSculpt.EyeX, GrumbleSculpt.EyeY, GrumbleSculpt.SocketR),
+            // (pass 102) the mouth, corner to corner
+            new Vector3(0f, GrumbleSculpt.MouthY, 6f), new Vector3(10f, GrumbleSculpt.MouthY, 5f), new Vector3(-10f, GrumbleSculpt.MouthY, 5f),
         };
 
-        /// <summary>The three spheres a bite carves (centre, radius), the same in <see cref="Carve"/> and the report.</summary>
+        /// <summary>The three cuts a bite makes: (middle, radius) on the plane through the Grumble's centre, each cut
+        /// running from the dome's eye through that middle and on through the rock. The same in <see cref="Carve"/> and
+        /// the report (which draws them as circles: each cut is a circle as the dome sees it). A main cut and two
+        /// smaller lobes along the outline, so the notch is a jagged break and not a round scoop.</summary>
         static void Spheres(VoxelWorld w, GameSession s, int i, Vector4[] into)
         {
-            Spot(w, s, i, out var p, out var nrm, out var tan, out float r);
-            var bi = Vector3.Cross(nrm, tan);
+            Spot(w, s, i, out var p, out var side, out var tan, out float r);
             var rng = new System.Random(733 + i * 97);
             float R(float a, float b) => a + (float)rng.NextDouble() * (b - a);
-            var c0 = p + nrm * (0.2f * r);
-            var c1 = p + tan * (0.75f * r) + nrm * (0.4f * r) + bi * R(-0.2f, 0.2f) * r;
-            var c2 = p - tan * (0.65f * r) + nrm * (0.5f * r) + bi * R(-0.3f, 0.3f) * r;
+            float flip = rng.NextDouble() < 0.5 ? 1f : -1f;
+            // (one main cut and a lobe well inside its notch, for a broken edge rather than a round scoop: lobes out
+            // along the outline left slivers between them)
+            var c0 = p;
+            var c1 = p + tan * (R(0.45f, 0.6f) * r * flip) + side * (R(0.1f, 0.25f) * r);
             into[0] = new Vector4(c0.x, c0.y, c0.z, r);
-            into[1] = new Vector4(c1.x, c1.y, c1.z, 0.72f * r);
-            into[2] = new Vector4(c2.x, c2.y, c2.z, 0.55f * r);
+            into[1] = new Vector4(c1.x, c1.y, c1.z, 0.7f * r);
+            into[2] = new Vector4(c1.x, c1.y, c1.z, 0f);
         }
 
         static readonly Vector4[] _sph = new Vector4[3];
+
+        /// <summary>Cuts straight through the rock along the dome's line of sight through <paramref name="mid"/>: a row of
+        /// spheres from the near side to the far side.</summary>
+        void Cut(Vector3 eye, Vector3 mid, float radius, DigResult res)
+        {
+            if (radius < 0.5f) return;
+            var C = _world.Center;
+            var ray = (mid - eye).normalized;
+            float step = radius * 0.45f;
+            for (float k = -72f; k <= 72f; k += step)
+            {
+                var q = mid + ray * k;
+                if ((q - C).sqrMagnitude > (66f + radius) * (66f + radius)) continue;
+                res.Clear();
+                _world.DigSphere(q, radius, 9999f, 99, res, false);
+            }
+        }
 
         /// <summary>Carves every bite earned and not yet taken (the morning a crack shows), with dust and the chunk
         /// popping out of the notch. Returns how many were carved.</summary>
@@ -194,25 +262,31 @@ namespace Shatterday.Visual
             var res = new DigResult();
             double before = _world.RemainingVolume;
             _carving = true;
+            var eye = HubDiorama.OverviewEye(_world.Center);
             for (int i = from; i < upTo; i++)
             {
-                Spot(_world, s, i, out var p, out var nrm, out var tan, out float r);
-                // (a ray that found no rock returns the centre: late in a run the rim there may be gone already)
-                // (the boulder list stays one per bite, so Sync lines up on load)
-                if ((p - _world.Center).magnitude < 20f) { Boulder(i, p, p, nrm, tan, r, false); continue; }
-                Spheres(_world, s, i, _sph);
-                foreach (var sp in _sph)
+                Log = new System.Text.StringBuilder();
+                Spot(_world, s, i, out var p, out var side, out var tan, out float r);
+                if (r <= 0f) Debug.Log($"[SHATTERDAY] bites: bite {i + 1} found no clear cut:{Log}");
+                Log = null;
+                double b0 = _world.RemainingVolume;
+                float rr = r > 0f ? r : BiteRadius(i);
+                if (r > 0f)
                 {
-                    res.Clear();
-                    _world.DigSphere(new Vector3(sp.x, sp.y, sp.z), sp.w, 9999f, 99, res, false);
+                    Spheres(_world, s, i, _sph);
+                    foreach (var sp in _sph) Cut(eye, new Vector3(sp.x, sp.y, sp.z), sp.w, res);
                 }
+                // the near end of the cut, where the dome sees the rock break: the rim of the notch
+                var ray = (p - eye).normalized;
+                var lip = p - ray * Mathf.Sqrt(Mathf.Max(0f, 56f * 56f - (p - _world.Center).sqrMagnitude)) * 0.6f;
                 var col = VoxelMaterials.Get(VoxelMaterials.Grumblestone).color;
-                FX.Puff(p, new Color(0.92f, 0.84f, 0.8f, 0.75f), 10, r * 0.8f, r * 0.9f, r * 0.7f, 2.4f);
-                FX.Flash(p + nrm * r * 0.5f, new Color(1f, 0.6f, 0.3f, 0.9f), r * 2.6f, 0.35f);
-                FX.Debris(p + nrm * r * 0.3f, nrm, col, 18, 10f, 1.4f);
-                // the chunk pops out of the notch whole, then drifts off to its spot, measured from the notch's floor
-                // as Sync does on load
-                Boulder(i, p + nrm * (r * 0.15f), _world.SurfacePoint(nrm), nrm, tan, r, true);
+                // dust thrown out of the notch and away from the rock, so the new gap in the outline still shows
+                FX.Puff(p + side * rr * 0.8f, new Color(0.92f, 0.84f, 0.8f, 0.6f), 8, rr * 0.5f, rr * 0.6f, rr * 0.9f, 2.2f);
+                FX.Flash(lip, new Color(1f, 0.6f, 0.3f, 0.9f), rr * 2.4f, 0.35f);
+                FX.Debris(lip, side, col, 18, 12f, 1.4f);
+                // the chunk comes away whole out of the notch, then drifts off beside it
+                Boulder(i, p, side, tan, rr, true);
+                Debug.Log($"[SHATTERDAY] bites: bite {i + 1} r {r:0.0} m at {Vector3.Distance(p, _world.Center):0} m out, {b0 - _world.RemainingVolume:0} m³");
                 n++;
             }
             _carving = false;
@@ -249,9 +323,10 @@ namespace Shatterday.Visual
             }
             for (int i = _boulders.Count; i < want; i++)
             {
-                Spot(_world, s, i, out var p, out var nrm, out var tan, out float r);
-                // (the notch is carved, so SurfacePoint finds its floor: the same base Carve used)
-                Boulder(i, p, p, nrm, tan, r, false);
+                Spot(_world, s, i, out var p, out var side, out var tan, out float r);
+                // (the notch is carved, so the outline there is its floor, about a radius in from where Carve measured)
+                float rr = r > 0f ? r : BiteRadius(i);
+                Boulder(i, p + side * rr, side, tan, rr, false);
             }
             // the day-1 outline: a new game (or an older save) measures it now, before any bite
             if (s.S.outline0 == null || s.S.outline0.Length != OutlineN)
@@ -268,35 +343,35 @@ namespace Shatterday.Visual
         /// <summary>Draw the dig craters on the hub's Grumble and in the report (off since pass 96).</summary>
         public static bool DrawScars = false;
 
-        void Boulder(int i, Vector3 from, Vector3 floor, Vector3 nrm, Vector3 tan, float r, bool fly)
+        /// <summary>The piece a bite broke off: it comes out of the notch at <paramref name="notch"/> whole and drifts
+        /// out past the outline (along <paramref name="side"/>), where the dome sees it against the sky beside the gap
+        /// it left, its broken face glowing and turned back toward the notch and the hub.</summary>
+        void Boulder(int i, Vector3 notch, Vector3 side, Vector3 tan, float r, bool fly)
         {
             var rng = new System.Random(911 + i * 53);
             float R(float a, float b) => a + (float)rng.NextDouble() * (b - a);
             var go = new GameObject("BiteChunk_" + i);
             go.transform.SetParent(transform, false);
-            // a lump of the Grumble, sheared flat where it broke (local +Z). Smaller than the hole it left and well
-            // clear of it, so the notch in the outline stays the thing you see: 20-24 m lumps parked against the rim
-            // hid their own notches in the first try
             var mesh = ChunkMesh(5501 + i * 31, true, Vector3.forward);
             mesh.name = "BiteChunk";
             go.AddComponent<MeshFilter>().sharedMesh = mesh;
             var mr = go.AddComponent<MeshRenderer>();
             mr.sharedMaterial = Mat;
             mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.On;
-            float scale = r * R(0.7f, 0.85f);
-            var to = floor + nrm * (r * 1.6f + R(3f, 6f)) + tan * (r * R(0.2f, 0.5f) * (i % 2 == 0 ? 1f : -1f));
-            // the broken face looks back at the notch and a little toward the hub, where the dome can see it glow
+            // about the notch's own size, so it reads as the piece that came out of it (pass 85's chunks were kept
+            // smaller than their holes so the notch showed; a cut through the outline shows anyway)
+            float scale = r * R(1.0f, 1.25f);
+            var to = notch + side * (r * 1.9f + R(4f, 8f)) + tan * (r * R(0.3f, 0.7f) * (i % 2 == 0 ? 1f : -1f));
             var eye = HubDiorama.OverviewEye(_world.Center);
-            var face = (-nrm + (eye - to).normalized * 0.9f).normalized;
+            var face = (-side + (eye - to).normalized * 0.9f).normalized;
             var rot = Quaternion.LookRotation(face, Vector3.Cross(face, tan).sqrMagnitude > 1e-4f ? Vector3.Cross(face, tan) : Vector3.up);
             go.transform.rotation = rot;
-            go.transform.position = fly ? from : to;
+            go.transform.position = fly ? notch : to;
             go.transform.localScale = Vector3.one * scale;
             _boulders.Add(go.transform);
-            // a slow roll about the broken face's own axis, so the glow stays turned to the notch
             _spinAxis.Add(Vector3.forward);
             _spinRate.Add(R(-5f, 5f));
-            if (fly) _flying.Add((go.transform, from, to, rot, Time.unscaledTime));
+            if (fly) _flying.Add((go.transform, notch, to, rot, Time.unscaledTime));
         }
 
         void Update()
@@ -566,6 +641,7 @@ namespace Shatterday.Visual
                 Spheres(w, s, i, _sph);
                 foreach (var sp in _sph)
                 {
+                    if (sp.w <= 0f) continue;
                     var c = new Vector3(sp.x, sp.y, sp.z);
                     var q = Project(c, eye, f, r, u);
                     float d = Mathf.Max(1f, Vector3.Dot(c - eye, f));

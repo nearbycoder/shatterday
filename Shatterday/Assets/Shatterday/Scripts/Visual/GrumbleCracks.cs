@@ -16,15 +16,15 @@ namespace Shatterday.Visual
     {
         /// <summary>
         /// Fraction of the Grumble dug away at which each crack opens. Pass 96 took the ladder from 14 to 27 cracks so
-        /// the chunk beat keeps coming: with 14 the gaps grew to 5-11 days after week two and none came in the last 27
-        /// days of a balanced run ("keep a satisfying chunk beat every 1-2 days", eval19). On eval19's sim curves it is
-        /// now daily in the first week and every 2-4 days after (casual 4 at most, balanced 5 bar the slow last 7%).
-        /// The first five are unchanged, so the first days look as they did.
+        /// the chunk beat keeps coming. Pass 102 front-loads it: "front-load the crack thresholds so the first 10 days show
+        /// obvious damage" (eval20). The first twelve rise by about half each time (0.004% to 1.05%), so on eval20's sim
+        /// curves a chunk breaks off nearly every morning of the first week: 7-11 cracks by day 10 (was 4-7) and 13-15 by
+        /// day 20 (was 9-11). The rest spread over the slow middle and end of the dig, at most 4-6 days apart.
         /// </summary>
         public static readonly float[] Thresholds =
         {
-            0.00006f, 0.0003f, 0.0008f, 0.0016f, 0.003f, 0.005f, 0.008f, 0.012f, 0.018f, 0.026f, 0.037f, 0.052f, 0.072f,
-            0.1f, 0.14f, 0.19f, 0.25f, 0.32f, 0.4f, 0.48f, 0.56f, 0.64f, 0.72f, 0.8f, 0.87f, 0.93f, 0.965f,
+            0.00004f, 0.00015f, 0.0003f, 0.0005f, 0.0008f, 0.0012f, 0.0018f, 0.0026f, 0.0037f, 0.0052f, 0.0075f, 0.0105f,
+            0.015f, 0.022f, 0.032f, 0.047f, 0.07f, 0.1f, 0.15f, 0.22f, 0.3f, 0.4f, 0.5f, 0.62f, 0.75f, 0.87f, 0.965f,
         };
 
         public static int StageFor(float destroyed01)
@@ -51,11 +51,11 @@ namespace Shatterday.Visual
             var lip = new Material(Mats.Toon(new Color(0.24f, 0.12f, 0.16f))) { name = "Crack Lip" };
             lip.SetFloat("_OutlineWidth", 0f);
             lip.SetFloat("_Bands", 1f);
-            lip.SetFloat("_ViewBias", 1.2f);
+            lip.SetFloat("_ViewBias", 2.2f);
             // the molten line inside: thin, amber, no ink outline (a wide lemon band beside a dark one read as tape)
             var glow = new Material(Mats.Toon(new Color(1f, 0.46f, 0.18f), new Color(1f, 0.34f, 0.08f) * 2.2f)) { name = "Crack Glow" };
             glow.SetFloat("_OutlineWidth", 0f);
-            glow.SetFloat("_ViewBias", 1.2f);
+            glow.SetFloat("_ViewBias", 2.2f);
             mr.sharedMaterials = new[] { lip, glow };
             mr.shadowCastingMode = ShadowCastingMode.Off;
             c._glowMat = glow;

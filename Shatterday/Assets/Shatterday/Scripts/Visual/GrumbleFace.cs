@@ -45,6 +45,8 @@ namespace Shatterday.Visual
         /// <summary>The carving's shading: [0] under the brows and round the sockets (fixed), [1] the frown and worry
         /// creases (they come and go with the mood).</summary>
         Shade _carving, _creases;
+        /// <summary>The sculpted, painted skin over the face and its mouth (pass 102), everywhere but on a shift.</summary>
+        GrumbleMask _mask;
         /// <summary>
         /// The crystal crown from the Grumble's portrait: big glowing gems jutting out of the brow, high above the
         /// face. It doubles as a landmark you can see from the Nose Ridge pad. (model, yaw, pitch from the face
@@ -154,10 +156,8 @@ namespace Shatterday.Visual
                 if (gem != null) all.Add(gem);
             }
             _all = all.ToArray();
-            // the eyes glow from inside the rock: a hotter iris, and a whisper of light in the white, so deep in their
-            // sockets under the brows they read as lit eyes and not as painted discs (pass 96)
-            var iris = Mats.Toon(new Color(0.16f, 0.86f, 0.84f), new Color(0.12f, 0.95f, 0.9f) * 2.2f);
-            var white = Mats.Toon(new Color(0.96f, 0.95f, 0.9f), new Color(0.32f, 0.3f, 0.26f));
+            // the eyes glow from inside the rock (pass 96). Since pass 102 they are smooth and painted: the glb's
+            // 12-16-sided eyeball and lids were "blocky brown boxes" (eval20)
             for (int e = 0; e < 2; e++)
             {
                 var eye = e == 0 ? _eyeL : _eyeR;
@@ -168,10 +168,9 @@ namespace Shatterday.Visual
                 _lidLo[e] = PipVisual.FindDeep(eye.t, "Lid_Lower");
                 _lidR[e * 2] = _lidUp[e] ? _lidUp[e].GetComponent<Renderer>() : null;
                 _lidR[e * 2 + 1] = _lidLo[e] ? _lidLo[e].GetComponent<Renderer>() : null;
-                if (_gaze[e * 2] && _gaze[e * 2].TryGetComponent<Renderer>(out var ir)) ir.sharedMaterial = iris;
-                var sc = PipVisual.FindDeep(eye.t, "Sclera");
-                if (sc && sc.TryGetComponent<Renderer>(out var sr)) sr.sharedMaterial = white;
+                SmoothEyes.Apply(eye.t);
             }
+            _smoothEyes = true;
             // the carving: shading laid on the rock (2× multiply, so it darkens or lifts whatever colour the rock
             // has) and the mouth's crevice. The ink brows and mouth were "flat black paper-cutout brows and mouth"
             // (eval19): the brows are now the carved ridges themselves, shaded.
@@ -186,9 +185,16 @@ namespace Shatterday.Visual
             _mouth = new Crevice(transform, "MouthCrevice", shade, ember, stone, 0f, GrumbleSculpt.MouthY + 2f);
             _carving = new Shade(transform, "FaceCarving", shade, 0f, 18f);
             _creases = new Shade(transform, "FaceCreases", shade, 0f, 26f);
+            _mask = GrumbleMask.Create(transform, world);
             foreach (var c in GetComponentsInChildren<Collider>(true)) Destroy(c);
             _blinkAt = Time.time + 3f;
         }
+
+        bool _smoothEyes;
+        static bool InShift() { var g = Shatterday.Game.GameRoot.I; return g != null && g.Current == Shatterday.Game.GameRoot.Mode.Shift; }
+
+        /// <summary>The ending: trim the face's skin to the rock under it that rides the boulder (<paramref name="keep"/>).</summary>
+        public void TrimMask(Func<Vector3, bool> keep) { if (_mask) _mask.Trim(keep); }
 
         Piece MakePiece(string model, float ax, float ay, float sink, float size)
         {
@@ -280,6 +286,8 @@ namespace Shatterday.Visual
             if (_eyeL != null) _eyeL.sink = eyeSink;
             if (_eyeR != null) _eyeR.sink = eyeSink;
             // the lids in the rock's own colour, a shade darker, so a closed eye reads as rock and not as a slab
+            // (since pass 102 the smooth lids are painted in the face's skin: SmoothEyes)
+            if (!_smoothEyes)
             {
                 byte m = world.MaterialAt(world.SurfacePoint(GrumbleSculpt.Dir(0f, 12f)) - GrumbleSculpt.Dir(0f, 12f) * 1.5f);
                 if (!VoxelMaterials.IsRock(m)) m = VoxelMaterials.Grumblestone;
@@ -291,6 +299,11 @@ namespace Shatterday.Visual
                 var lidUp = Mats.Toon(tone * 0.58f);
                 for (int i = 0; i < _lidR.Length; i++) if (_lidR[i]) _lidR[i].sharedMaterial = i % 2 == 0 ? lidUp : lid;
             }
+            // the skin first: the laid shading below sits on it (not on a shift: Pip stands on the face, and the mask
+            // would be measured from rock that is being dug)
+            bool shiftNow = InShift();
+            if (_mask && !shiftNow && !Shattering) _mask.Build();
+            if (_mask) _mask.InUse = !shiftNow;
             _mouth?.Seat(world);
             _creases?.Seat(world);
             if (_carving != null) { _carving.Seat(world); _carving.Carving(world); }
@@ -416,8 +429,13 @@ namespace Shatterday.Visual
                 bool shift = g != null && g.Current == Shatterday.Game.GameRoot.Mode.Shift;
                 float want = shift && lt.HasValue && (lt.Value - _mouth.Centre).sqrMagnitude < Sq(30f) ? 1f : 0f;
                 _mouth.hide = Mathf.MoveTowards(_mouth.hide, want, Time.deltaTime * 1.5f);
-                _mouth.Build(world, _ex[0], _ex[1], _ex[2], _ex[3]);
-                _carving.Show(!shift);
+                // (pass 102) off a shift the face is the sculpted mask, its mouth sculpted into it; on a shift the old
+                // crevice laid on the rock
+                bool masked = !shift && _mask && _mask.Built;
+                if (_mask) { _mask.InUse = !shift; _mask.Show(!shift); }
+                if (masked) { _mask.Mouth(_ex[0], _ex[1], _ex[2], _ex[3], 0f); _mouth.Show(false); }
+                else { _mouth.Show(true); _mouth.Build(world, _ex[0], _ex[1], _ex[2], _ex[3]); }
+                _carving.Show(!shift && !masked);
                 // frown creases with the brows pulled down to the nose; worry lines with them thrown up
                 float anger = Mathf.Clamp01((_ex[5] - _ex[4] - 3.5f) / 5f);
                 float fret = Mathf.Clamp01((_ex[4] - _ex[5] - 1f) / 4f);
@@ -542,6 +560,9 @@ namespace Shatterday.Visual
 
             protected Vector3 P(VoxelWorld w, float ax, float ay, float lift)
             {
+                // on the face's sculpted skin when it shows (pass 102), else on the rock
+                var m = GrumbleMask.Active;
+                if (m != null && m.InUse && m.TryPoint(ax, ay, lift, out var q)) return q - _seat;
                 var d = GrumbleSculpt.Dir(ax, ay);
                 return w.SurfacePoint(d) + d * lift - _seat;
             }

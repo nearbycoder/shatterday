@@ -273,8 +273,9 @@ namespace Shatterday.Testing
             yield return Wait(0.8f);
             yield return Shot("11_grumble_face");
             var tp = game.Turnip.position;
-            var cp = tp - (tp - game.World.Center).normalized * 34f + Vector3.up * 14f + Vector3.Cross(Vector3.up, tp - game.World.Center).normalized * 16f;
-            game.Cam.transform.SetPositionAndRotation(cp, Quaternion.LookRotation(tp - cp, Vector3.up));
+            // (a little further off and aimed a little above the middle: the leaves were cropped under the top bar, eval20)
+            var cp = tp - (tp - game.World.Center).normalized * 31f + Vector3.up * 12.5f + Vector3.Cross(Vector3.up, tp - game.World.Center).normalized * 14.5f;
+            game.Cam.transform.SetPositionAndRotation(cp, Quaternion.LookRotation(tp + Vector3.up * 2f - cp, Vector3.up));
             yield return Wait(0.5f);
             yield return Shot("12_turnip_deck");
             game.HubCam.enabled = true;

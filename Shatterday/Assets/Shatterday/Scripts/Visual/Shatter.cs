@@ -26,6 +26,7 @@ namespace Shatterday.Visual
         float _t0;
         Vector3 _centre;
         GrumbleFace _face;
+        ShardCore _core;
 
         /// <summary>The middle of the Grumble's features: a little above <see cref="GrumbleFace.FaceDir"/>, toward the crown.</summary>
         public static Vector3 FaceMid(Vector3 faceDir) =>
@@ -116,6 +117,8 @@ namespace Shatterday.Visual
             }
             // the face: each eye, brow, the mouth and every crown gem rides the shard under it (it used to fly off as one
             // loose group ahead of the rock, and from the side an eyeball hung alone in space, eval16/17 20b)
+            // the broken faces: smoothed, and painted from a dark lip to a glowing heart
+            s._core = ShardCore.Begin(shards);
             if (face)
             {
                 s._face = face;
@@ -138,6 +141,12 @@ namespace Shatterday.Visual
                         }
                     }
                     if (k < 0) continue;
+                    // the face's skin (pass 102) rides the boulder under its nose: what lay on the other shards goes
+                    if (holder.TryGetComponent<GrumbleMask>(out _))
+                    {
+                        int own = k;
+                        face.TrimMask(p => world.ShardOf(p, seeds) == own);
+                    }
                     s.Add(holder, motion[k], true);
                     if (k == 0) riding++;
                 }
@@ -180,6 +189,7 @@ namespace Shatterday.Visual
 
         void Update()
         {
+            if (_core != null && !_core.Step()) _core = null;
             float t = Time.unscaledTime - _t0;
             float dt = Time.unscaledDeltaTime;
             foreach (var p in _pieces)
@@ -222,5 +232,279 @@ namespace Shatterday.Visual
             _pieces.Clear(); _colliders.Clear();
             Destroy(gameObject);
         }
+    }
+
+    /// <summary>
+    /// The shards' broken faces made clean (pass 102): "the shatter ending shows stepped, noisy orange interiors rather
+    /// than a clean glowing core" (eval20 20a-20c). Each shard's broken faces (material
+    /// <see cref="SurfaceNetsJob.CoreMat"/>) move to their own submesh:
+    /// <list type="bullet">
+    /// <item>smoothed: the fracture planes came out in 1 m stair-steps (the shard split is voxel by voxel), so the
+    /// inside of each face is relaxed flat (Taubin, which doesn't shrink it) and the edge where it meets the crust is
+    /// eased into a clean line, the crust's corners moving with it;</item>
+    /// <item>painted, not noised: a thin dark lip along the fracture edge (so the break reads crisp against the crust),
+    /// then deep ember red, orange and, deepest in, a glowing gold, by the distance in from the edge.</item>
+    /// </list>
+    /// The work runs off the main thread, a shard read per frame and a shard finished per frame, the face's boulder
+    /// first: done in one go it took 200-230 ms on the frame the rock broke (builds/gs_t2, smoke_t2).
+    /// </summary>
+    sealed class ShardCore
+    {
+        static Material _mat;
+
+        sealed class Work
+        {
+            public MeshRenderer mr;
+            public Mesh mesh;
+            public Vector3[] V, N; public Vector2[] U, U1; public Vector4[] U2, U3; public Color32[] C; public int[] T;
+            // results
+            public Vector3[] oV, oN; public Vector2[] oU, oU1; public Vector4[] oU2, oU3; public Color32[] oC;
+            public int[] crust, core;
+            public System.Threading.Tasks.Task task;
+        }
+
+        readonly Queue<MeshRenderer> _todo = new Queue<MeshRenderer>();
+        readonly List<Work> _busy = new List<Work>();
+        int _faces;
+        float _t0;
+
+        public static ShardCore Begin(MeshRenderer[] shards)
+        {
+            if (_mat == null)
+            {
+                _mat = Mats.VertexToon();
+                _mat.name = "Shard Core";
+                _mat.SetFloat("_OutlineWidth", 0f);
+                _mat.SetFloat("_RimStrength", 0f);
+            }
+            var r = new ShardCore { _t0 = Time.realtimeSinceStartup };
+            // (shard 0 is the face's boulder, first away)
+            foreach (var mr in shards) if (mr) r._todo.Enqueue(mr);
+            return r;
+        }
+
+        /// <summary>One frame's share: start one shard, put one finished shard on its mesh. False once all are done.</summary>
+        public bool Step()
+        {
+            if (_todo.Count > 0)
+            {
+                var mr = _todo.Dequeue();
+                if (mr && mr.TryGetComponent<MeshFilter>(out var mf) && mf.sharedMesh)
+                {
+                    var m = mf.sharedMesh;
+                    var w = new Work { mr = mr, mesh = m, V = m.vertices, N = m.normals, C = m.colors32, T = m.GetTriangles(0) };
+                    var u = new List<Vector2>(); m.GetUVs(0, u); w.U = u.ToArray();
+                    u.Clear(); m.GetUVs(1, u); w.U1 = u.ToArray();
+                    var u4 = new List<Vector4>(); m.GetUVs(2, u4); w.U2 = u4.ToArray();
+                    u4.Clear(); m.GetUVs(3, u4); w.U3 = u4.ToArray();
+                    w.task = System.Threading.Tasks.Task.Run(() => Compute(w));
+                    _busy.Add(w);
+                }
+            }
+            for (int i = 0; i < _busy.Count; i++)
+            {
+                var w = _busy[i];
+                if (!w.task.IsCompleted) continue;
+                _busy.RemoveAt(i);
+                if (w.task.IsFaulted) Debug.LogWarning($"[SHATTERDAY] shard cores: {w.task.Exception?.GetBaseException().Message}");
+                else if (w.core != null && w.mesh && w.mr) Apply(w);
+                break;
+            }
+            if (_todo.Count > 0 || _busy.Count > 0) return true;
+            Debug.Log($"[SHATTERDAY] shard cores: {_faces} broken-face triangles smoothed and painted, {(Time.realtimeSinceStartup - _t0) * 1000f:0} ms after the break");
+            return false;
+        }
+
+        void Apply(Work w)
+        {
+            var m = w.mesh;
+            if (w.oV.Length > 65535) m.indexFormat = UnityEngine.Rendering.IndexFormat.UInt32;
+            m.subMeshCount = 1;
+            m.SetTriangles(System.Array.Empty<int>(), 0, false);
+            m.vertices = w.oV; m.normals = w.oN; m.colors32 = w.oC; m.SetUVs(0, w.oU);
+            if (w.oU1 != null) m.SetUVs(1, w.oU1);
+            if (w.oU2 != null) m.SetUVs(2, w.oU2);
+            if (w.oU3 != null) m.SetUVs(3, w.oU3);
+            m.subMeshCount = 2;
+            m.SetTriangles(w.crust, 0, false);
+            m.SetTriangles(w.core, 1, false);
+            m.RecalculateBounds();
+            w.mr.sharedMaterials = new[] { w.mr.sharedMaterial, _mat };
+            _faces += w.core.Length / 3;
+        }
+
+        static long Key(Vector3 p)
+        {
+            long x = (long)System.Math.Round(p.x * 64f) + (1 << 20), y = (long)System.Math.Round(p.y * 64f) + (1 << 20), z = (long)System.Math.Round(p.z * 64f) + (1 << 20);
+            return (x << 42) | (y << 21) | z;
+        }
+
+        /// <summary>The smoothing and the paint, on a worker thread (plain arrays and maths only).</summary>
+        static void Compute(Work w)
+        {
+            var V = w.V; var U = w.U; var T = w.T;
+            int nv = V.Length;
+            if (nv == 0 || U.Length != nv) return;
+            var core = new List<int>(T.Length / 4); var crust = new List<int>(T.Length);
+            float cm = SurfaceNetsJob.CoreMat - 0.5f;
+            for (int i = 0; i < T.Length; i += 3)
+            {
+                int a = T[i], b = T[i + 1], c = T[i + 2];
+                var dst = U[a].y >= cm && U[b].y >= cm && U[c].y >= cm ? core : crust;
+                dst.Add(a); dst.Add(b); dst.Add(c);
+            }
+            if (core.Count == 0) return;
+
+            // weld the broken faces' corners (the chunk pieces repeat theirs along their seams)
+            var ids = new Dictionary<long, int>(core.Count / 2);
+            var P = new List<Vector3>(core.Count / 2);
+            var rep = new List<int>(core.Count / 2);
+            var wv = new int[nv];
+            for (int i = 0; i < nv; i++) wv[i] = -1;
+            var tri = new int[core.Count];
+            for (int i = 0; i < core.Count; i++)
+            {
+                int v = core[i];
+                if (wv[v] < 0)
+                {
+                    long key = Key(V[v]);
+                    if (!ids.TryGetValue(key, out int id)) { id = P.Count; ids[key] = id; P.Add(V[v]); rep.Add(v); }
+                    wv[v] = id;
+                }
+                tri[i] = wv[v];
+            }
+            int n = P.Count;
+            // the edge: a corner the crust shares
+            var edge = new bool[n];
+            for (int i = 0; i < crust.Count; i++)
+            {
+                int v = crust[i];
+                if (wv[v] < 0 && ids.TryGetValue(Key(V[v]), out int id)) wv[v] = id;
+                if (wv[v] >= 0) edge[wv[v]] = true;
+            }
+            // neighbours (each triangle edge both ways; an inner edge twice, which only weights it)
+            var start = new int[n + 1];
+            for (int i = 0; i < tri.Length; i++) start[tri[i] + 1] += 2;
+            for (int i = 0; i < n; i++) start[i + 1] += start[i];
+            var nb = new int[start[n]];
+            var fill = new int[n];
+            for (int i = 0; i < tri.Length; i += 3)
+                for (int e = 0; e < 3; e++)
+                {
+                    int a = tri[i + e], b = tri[i + (e + 1) % 3], c = tri[i + (e + 2) % 3];
+                    nb[start[a] + fill[a]++] = b;
+                    nb[start[a] + fill[a]++] = c;
+                }
+
+            // relax: the inside of each face flat (Taubin λ|μ), the edge along itself only (to the edge corners next to it)
+            var pos = P.ToArray();
+            var Q = new Vector3[n];
+            void Pass(float f, bool edges)
+            {
+                for (int i = 0; i < n; i++)
+                {
+                    Q[i] = pos[i];
+                    if (edge[i] != edges) continue;
+                    float sx = 0f, sy = 0f, sz = 0f; int cnt = 0;
+                    for (int j = start[i]; j < start[i + 1]; j++)
+                    {
+                        int o = nb[j];
+                        if (edges && !edge[o]) continue;
+                        var q = pos[o]; sx += q.x; sy += q.y; sz += q.z; cnt++;
+                    }
+                    if (cnt < 2) continue;
+                    var p = pos[i];
+                    Q[i] = new Vector3(p.x + (sx / cnt - p.x) * f, p.y + (sy / cnt - p.y) * f, p.z + (sz / cnt - p.z) * f);
+                }
+                var t = pos; pos = Q; Q = t;
+            }
+            for (int it = 0; it < 3; it++) { Pass(0.5f, true); Pass(-0.52f, true); }
+            for (int it = 0; it < 8; it++) { Pass(0.6f, false); Pass(-0.63f, false); }
+
+            // depth in from the edge, in steps (about 0.8 m), eased so the bands don't come out diamond-shaped
+            var depth = new float[n];
+            var queue = new Queue<int>();
+            for (int i = 0; i < n; i++) { depth[i] = edge[i] ? 0f : -1f; if (edge[i]) queue.Enqueue(i); }
+            while (queue.Count > 0)
+            {
+                int i = queue.Dequeue();
+                for (int j = start[i]; j < start[i + 1]; j++)
+                {
+                    int o = nb[j];
+                    if (depth[o] >= 0f) continue;
+                    depth[o] = depth[i] + 1f;
+                    queue.Enqueue(o);
+                }
+            }
+            for (int i = 0; i < n; i++) if (depth[i] < 0f) depth[i] = 30f;
+            var d2 = new float[n];
+            for (int it = 0; it < 3; it++)
+            {
+                for (int i = 0; i < n; i++)
+                {
+                    if (edge[i]) { d2[i] = 0f; continue; }
+                    float s = 0f; int cnt = 0;
+                    for (int j = start[i]; j < start[i + 1]; j++) { s += depth[nb[j]]; cnt++; }
+                    d2[i] = cnt > 0 ? depth[i] + (s / cnt - depth[i]) * 0.6f : depth[i];
+                }
+                System.Array.Copy(d2, depth, n);
+            }
+
+            // smooth normals from the relaxed faces, turned the way the mesh's own were
+            var nn = new Vector3[n];
+            float agree = 0f;
+            bool hasN = w.N != null && w.N.Length == nv;
+            for (int i = 0; i < tri.Length; i += 3)
+            {
+                var fn = Vector3.Cross(pos[tri[i + 1]] - pos[tri[i]], pos[tri[i + 2]] - pos[tri[i]]);
+                nn[tri[i]] += fn; nn[tri[i + 1]] += fn; nn[tri[i + 2]] += fn;
+                if (hasN) agree += Vector3.Dot(fn, w.N[core[i]]);
+            }
+            float sign = agree < 0f ? -1f : 1f;
+
+            int total = nv + n;
+            w.oV = new Vector3[total]; w.oN = new Vector3[total]; w.oC = new Color32[total]; w.oU = new Vector2[total];
+            System.Array.Copy(V, w.oV, nv);
+            // the crust's corners on the edge move with it
+            for (int i = 0; i < crust.Count; i++) { int v = crust[i]; if (wv[v] >= 0) w.oV[v] = pos[wv[v]]; }
+            if (hasN) System.Array.Copy(w.N, w.oN, nv); else for (int i = 0; i < nv; i++) w.oN[i] = Vector3.up;
+            if (w.C != null && w.C.Length == nv) System.Array.Copy(w.C, w.oC, nv); else for (int i = 0; i < nv; i++) w.oC[i] = new Color32(255, 255, 255, 0);
+            System.Array.Copy(U, w.oU, nv);
+            bool u1 = w.U1 != null && w.U1.Length == nv, u2 = w.U2 != null && w.U2.Length == nv, u3 = w.U3 != null && w.U3.Length == nv;
+            if (u1) { w.oU1 = new Vector2[total]; System.Array.Copy(w.U1, w.oU1, nv); }
+            if (u2) { w.oU2 = new Vector4[total]; System.Array.Copy(w.U2, w.oU2, nv); }
+            if (u3) { w.oU3 = new Vector4[total]; System.Array.Copy(w.U3, w.oU3, nv); }
+            for (int i = 0; i < n; i++)
+            {
+                int r = rep[i], k = nv + i;
+                w.oV[k] = pos[i];
+                var q = nn[i] * sign; float l = q.magnitude;
+                w.oN[k] = l > 1e-8f ? q / l : Vector3.up;
+                w.oC[k] = Paint(depth[i] * 0.8f);
+                w.oU[k] = U[r];
+                if (u1) w.oU1[k] = w.U1[r];
+                if (u2) w.oU2[k] = w.U2[r];
+                if (u3) w.oU3[k] = w.U3[r];
+            }
+            for (int i = 0; i < tri.Length; i++) tri[i] += nv;
+            w.crust = crust.ToArray();
+            w.core = tri;
+        }
+
+        /// <summary>The broken face's colour <paramref name="d"/> metres in from the fracture edge (alpha: glow).</summary>
+        static Color32 Paint(float d)
+        {
+            Color c; float g;
+            if (d < 0.9f) { c = new Color(0.30f, 0.08f, 0.07f); g = 0f; }
+            else if (d < 3f) { float q = Smooth(Mathf.InverseLerp(0.9f, 3f, d)); c = Color.Lerp(new Color(0.62f, 0.12f, 0.06f), new Color(0.96f, 0.36f, 0.08f), q); g = Mathf.Lerp(0.15f, 0.5f, q); }
+            else if (d < 8f) { float q = Smooth(Mathf.InverseLerp(3f, 8f, d)); c = Color.Lerp(new Color(0.96f, 0.36f, 0.08f), new Color(1f, 0.6f, 0.16f), q); g = Mathf.Lerp(0.5f, 0.68f, q); }
+            // (deepest in, gold rather than white: at full glow the hearts of the big faces burned out to flat white
+            // blots, builds/smoke_t2/20b)
+            else { float q = Smooth(Mathf.InverseLerp(8f, 18f, d)); c = Color.Lerp(new Color(1f, 0.6f, 0.16f), new Color(1f, 0.82f, 0.45f), q); g = Mathf.Lerp(0.68f, 0.8f, q); }
+            c.a = g;
+            return c;
+        }
+
+        static float Smooth(float t) => t * t * (3f - 2f * t);
     }
 }
