@@ -28,9 +28,9 @@ namespace Shatterday.Game
         static bool Active(GameSession s) => s?.S != null && s.S.day <= 5 && !s.S.HasFlag("tut_off") && Settings.Current.coachTips;
 
         // per-shift scratch (reset in BeginShift)
-        static float _noOreSince, _grooveShown, _homeShown;
+        static float _noOreSince, _homeShown;
 
-        public static void BeginShift() { _noOreSince = 0f; _grooveShown = 0f; _homeShown = 0f; }
+        public static void BeginShift() { _noOreSince = 0f; _homeShown = 0f; }
 
         // [air 0 / pouch 3] + [touch 0 / pad 1 / keys 2]: built once (the tip is asked for every frame)
         static readonly string[] HomeTips =
@@ -102,13 +102,9 @@ namespace Shatterday.Game
                     if (oreTip != null) return oreTip;
                 }
             }
-            // the ×1.3 by the crosshair, explained the first time it appears
-            if (!Done(s, "groove") && sh.groove > 1.12f)
-            {
-                _grooveShown += dt;
-                if (_grooveShown > 7f || sh.groove >= s.GrooveMax - 0.01f) Complete(s, "groove");
-                return T("groove", $"That's GROOVE! Keep digging without a break and every swing gets faster, up to ×{s.GrooveMax:0.0#}. Stop and it cools off.");
-            }
+            // (the Groove explains itself the first time it applies, on any day: the HUD's one-time "NEW" callouts,
+            // pass 93. This tip was marked done at max Groove whether or not it had been shown, and it said swings
+            // get faster: the Groove multiplies the ore a bite brings)
             return null;
         }
 

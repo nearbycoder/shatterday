@@ -895,6 +895,12 @@ namespace Shatterday.Testing
             if (rig) sb.Append($"  \"camGuard\": {{\"cine\": {rig.GuardCine}, \"lens\": {rig.GuardLens}, \"offset\": {rig.GuardOffset}, \"fixed\": {rig.GuardFixed}}},\n");
             // world labels measured by the HUD itself: frames with a label on Pip, on a panel, on another label (pass 77)
             sb.Append($"  \"hudLabels\": {{\"frames\": {Telemetry.Get("hudFrames")}, \"onPip\": {Telemetry.Get("hudLabelOnPip")}, \"onPanel\": {Telemetry.Get("hudLabelOnPanel")}, \"overlap\": {Telemetry.Get("hudLabelOverlap")}}},\n");
+            // how much of the screen the shift HUD's plates cover on average, frames the crosshair's price tag stood
+            // down because every spot for it was on Pip (and frames it was on Pip anyway), and the HUD's own update
+            // time per frame, the bot's label check included (pass 93)
+            { float hf = Mathf.Max(1, Telemetry.Get("hudFrames")); sb.Append($"  \"hudCover\": {{\"avgPct\": {F(Telemetry.Get("hudCoverPermille") / hf / 10f)}, \"tagHiddenForPip\": {Telemetry.Get("hudTagHiddenForPip")}, \"tagOnPip\": {Telemetry.Get("hudTagOnPip")}, \"tickMs\": {F(Telemetry.Get("hudTickUs") / Mathf.Max(1f, Telemetry.Get("hudTicks")) / 1000f)}}},\n"); }
+            // the one-time callouts in the shift and notes in the report, each counted when it first shows (pass 93)
+            sb.Append($"  \"intros\": {{\"groove\": {Telemetry.Get("intro_groove")}, \"deep\": {Telemetry.Get("intro_deep")}, \"closeCall\": {Telemetry.Get("intro_closecall")}, \"lostOre\": {Telemetry.Get("intro_lostore")}, \"noteCloseCall\": {Telemetry.Get("note_closecall")}, \"noteLostOre\": {Telemetry.Get("note_lostore")}, \"noteRubble\": {Telemetry.Get("note_rubble")}}},\n");
             if (rig) sb.Append($"  \"camClose\": {{\"pull\": {rig.ClosePull}, \"rock\": {rig.CloseRock}, \"ridge\": {rig.CloseRidge}, \"stoneLift\": {rig.StoneLift}}},\n");
             // the lens over the shift (pass 82): mean tilt below Pip's horizon, frames steeper than 30°, frames with sky
             if (rig) { float vf = Mathf.Max(1, rig.ViewFrames); sb.Append($"  \"camView\": {{\"frames\": {rig.ViewFrames}, \"pitchAvg\": {F((float)(rig.ViewPitchSum / vf))}, \"steepPct\": {F(100f * rig.SteepFrames / vf)}, \"skyPct\": {F(100f * rig.SkyFrames / vf)}, \"cutPct\": {F(100f * rig.CutFrames / vf)}, \"dropPct\": {F(100f * rig.DropFrames / vf)}, \"sidePct\": {F(100f * rig.SideFrames / vf)}}},\n"); }

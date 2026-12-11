@@ -41,7 +41,8 @@ namespace Shatterday.UI
              _kTarget = long.MinValue, _kGroove = long.MinValue, _kHome = long.MinValue, _kHomeMk = long.MinValue, _kGadget = long.MinValue,
              _kEventMk = long.MinValue, _kCargoList = long.MinValue;
         object _kRequest; bool _kRequestDone; string _kGadgetSel;
-        Label _homeDist, _msName;
+        Label _homeDist, _msName, _gone;
+        long _kGone = long.MinValue;
         VisualElement _msFill;
         int _kMs = int.MinValue;
         float _lastUsed, _pulseAt = -1f, _pouchPulse;
@@ -88,12 +89,17 @@ namespace Shatterday.UI
             _flare.style.unityBackgroundImageTintColor = new Color(1f, 0.7f, 0.42f);
             _flare.style.opacity = 0;
 
-            // top centre: odometer
+            // top centre: the goal strip. One plate holds the whole goal: the Grumble's 14 cracks with how much of it
+            // is gone, the next crack, the day, and Clover's request under them. The request card (top left) and the
+            // crack pill (top centre) used to be two big panels saying two halves of one thing (eval19: "merge the
+            // request and crack progress into one compact strip")
             var top = El("hud-top-center col", root);
-            var pill = _pill = El("hud-pill col", top);
+            var pill = _pill = El("hud-pill hud-strip col", top);
+            pill.pickingMode = PickingMode.Ignore;
+            var r1 = El("row strip-row", pill);
             // the goal: the Grumble's 14 cracks, the next one filling as you dig (same meter as the hub)
-            _odometer = Text("", "odometer", pill, true);
-            var pips = El("crack-pips hud-pips", pill);
+            _odometer = Text("", "strip-cracks", r1, true);
+            var pips = El("crack-pips hud-pips", r1);
             _crackPips = new VisualElement[Shatterday.Visual.GrumbleCracks.Thresholds.Length];
             _crackFill = new VisualElement[_crackPips.Length];
             for (int i = 0; i < _crackPips.Length; i++)
@@ -101,28 +107,29 @@ namespace Shatterday.UI
                 _crackPips[i] = El("crack-pip", pips);
                 _crackFill[i] = El("crack-pip-fill", _crackPips[i]);
             }
-            _day = Text("", "hud-day", pill, true);
-            // the next crack, counted down in m³ (the hub uses the same number)
-            var ms = El("milestone row", pill);
+            // how much of the whole Grumble is gone (eval19 fun critic: "a destroyed-% bar beside the cracks")
+            _gone = Text("", "strip-gone", r1, true);
+            // the next crack, counted down in m³ (the hub uses the same number), and the day
+            var ms = El("row strip-row strip-sub", pill);
             _msName = Text("", "milestone-name", ms, true);
-            var (msb, msf) = Bar("milestone-bar", "gold", ms);
+            var (msb, msf) = Bar("milestone-bar grow", "gold", ms);
             _msFill = msf;
+            _day = Text("", "hud-day", ms, true);
+            // Clover's request, the strip's last line (on day 1 it arrives with Clover's hello)
+            _requestCard = El("strip-request col", pill);
+            var rr = El("row strip-req-row", _requestCard);
+            Text("CLOVER", "strip-tag", rr, true);
+            _requestText = Text("", "strip-req-text", rr);
+            // what's left, in the request's own unit ("6 m to go"): a bare bar said nothing (eval18 fun critic)
+            _reqProgress = Text("", "req-progress", rr, true);
+            UIKit.Show(_reqProgress, false);
+            var (rb, rf) = Bar("strip-req-bar", "green", _requestCard);
+            _requestFill = rf;
+            UIKit.Show(_requestCard, false);
 
-            // top-left zone: Clover's request, and Clover's lines flowing under it (one column, so the two never butt
-            // against each other: eval18 04_on_pad, d1_s011)
+            // top-left zone: Clover's lines (only while she talks)
             var tl = El("hud-tl col", root);
             tl.pickingMode = PickingMode.Ignore;
-            _requestCard = El("hud-request panel col", tl);
-            _requestCard.style.paddingTop = 10; _requestCard.style.paddingBottom = 10;
-            Text("CLOVER'S REQUEST", "tiny", _requestCard, true);
-            _requestText = Text("", "small", _requestCard);
-            _requestText.style.whiteSpace = WhiteSpace.Normal; _requestText.style.color = new Color(0.96f, 0.94f, 0.89f);
-            var (rb, rf) = Bar("", "green", _requestCard);
-            rb.style.height = 10; rb.style.marginTop = 6;
-            _requestFill = rf;
-            // what's left, in the request's own unit ("6 m to go"): a bare bar said nothing (eval18 fun critic)
-            _reqProgress = Text("", "req-progress", _requestCard, true);
-            UIKit.Show(_reqProgress, false);
 
             // aim
             _crosshair = El("crosshair", root);
@@ -222,7 +229,8 @@ namespace Shatterday.UI
             _subtitlePortrait.style.width = 56; _subtitlePortrait.style.height = 56; _subtitlePortrait.style.marginRight = 10;
             _subtitlePortrait.style.flexShrink = 0;   // a long line squeezed Clover's face down to a dot
             _subtitle.Add(_subtitlePortrait);
-            _subtitleText = Text("", "h3 grow", _subtitle);
+            // (19 px, not the 24 px heading size: Clover's four-line hello was the biggest plate on screen)
+            _subtitleText = Text("", "subtitle-text grow", _subtitle);
             _subtitleText.style.whiteSpace = WhiteSpace.Normal;
             // wrapping is measured at the 1600x900 reference size, but at 1920x1080 the scaled glyphs come out a
             // few percent wider, so the longest line ran ~30 px past the box: leave that much slack on the right
@@ -264,8 +272,9 @@ namespace Shatterday.UI
             // first-timer coaching card (events win)
             _coach = El("coach-card row", _stack);
             _coach.pickingMode = PickingMode.Ignore;
-            Text("TIP", "coach-chip", _coach, true);
+            _coachChip = Text("TIP", "coach-chip", _coach, true);
             _coachText = Text("", "coach-text", _coach);
+            _coachText.enableRichText = true;
             UIKit.Show(_coach, false);
 
             // world marker for event finds (the fallen satellite)
@@ -314,6 +323,9 @@ namespace Shatterday.UI
             _liveCallouts.Clear();
             _pendingCallouts.Clear();
             _grooveAt = -10f;
+            _intros.Clear(); _introOn = -1; _introGrooveText = null;
+            _deepAt = _listAt = _legendAt = _gadgetAt = -10f; _radarShowA = 0f; _radarShown = false;
+            _kCargoKinds = _kLegend = long.MinValue; _radarBlips = _radarPings = 0;
             _blackout.style.opacity = 0;
             _kOdo = _kDay = _kAir = _kCargo = _kDepth = _kTarget = _kGroove = _kHome = _kHomeMk = _kGadget = _kEventMk = _kCargoList = long.MinValue;
             _kStage = -1;
@@ -336,12 +348,25 @@ namespace Shatterday.UI
             UIKit.Show(_hints, early && !InputReader.Instance.UsingTouch);
         }
 
+        /// <summary>The shift HUD's frame. In the bot it also adds up its own time (hudTickUs over hudTicks).</summary>
         public void Tick()
+        {
+            if (!Telemetry.On) { TickHud(); return; }
+            long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
+            TickHud();
+            Telemetry.Count("hudTickUs", (int)((System.Diagnostics.Stopwatch.GetTimestamp() - t0) * 1000000L / System.Diagnostics.Stopwatch.Frequency));
+            Telemetry.Count("hudTicks");
+        }
+
+        void TickHud()
         {
             using var __probe = Shatterday.Core.Telemetry.Watch("Hud.Tick");
             var sc = game.Shift;
             if (sc.State == ShiftController.Phase.Idle || S.Shift == null) return;
             var sh = S.Shift;
+            // the bot's self-check of last frame's labels, now that the layout has caught up with them (pass 93: run
+            // right after placing, it read the labels' boxes from the frame before, against this frame's Pip)
+            if (Telemetry.On && _auditFrame == Time.frameCount - 1) { CollectPanelRects(); AuditLabels(); }
 
             // odometer rolls smoothly
             _odoShown = Mathf.Lerp(_odoShown, S.Destroyed01, 1f - Mathf.Exp(-6f * Time.deltaTime));
@@ -350,7 +375,7 @@ namespace Shatterday.UI
             if (stage != _kStage)
             {
                 _kStage = stage;
-                _odometer.text = stage >= th.Length ? "ALL 14 CRACKS!" : $"{stage} OF {th.Length} CRACKS";
+                _odometer.text = stage >= th.Length ? "ALL 14 CRACKS!" : $"{stage}/{th.Length} CRACKS";
                 for (int i = 0; i < _crackPips.Length; i++) { _crackPips[i].EnableInClassList("on", i < stage); if (i != stage) SetFill(_crackFill[i], 0f); }
             }
             if (stage < th.Length)
@@ -358,18 +383,17 @@ namespace Shatterday.UI
                 float lo = stage == 0 ? 0f : th[stage - 1];
                 SetFill(_crackFill[stage], (_odoShown - lo) / Mathf.Max(1e-7f, th[stage] - lo));
             }
-            // today's dig in cubic metres beside the day: a number that climbs while you watch (a percentage of
-            // the whole Grumble read "0.094%", which only said how little you'd done)
-            var shs = S.Shift;
-            long ko = shs != null ? (long)(shs.dugByHand + shs.dugByAuto) : 0;
+            // the day, and how much of the whole Grumble is gone (the hub's top bar says the same)
             bool deadline = S.Diff.deadline;
             long kd = S.S.day * 100000L + Mathf.Max(0, S.DaysLeft) + (deadline ? 1L << 40 : 0);
-            if (kd != _kDay || ko != _kOdo)
+            if (kd != _kDay)
             {
-                _kDay = kd; _kOdo = ko;
-                string today = $"{ko:N0} m³ TODAY";
-                _day.text = deadline ? $"{today} · DAY {S.S.day} · {Mathf.Max(0, S.DaysLeft)} DAYS LEFT" : $"{today} · DAY {S.S.day}";
+                _kDay = kd;
+                _day.text = deadline ? $"DAY {S.S.day} · {Mathf.Max(0, S.DaysLeft)} LEFT" : $"DAY {S.S.day}";
             }
+            float gonePct = Mathf.Clamp(S.Destroyed01 * 100f, 0f, 100f);
+            long kgo = Mathf.RoundToInt(gonePct * 1000f);
+            if (kgo != _kGone) { _kGone = kgo; _gone.text = GonePct(gonePct) + " GONE"; }
 
             // the next crack, counted down in the hub's own words ("next crack in 44 m³"); the old milestone
             // ladder here ("NEXT First Dent 60 m³") counted a different total, so the two screens disagreed.
@@ -378,7 +402,7 @@ namespace Shatterday.UI
             if (toGo != _kMs)
             {
                 _kMs = toGo;
-                _msName.text = toGo < 0 ? "EVERY CRACK OPEN" : $"NEXT CRACK IN  {toGo:N0} m³";
+                _msName.text = toGo < 0 ? "EVERY CRACK OPEN" : $"NEXT CRACK IN {toGo:N0} m³";
             }
             SetFill(_msFill, stage < th.Length ? (_odoShown - (stage == 0 ? 0f : th[stage - 1])) / Mathf.Max(1e-7f, th[stage] - (stage == 0 ? 0f : th[stage - 1])) : 1f);
 
@@ -439,6 +463,10 @@ namespace Shatterday.UI
                 _cargoBox.style.scale = new Scale(new Vector3(k, k, 1f));
             }
             UpdateCargoList(sh);
+            // the ore list shows when it changes (a new ore, a new leader) and when the pouch is nearly full, the
+            // moment to decide what to bank; the rest of the time the pouch is its header and bar (eval19: "auto-hide
+            // the pouch when nothing changes")
+            UIKit.Show(_cargoList, _cargoList.childCount > 0 && (Time.time - _listAt < ListSeconds || used >= cap * 0.9f));
             // depth from the pad, signed: the deep veins and the depth request both count from the pad, so the HUD
             // does too, and says so. Clamped at 0 it read "Depth 0 m" with Pip down a tunnel in a hill above pad
             // level (eval18 d1_s016, d2_s035, d3_s045)
@@ -449,16 +477,19 @@ namespace Shatterday.UI
             {
                 _kDepth = kdp;
                 string where = dr > 0 ? $"{dr} m below the pad" : dr < 0 ? $"{-dr} m above the pad" : "At pad level";
-                // the next deep-vein tier, counted from the same pad
-                _depth.text = dm <= 1f && dr >= 2 ? $"{where} · ×{GameSession.DeepMulAt(GameSession.DeepAt):0.##} at {GameSession.DeepAt:0} m" : where;
+                // the next deep-vein tier, counted from the same pad, once it's within reach (two metres off)
+                _depth.text = dm <= 1f && dr >= Mathf.RoundToInt(GameSession.DeepAt) - 2 ? $"{where} · ×{GameSession.DeepMulAt(GameSession.DeepAt):0.##} at {GameSession.DeepAt:0} m" : where;
             }
+            // the multipliers show when they change, then step back: the ore they multiply still says it in the
+            // pouch's "+7 · $20" (eval19: "reveal the legend and multipliers on change")
             long kdc = dm > 1f ? Mathf.RoundToInt(dm * 100f) : 0;
             if (kdc != _kDeep)
             {
+                if (kdc > _kDeep && kdc > 0) _deepAt = Time.time;
                 _kDeep = kdc;
-                UIKit.Show(_deepChip, kdc > 0);
                 if (kdc > 0) _deepChip.text = $"DEEP ×{dm:0.##}";
             }
+            UIKit.Show(_deepChip, kdc > 0 && Time.time - _deepAt < ChipSeconds);
 
             // aim
             // the crosshair names ore (and rock a request asks for, or rock too hard to cut) for a moment when the aim
@@ -469,14 +500,16 @@ namespace Shatterday.UI
                 var info = VoxelMaterials.Get(tool.TargetMaterial);
                 bool asked = rq != null && !rq.complete && rq.kind == "rock" && VoxelMaterials.FromKey(rq.target) == tool.TargetMaterial;
                 bool named = info.isOre || tool.TargetTooHard || asked;
-                float price = info.isOre ? S.NextUnitPrice(S.OreIndexOf(tool.TargetMaterial)) : 0f;   // after what you hold, as it sells
-                long kt = ((long)tool.TargetMaterial << 40) | (tool.TargetTooHard ? 1L << 39 : 0) | (named ? 1L << 38 : 0) | (uint)Mathf.RoundToInt(price);
+                int oreIx = info.isOre ? S.OreIndexOf(tool.TargetMaterial) : -1;
+                float price = oreIx >= 0 ? S.NextUnitPrice(oreIx) : 0f;   // after what you hold, as it sells
+                long kt = ((long)tool.TargetMaterial << 40) | (tool.TargetTooHard ? 1L << 39 : 0) | (named ? 1L << 38 : 0) | (uint)Mathf.RoundToInt(price * 10f);
                 if (kt != _kTarget)
                 {
                     // the price ticking down as you fill the pouch isn't a new target: the fade only restarts for new rock
                     if ((kt >> 38) != (_kTarget >> 38)) _targetAt = Time.time;
                     _kTarget = kt;
-                    _target.text = !named ? "" : tool.TargetTooHard ? info.displayName + " — too hard!" : info.displayName + (info.isOre ? $"  ·  ${price:0}" : "");
+                    // the live price with today's arrow, as the NEW ORE! card and Mossby's board say it
+                    _target.text = !named ? "" : tool.TargetTooHard ? info.displayName + " — too hard!" : info.displayName + (oreIx >= 0 ? "  ·  " + S.PriceTag(oreIx) : "");
                     _target.style.color = tool.TargetTooHard ? new Color(1f, 0.42f, 0.48f) : (Color)VoxelMaterials.DisplayColor(tool.TargetMaterial);
                 }
             }
@@ -487,9 +520,13 @@ namespace Shatterday.UI
             bool hard = tool && tool.HasTarget && tool.TargetTooHard;
             float tagA = hard ? 1f : Mathf.Clamp01((2.4f - (Time.time - _targetAt)) / 0.5f);
             _target.style.opacity = tagA;
-            UIKit.Show(_target, _target.text.Length > 0 && !beat && tagA > 0.02f);
             _crosshair.style.opacity = beat ? 0f : tool && tool.HasTarget ? 1f : 0.45f;
+            // Pip's box first, this frame's: the tag was placed against the box measured a frame earlier
+            MeasurePip(sc);
             PlaceReticle(sc);
+            // shown only once this frame's spot is known: decided before PlaceReticle, the tag flashed on Pip for a
+            // frame each time the target came back after a chunk broke (bot d2_s032)
+            UIKit.Show(_target, _target.text.Length > 0 && !beat && tagA > 0.02f && !_tagOnPip);
             // Groove is a chip on the pouch now (it multiplies the ore), shown while it lasts
             long kg = sh.groove > 1.02f ? Mathf.RoundToInt(sh.groove * 10f) : 0;
             if (kg != _kGroove)
@@ -498,8 +535,9 @@ namespace Shatterday.UI
                 _kGroove = kg;
                 bool max = sh.groove >= S.GrooveMax - 0.01f;
                 _groove.text = kg > 0 ? (max ? $"GROOVE ×{kg / 10f:0.0} MAX" : $"GROOVE ×{kg / 10f:0.0}") : "";
-                UIKit.Show(_groove, kg > 0);
             }
+            // (shown while it climbs and for a moment after, not all shift)
+            UIKit.Show(_groove, kg > 0 && Time.time - _grooveAt < ChipSeconds);
             // a fresh step up pops the chip once
             float gp = Mathf.Clamp01(1f - (Time.time - _grooveAt) / 0.25f);
             _groove.style.scale = new Scale(Vector3.one * (1f + 0.2f * gp));
@@ -535,7 +573,7 @@ namespace Shatterday.UI
             // the crosshair and its ore label are claimed first, so the HOME marker and world labels go round them
             ClaimPlaced(_crosshair); ClaimPlaced(_target);
             // and Pip: no world label or popup is drawn over the hero (eval16 07_popper: "GEODE 14m down" on Pip)
-            ClaimPip(sc);
+            if (_pipOn) _placed.Add(_pipRect);
             UpdatePopups();
             UpdateIdleFade(sc, sh, air, used, cap);
             UpdateRadar(sc);
@@ -543,9 +581,10 @@ namespace Shatterday.UI
             UpdateBlips(sc);
             UpdateEvents(sc);
             UpdateCurioPings(sc);
+            UpdateRadarShow(sc, sh, air);
             UpdateLegend(sc);
             UpdateRadarNews();
-            AuditLabels();
+            _auditFrame = Time.frameCount;
             // day 1 says one thing at a time: no tip beside the controls card (the first dig frame had the card, a Groove
             // tip, a toast and scanner news up together), and timed tips don't run down while they wait
             bool holdTips = _d1 && !_d1Open;
@@ -554,13 +593,19 @@ namespace Shatterday.UI
             bool eventOn = sc.Events != null && (sc.Events.Phase == ShiftEvents.Stage.Warning || sc.Events.Phase == ShiftEvents.Stage.Active);
             // (and while someone is talking: day 1 opened with Clover's greeting, a tip, the controls card and a
             // toast all at once, eval13 d1_s010)
-            bool showTip = tip != null && !eventOn && !holdTips
-                           && _alert.resolvedStyle.display == DisplayStyle.None && _liveCallouts.Count == 0
+            bool floor = !eventOn && !holdTips && _alert.resolvedStyle.display == DisplayStyle.None && _liveCallouts.Count == 0;
+            // a mechanic met for the first time explains itself once, before any other tip (eval19 fun critic:
+            // "Groove, 'x1.25 at 6 m', 'Close call bonus' and 'Ore that didn't fit' are never introduced")
+            CheckIntros(sc, sh);
+            string intro = floor ? NextIntro() : null;
+            bool showTip = intro == null && tip != null && floor
                            && _subtitle.resolvedStyle.display == DisplayStyle.None
                            // the controls card already says how to walk and dig: no tip repeating it beside the card
                            && !((tip.id == "move" || tip.id == "dig") && _hints.resolvedStyle.display == DisplayStyle.Flex && _hints.resolvedStyle.opacity > 0.3f);
-            UIKit.Show(_coach, showTip);
-            if (showTip) SetText(_coachText, tip.text);
+            UIKit.Show(_coach, showTip || intro != null);
+            _coach.EnableInClassList("intro", intro != null);
+            if (intro != null) { SetText(_coachChip, "NEW"); SetText(_coachText, intro); }
+            else if (showTip) { SetText(_coachChip, "TIP"); SetText(_coachText, tip.text); }
             UpdateCallouts();
 
             // gadget line
@@ -571,8 +616,10 @@ namespace Shatterday.UI
             {
                 _kGadget = kgd; _kGadgetSel = sel;
                 _gadget.text = pdef != null ? $"G: {pdef.name} ×{S.PopperCount(sel)}" : "";
+                _gadgetAt = Time.time;
             }
-            UIKit.Show(_gadget, _gadget.text.Length > 0);
+            // (when it changes, and for a moment at the start of the shift)
+            UIKit.Show(_gadget, _gadget.text.Length > 0 && Time.time - _gadgetAt < 5f);
 
             if (Time.unscaledTime > _subtitleUntil) UIKit.Show(_subtitle, false);
             // the controls card has done its job once you've walked and dug (or after 20 s): fade it so the view opens up
@@ -616,6 +663,10 @@ namespace Shatterday.UI
             for (int i = 0; i < S.OreCount; i++) if (sh.cargo[i] + sh.hold[i] >= 0.5f) _cargoTmp.Add((i, sh.cargo[i] + sh.hold[i]));
             _byValue ??= (a, b) => (b.units * S.Price(b.ore)).CompareTo(a.units * S.Price(a.ore));
             _cargoTmp.Sort(_byValue);
+            // which ores are in it, in order: a new one (or a new leader) opens the list for a few seconds
+            long kinds = _cargoTmp.Count;
+            for (int k = 0; k < Mathf.Min(4, _cargoTmp.Count); k++) kinds = kinds * 31L + _cargoTmp[k].ore + 1;
+            if (kinds != _kCargoKinds) { if (_cargoTmp.Count > 0) _listAt = Time.time; _kCargoKinds = kinds; }
             long key = _cargoTmp.Count;
             for (int k = 0; k < Mathf.Min(4, _cargoTmp.Count); k++) key = key * 1000003L + _cargoTmp[k].ore * 7919L + Mathf.RoundToInt(_cargoTmp[k].units);
             if (key == _kCargoList) return;
@@ -666,8 +717,11 @@ namespace Shatterday.UI
             for (int i = 0; i < _bottomCenter.childCount && !gaugeOverPip; i++) gaugeOverPip = PipBehind(_bottomCenter[i]);
             _gaugeA = Mathf.MoveTowards(_gaugeA, gaugeOverPip ? SeeThrough : 1f, Time.deltaTime * 4f);
             _bottomCenter.style.opacity = _gaugeA;
+            // the bottom prompt too: "Pouch nearly full!" sat on Pip's head (eval19 d3_s046)
+            _promptA = Mathf.MoveTowards(_promptA, PipBehind(_prompt) ? 0.4f : 1f, Time.deltaTime * 4f);
+            _prompt.style.opacity = _promptA;
         }
-        float _gaugeA = 1f;
+        float _gaugeA = 1f, _promptA = 1f;
         const float SeeThrough = 0.3f;
 
         void UpdateRadar(ShiftController sc)
@@ -715,6 +769,7 @@ namespace Shatterday.UI
                     if (!_legendOres.Contains(b.material)) _legendOres.Add(b.material);
                     n++;
                 }
+            _radarBlips = n;
             foreach (var f in S.S.flags3d)
             {
                 if (n >= 18) break;
@@ -805,11 +860,43 @@ namespace Shatterday.UI
             _reticle = _reticleInit ? Vector2.Lerp(_reticle, want, 1f - Mathf.Exp(-16f * Time.unscaledDeltaTime)) : want;
             _reticleInit = true;
             _crosshair.style.left = _reticle.x; _crosshair.style.top = _reticle.y;
-            _target.style.left = _reticle.x; _target.style.top = _reticle.y;
+
+            // the ore name sits under the crosshair, unless Pip is there: then beside it, then above it. The dig
+            // camera often puts the aim on the rock at Pip's feet, and the tag sat on Pip's head (eval19 d4_s066)
+            var ts = _target.layout.size;
+            if (float.IsNaN(ts.x) || ts.x < 1f) ts = new Vector2(_target.text.Length * 10f + 20f, 26f);
+            var spot = new Vector2(_reticle.x - ts.x * 0.5f, _reticle.y + 26f);
+            if (_pipOn && _target.text.Length > 0)
+            {
+                Vector2 below = spot,
+                        right = new Vector2(_reticle.x + 22f, _reticle.y - ts.y * 0.5f),
+                        left = new Vector2(_reticle.x - 22f - ts.x, _reticle.y - ts.y * 0.5f),
+                        above = new Vector2(_reticle.x - ts.x * 0.5f, _reticle.y - 26f - ts.y);
+                // Pip's side of the crosshair last: the tag goes to the open side first
+                bool pipLeft = _pipRect.center.x < _reticle.x;
+                var order = _tagSpots;   // (a field: no garbage per frame)
+                order[0] = below; order[1] = pipLeft ? right : left; order[2] = pipLeft ? left : right; order[3] = above;
+                _tagOnPip = true;
+                for (int i = 0; i < order.Length; i++)
+                {
+                    var r = new Rect(order[i], ts);
+                    if (r.Overlaps(_pipRect) || !OnScreen(r)) continue;
+                    spot = order[i]; _tagOnPip = false;
+                    break;
+                }
+            }
+            else _tagOnPip = false;
+            _target.style.translate = new Translate(0f, 0f);
+            _target.style.left = spot.x; _target.style.top = spot.y;
+            _tagRect = new Rect(spot, ts);
 
             // while the crosshair eases down under a new card, its tags step aside rather than overlap it
-            HideIfUnder(_target, new Vector2(-0.5f, 0f), new Vector2(0f, 26f), stackBottom);
+            HideIfUnder(_target, Vector2.zero, new Vector2(0f, spot.y - _reticle.y), stackBottom);
         }
+        bool _tagOnPip;
+        Rect _tagRect;
+        int _tagOnPipLogs;
+        readonly Vector2[] _tagSpots = new Vector2[4];
 
         /// <summary>Lowest edge (root space) of anything showing in the top-centre stack, -1 if it's empty.
         /// A callout born this frame has no layout yet, so it reserves its line in advance.</summary>
@@ -920,8 +1007,9 @@ namespace Shatterday.UI
             if (th != null) for (int i = 0; i < th.childCount; i++) AddRect(th[i]);
         }
 
-        /// <summary>Claims Pip's on-screen box (feet to ear tips, plus a margin) so world labels go round the hero.</summary>
-        void ClaimPip(ShiftController sc)
+        /// <summary>Measures Pip's on-screen box (feet to ear tips, plus a margin), which world labels and the
+        /// crosshair's tag go round.</summary>
+        void MeasurePip(ShiftController sc)
         {
             _pipOn = _pipSeen = false;
             var pip = sc.Pip; var cam = game.Cam;
@@ -942,6 +1030,25 @@ namespace Shatterday.UI
                               : belly + camUp * (i == 6 ? 0.8f : -0.8f);
                 var sp = cam.WorldToScreenPoint(w);
                 if (sp.z < 0.3f) continue;   // at or behind the lens plane: its projection flies off to infinity
+                var p = RuntimePanelUtils.ScreenToPanel(root.panel, new Vector2(sp.x, Screen.height - sp.y));
+                x0 = Mathf.Min(x0, p.x); y0 = Mathf.Min(y0, p.y); x1 = Mathf.Max(x1, p.x); y1 = Mathf.Max(y1, p.y);
+                got++;
+            }
+            // and the head and ears where the rig has them now: digging, Pip leans into the hole and the ears swing
+            // forward, which the steep dig camera shows higher up the screen than the upright points above (bot
+            // d4_s062: the crosshair's tag across Pip's ears, in a spot this box called clear)
+            var model = sc.Visual ? sc.Visual.Model : null;
+            if (model != _rigModel)
+            {
+                _rigModel = model;
+                for (int k = 0; k < RigPoints.Length; k++) _rigBones[k] = model ? Shatterday.Visual.PipVisual.FindDeep(model, RigPoints[k]) : null;
+            }
+            for (int k = 0; k < _rigBones.Length; k++)
+            {
+                var bone = _rigBones[k];
+                if (!bone) continue;
+                var sp = cam.WorldToScreenPoint(bone.position);
+                if (sp.z < 0.3f) continue;
                 var p = RuntimePanelUtils.ScreenToPanel(root.panel, new Vector2(sp.x, Screen.height - sp.y));
                 x0 = Mathf.Min(x0, p.x); y0 = Mathf.Min(y0, p.y); x1 = Mathf.Max(x1, p.x); y1 = Mathf.Max(y1, p.y);
                 got++;
@@ -967,9 +1074,12 @@ namespace Shatterday.UI
             _pipRect = Rect.MinMaxRect(Mathf.Max(-m, x0 - m), Mathf.Max(-m, y0 - m), Mathf.Min(scr.x + m, x1 + m), Mathf.Min(scr.y + m, y1 + m));
             if (_pipRect.width < 1f || _pipRect.height < 1f) return;
             _pipOn = true;
-            _placed.Add(_pipRect);
         }
         Rect _pipRect; bool _pipOn, _pipSeen;
+        // the rig's head and the tops of both ears (pip_build.py: Ear_*_3 starts at the top of the ear and flops sideways)
+        static readonly string[] RigPoints = { "Head", "Ear_L_2", "Ear_R_2", "Ear_L_3", "Ear_R_3" };
+        readonly Transform[] _rigBones = new Transform[5];
+        Transform _rigModel;
 
         // ─────────── pass 86: zones, the pouch pulse, the minimap legend, day 1 one thing at a time ───────────
         Label _reqProgress, _pouchGain, _deepChip, _radarNews;
@@ -991,20 +1101,29 @@ namespace Shatterday.UI
         readonly byte[] _dotMat = new byte[48];
         readonly List<byte> _legendOres = new List<byte>(4);
         bool _legendGeode, _legendCurio, _legendFlag;
+        // pass 93: the corners say things when they change, then step back
+        const float ChipSeconds = 3.5f, ListSeconds = 3.5f, LegendSeconds = 5f;
+        float _deepAt = -10f, _listAt = -10f, _legendAt = -10f, _gadgetAt = -10f, _radarShowA;
+        long _kCargoKinds = long.MinValue, _kLegend = long.MinValue;
+        int _radarBlips, _radarPings;
+        bool _radarShown;
 
         // ─────────── self-check for the play bot (only while its telemetry is on) ───────────
         readonly List<Rect> _auditRects = new List<Rect>();
         readonly List<int> _auditGroup = new List<int>();
+        readonly List<VisualElement> _auditEls = new List<VisualElement>();
+        int _labelOnPipLogs, _auditFrame = -10;
 
         /// <summary>
         /// Measures what's actually on screen (the laid-out boxes, not the planned ones) and counts frames where a
         /// world label sits on Pip, on a HUD panel or on another world label: hudFrames, hudLabelOnPip,
-        /// hudLabelOnPanel, hudLabelOverlap.
+        /// hudLabelOnPanel, hudLabelOverlap. Runs at the start of the next tick, against the Pip box the labels
+        /// were placed round, once UI Toolkit has laid out what the last frame drew.
         /// </summary>
         void AuditLabels()
         {
             if (!Telemetry.On) return;
-            _auditRects.Clear(); _auditGroup.Clear();
+            _auditRects.Clear(); _auditGroup.Clear(); _auditEls.Clear();
             // a marker's arrow and its own chip touch by design: same group, not counted against each other
             for (int i = 0; i < _homeMarker.childCount; i++) AuditAdd(_homeMarker[i], 1);
             for (int i = 0; i < _eventMarker.childCount; i++) AuditAdd(_eventMarker[i], 2);
@@ -1014,10 +1133,11 @@ namespace Shatterday.UI
             Telemetry.Count("hudFrames");
             var pip = _pipOn ? Rect.MinMaxRect(_pipRect.xMin + 10f, _pipRect.yMin + 10f, _pipRect.xMax - 10f, _pipRect.yMax - 10f) : default;
             bool onPip = false, onPanel = false, overlap = false;
+            int pipHit = -1;
             for (int i = 0; i < _auditRects.Count; i++)
             {
                 var r = _auditRects[i];
-                if (_pipOn && r.Overlaps(pip)) onPip = true;
+                if (_pipOn && r.Overlaps(pip)) { onPip = true; if (pipHit < 0) pipHit = i; }
                 for (int k = 0; k < _panelRects.Count && !onPanel; k++)
                 {
                     var pr = _panelRects[k];   // stored 6 px fat: test the panel itself
@@ -1026,9 +1146,40 @@ namespace Shatterday.UI
                 for (int j = i + 1; j < _auditRects.Count; j++)
                     if ((_auditGroup[i] == 0 || _auditGroup[i] != _auditGroup[j]) && r.Overlaps(_auditRects[j])) overlap = true;
             }
-            if (onPip) Telemetry.Count("hudLabelOnPip");
+            if (onPip)
+            {
+                Telemetry.Count("hudLabelOnPip");
+                // which label, for the log (pass 93: the counter alone didn't say what sat on Pip)
+                if (_labelOnPipLogs < 6)
+                {
+                    _labelOnPipLogs++;
+                    var e = _auditEls[pipHit];
+                    Debug.Log($"[SHATTERDAY] hud: label on Pip, '{(e is Label lb ? lb.text : e.name)}' {_auditRects[pipHit]} group {_auditGroup[pipHit]} pip {_pipRect}");
+                }
+            }
             if (onPanel) Telemetry.Count("hudLabelOnPanel");
             if (overlap) Telemetry.Count("hudLabelOverlap");
+            // how much of the screen the HUD's plates cover, in thousandths, summed over hudFrames (pass 93: the
+            // eval19 critic's "the HUD covers roughly a third of the play screen", measured). Plates never overlap,
+            // so their areas add up; the rects are stored 6 px fat on each side.
+            var scr = root.layout.size;
+            if (!float.IsNaN(scr.x) && scr.x > 10f && scr.y > 10f)
+            {
+                float area = 0f;
+                for (int k = 0; k < _panelRects.Count; k++) area += Mathf.Max(0f, _panelRects[k].width - 12f) * Mathf.Max(0f, _panelRects[k].height - 12f);
+                Telemetry.Count("hudCoverPermille", Mathf.Clamp(Mathf.RoundToInt(1000f * area / (scr.x * scr.y)), 0, 1000));
+            }
+            if (_tagOnPip) Telemetry.Count("hudTagHiddenForPip");
+            // and the tag shown over Pip anyway (pass 93: bot frames caught it there twice after the first fixes)
+            if (_pipOn && _target.style.display.value == DisplayStyle.Flex && _target.text.Length > 0 && _tagRect.Overlaps(pip))
+            {
+                Telemetry.Count("hudTagOnPip");
+                if (_tagOnPipLogs < 4)
+                {
+                    _tagOnPipLogs++;
+                    Debug.Log($"[SHATTERDAY] hud: tag on Pip, tag {_tagRect} pip {_pipRect} reticle {_reticle} spots {_tagSpots[0]} {_tagSpots[1]} {_tagSpots[2]} {_tagSpots[3]}");
+                }
+            }
         }
 
         void AuditAdd(VisualElement e, int group)
@@ -1044,6 +1195,7 @@ namespace Shatterday.UI
             // 2 px in from each edge: chips that merely touch aren't on each other
             _auditRects.Add(new Rect(wb.x - rp.x + 2f, wb.y - rp.y + 2f, wb.width - 4f, wb.height - 4f));
             _auditGroup.Add(group);
+            _auditEls.Add(e);
         }
 
         /// <summary>True while Pip stands behind this panel on screen (event beats drop Pip to the bottom edge).</summary>
@@ -1171,15 +1323,19 @@ namespace Shatterday.UI
             var r = new Rect(topLeft, size);
             if (!OverPanel(r)) return topLeft;
             float dir = topLeft.x + size.x * 0.5f < screenW * 0.5f ? 1f : -1f;
+            // (never off the screen: "straight down" from a marker pinned to the bottom edge over the bank-trip prompt
+            // took the HOME arrow below the frame, bot d5_s086)
+            bool upFirst = topLeft.y + size.y * 0.5f > root.layout.size.y * 0.5f;
             for (int i = 1; i <= 12; i++)
             {
-                // try sideways toward the middle, then straight down (under a top-centre card), then away
+                // try sideways toward the middle, then straight down (under a top-centre card; up, over a bottom
+                // one), then away
                 var a = new Rect(topLeft + new Vector2(dir * 40f * i, 0), size);
-                if (!OverPanel(a)) return a.position;
-                var b = new Rect(topLeft + new Vector2(0, 24f * i), size);
-                if (!OverPanel(b)) return b.position;
+                if (!OverPanel(a) && OnScreen(a)) return a.position;
+                var b = new Rect(topLeft + new Vector2(0, (upFirst ? -24f : 24f) * i), size);
+                if (!OverPanel(b) && OnScreen(b)) return b.position;
                 var c = new Rect(topLeft + new Vector2(-dir * 40f * i, 0), size);
-                if (!OverPanel(c) && c.xMin > 0 && c.xMax < screenW) return c.position;
+                if (!OverPanel(c) && OnScreen(c)) return c.position;
             }
             return topLeft;
         }
@@ -1212,7 +1368,7 @@ namespace Shatterday.UI
                     if (n >= 2) break;
                     if (_labelled.Contains(b.material)) continue;
                     float bd = sc.Pip ? Vector3.Distance(sc.Pip.transform.position, b.pos) : 0f;
-                    if (bd > 32f) continue;   // far veins keep their radar dot; a name over the horizon points at nothing
+                    if (bd > 30f) continue;   // far veins keep their radar dot; a name over the horizon points at nothing
                     if (!ToPanel(b.pos, out var p, out bool behind) || behind) continue;
                     if (HiddenByHill(b.pos)) continue;
                     _labelled.Add(b.material);
@@ -1223,7 +1379,8 @@ namespace Shatterday.UI
                     l.style.left = btl.x; l.style.top = btl.y;
                     var col = (Color)VoxelMaterials.DisplayColor(b.material);
                     l.style.color = col;
-                    float fade = Mathf.Clamp01((8f - sc.BlipAge) / 1.5f) * Mathf.Lerp(1f, 0.55f, Mathf.InverseLerp(12f, 32f, bd));
+                    // far veins' names step back (eval19: "fade world labels by distance")
+                    float fade = Mathf.Clamp01((8f - sc.BlipAge) / 1.5f) * Mathf.Lerp(1f, 0.4f, Mathf.InverseLerp(8f, 30f, bd));
                     l.style.opacity = fade;
                     UIKit.Show(l, true);
                     var pin = Pin(n);
@@ -1396,6 +1553,7 @@ namespace Shatterday.UI
             }
             for (int i = n; i < _curioDots.Count; i++) UIKit.Show(_curioDots[i], false);
             for (int i = m; i < _curioLabels.Count; i++) UIKit.Show(_curioLabels[i], false);
+            _radarPings = n;
         }
 
         static readonly Color GeodeInk = new Color(1f, 0.62f, 0.86f), CurioInk = new Color(1f, 0.85f, 0.4f);
@@ -1430,7 +1588,8 @@ namespace Shatterday.UI
                 if (kcu != _curioKeys[m]) { _curioKeys[m] = kcu; l.text = depth > 1.5f ? $"{what}  {depth:0}m down" : $"{what}  {d.magnitude:0}m"; }
                 l.style.color = geode ? GeodeInk : CurioInk;
                 l.style.left = ctl.x; l.style.top = ctl.y;
-                l.style.opacity = alpha;
+                // and a far find's tag steps back too (eval19 d5_s072: "CURIO 7m down" as loud as the ore at hand)
+                l.style.opacity = alpha * Mathf.Lerp(1f, 0.45f, Mathf.InverseLerp(10f, 45f, d.magnitude));
                 UIKit.Show(l, true);
                 m++;
             }
@@ -1472,6 +1631,9 @@ namespace Shatterday.UI
             l.style.translate = new Translate(Length.Percent(-50f), 0f);
             l.style.color = c;
             l.pickingMode = PickingMode.Ignore;
+            // unseen until UpdatePopups places it: a dig that lands after the HUD's update drew its popup for one
+            // frame at the screen's top-left corner, half off the edge and over Clover's line (pass 93, bot_s7 log)
+            l.style.opacity = 0f;
             _livePopups.Add((l, world, Time.time));
             if (_livePopups.Count > 6) { _livePopups[0].el.RemoveFromHierarchy(); _livePopups.RemoveAt(0); }
         }
@@ -1559,6 +1721,9 @@ namespace Shatterday.UI
             else _reqProgress.text = $"{n:N0} {unit} to go";
         }
 
+        /// <summary>The share of the Grumble gone, as the hub's top bar writes it ("0.41%", "12%").</summary>
+        static string GonePct(float p) => (p < 0.0005f ? "0" : p >= 10f ? p.ToString("0") : p >= 1f ? p.ToString("0.0") : p >= 0.1f ? p.ToString("0.00") : p.ToString("0.000")) + "%";
+
         /// <summary>The whole metres the pouch shows (standing on the pad, a hair above it, reads "At pad level").</summary>
         static int ShownDepth(float padDepth) => Mathf.FloorToInt(padDepth + 0.25f);
 
@@ -1594,6 +1759,77 @@ namespace Shatterday.UI
             }
         }
 
+        // ─────────── first-time callouts: each mechanic explains itself once (per save) ───────────
+        Label _coachChip;
+        readonly List<(int id, float at)> _intros = new List<(int, float)>(4);
+        int _introOn = -1; float _introFor;
+        const float IntroSeconds = 6.5f, IntroStale = 15f;
+        // save flags, kept as strings once (the HUD runs every frame)
+        static readonly string[] IntroFlags = { "intro_groove", "intro_deep", "intro_closecall", "intro_lostore" };
+        enum Intro { Groove, Deep, CloseCall, LostOre }
+
+        /// <summary>Queues a mechanic's one-time callout the moment it first applies (and it hasn't been explained).</summary>
+        void CheckIntros(ShiftController sc, ShiftState sh)
+        {
+            if (sc.State != ShiftController.Phase.Playing || !Settings.Current.coachTips) return;
+            if (sh.groove > 1.12f) QueueIntro(Intro.Groove);
+            if (S.DeepMul > 1f) QueueIntro(Intro.Deep);
+            if (S.CloseCallNow && S.CargoUsed() >= 1f) QueueIntro(Intro.CloseCall);
+            if (S.CargoUsed() >= S.CargoCapacity - 0.5f)
+            {
+                float lost = 0f;
+                for (int i = 0; i < sh.lost.Length; i++) lost += sh.lost[i];
+                if (lost >= 0.5f) QueueIntro(Intro.LostOre);
+            }
+        }
+
+        void QueueIntro(Intro which)
+        {
+            int id = (int)which;
+            if (_introOn == id) return;
+            for (int i = 0; i < _intros.Count; i++) if (_intros[i].id == id) return;
+            if (S.S.HasFlag(IntroFlags[id])) return;
+            _intros.Add((id, Time.time));
+        }
+
+        /// <summary>The callout to show now, while the floor is free: each stays up for its few seconds and is then
+        /// retired for good. One that waited too long is dropped (it comes back the next time it applies).</summary>
+        string NextIntro()
+        {
+            if (_introOn < 0)
+            {
+                for (int i = _intros.Count - 1; i >= 0; i--) if (Time.time - _intros[i].at > IntroStale) _intros.RemoveAt(i);
+                if (_intros.Count == 0) return null;
+                _introOn = _intros[0].id; _introFor = 0f;
+                _intros.RemoveAt(0);
+                Telemetry.Count(IntroFlags[_introOn]);   // proof in play: the bot's telemetry lists each one shown
+            }
+            _introFor += Time.deltaTime;
+            // read: done for good (a shift that ends in the first seconds brings it back next time)
+            if (_introFor > 3f) S.S.SetFlag(IntroFlags[_introOn]);
+            if (_introFor > IntroSeconds) { _introOn = -1; return NextIntro(); }
+            return IntroText(_introOn);
+        }
+
+        string _introGrooveText;
+        static readonly string DeepIntro = $"<b>Deep veins</b>: ore dug {GameSession.DeepAt:0} m or more below the pad counts ×{GameSession.DeepMulAt(GameSession.DeepAt):0.##}, and ×{GameSession.DeepMulAt(GameSession.DeeperAt):0.##} from {GameSession.DeeperAt:0} m down.";
+        // the rule's own numbers (GameSession.BankCargo and the shift's end both pay it), so the words can't drift
+        static readonly string CloseCallIntro = $"<b>Close call</b>: under {GameSession.CloseCallAir * 100f:0}% air left! Bank this load at the Teacup or fly home now and Clover adds {GameSession.CloseCallBonus * 100f:0}% more ore.";
+        string IntroText(int id)
+        {
+            switch ((Intro)id)
+            {
+                case Intro.Groove:
+                    return _introGrooveText ??= $"<b>Groove</b>: dig without a break and every bite brings more ore, up to ×{S.GrooveMax:0.0#}. Pause and it cools off.";
+                case Intro.Deep:
+                    return DeepIntro;
+                case Intro.CloseCall:
+                    return CloseCallIntro;
+                default:
+                    return "<b>Ore that didn't fit</b>: the pouch is full, so what you dig now is lost. Bank it at the Teacup first.";
+            }
+        }
+
         // ─────────── the minimap's legend ───────────
         void UpdateLegend(ShiftController sc)
         {
@@ -1604,7 +1840,28 @@ namespace Shatterday.UI
             if (_legendCurio && n < _legendItems.Length) LegendItem(n++, CurioInk, "curio");
             if (_legendFlag && n < _legendItems.Length) LegendItem(n++, Color.white, "flag");
             for (int i = n; i < _legendItems.Length; i++) UIKit.Show(_legendItems[i], false);
-            UIKit.Show(_legend, n > 0);
+            // the legend names what a new scan or ping put on the map, then steps back (eval19: "auto-hide the
+            // minimap legend when nothing changes"); the dots keep their colours
+            long key = n;
+            for (int i = 0; i < _legendOres.Count && i < 3; i++) key = key * 257L + _legendOres[i];
+            key = key * 8L + (_legendGeode ? 1 : 0) + (_legendCurio ? 2 : 0) + (_legendFlag ? 4 : 0);
+            if (key != _kLegend) { if (n > 0 && (_legendOres.Count > 0 || _legendGeode || _legendCurio)) _legendAt = Time.time; _kLegend = key; }
+            UIKit.Show(_legend, n > 0 && _radarShown && Time.time - _legendAt < LegendSeconds);
+        }
+
+        /// <summary>
+        /// The minimap circle comes up when there is something on it (a scan's veins, a curio or geode ping), when
+        /// it's time to go home (low air, the bungee) and with scanner news, and folds away again when they fade:
+        /// an empty circle was one more panel in the corner. HOME and its distance stay as a small chip.
+        /// </summary>
+        void UpdateRadarShow(ShiftController sc, ShiftState sh, float air)
+        {
+            bool live = _radarBlips > 0 || _radarPings > 0 || sc.BungeeHold > 0.01f || air < sh.airMax * 0.35f
+                        || _newsUntil > Time.time;
+            _radarShowA = Mathf.MoveTowards(_radarShowA, live ? 1f : 0f, Time.deltaTime * (live ? 5f : 1.5f));
+            _radarShown = _radarShowA > 0.01f;
+            UIKit.Show(_radar, _radarShown);
+            _radar.style.opacity = _radarShowA;
         }
 
         void LegendItem(int i, Color c, string text)

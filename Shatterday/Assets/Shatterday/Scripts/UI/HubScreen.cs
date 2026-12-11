@@ -14,7 +14,7 @@ namespace Shatterday.UI
     /// <summary>The Turnip: top bar, Clover's requests, daily rituals, stations and the big LAUNCH button.</summary>
     public class HubScreen : UIScreen
     {
-        Label _day, _daySub, _odo, _odoSub, _money, _stock;
+        Label _day, _daySub, _odo, _odoSub, _money, _stock, _odoPct;
         VisualElement[] _crackPips, _crackFill;
         VisualElement _goal, _goalFill; Label _goalName, _goalText;
         VisualElement _requests, _rituals, _stations, _bubble, _left, _right, _today;
@@ -60,7 +60,10 @@ namespace Shatterday.UI
             _day = Text("", "stat-title", c1, true);
             _daySub = Text("", "stat-sub", c1);
             var c2 = El("stat", top);
-            _odo = Text("", "stat-title", c2, true);
+            // the cracks, and beside them how much of the whole Grumble is gone (the shift's goal strip says the same)
+            var oRow = El("row", c2);
+            _odo = Text("", "stat-title grow", oRow, true);
+            _odoPct = Text("", "stat-pct", oRow, true);
             // the headline goal: the Grumble's 14 cracks, one pip each, the next one filling as you dig
             var pips = El("crack-pips", c2);
             _crackPips = new VisualElement[Shatterday.Visual.GrumbleCracks.Thresholds.Length];
@@ -138,7 +141,11 @@ namespace Shatterday.UI
                 UIKit.Show(_coach, tip != null);
                 if (tip != null) _coachText.text = tip.text;
                 _coachStation = tip?.station;
-                foreach (var kv in _stationBtns) kv.Value.EnableInClassList("coach", kv.Key == _coachStation);
+                foreach (var kv in _stationBtns)
+                {
+                    kv.Value.EnableInClassList("coach", kv.Key == _coachStation);
+                    if (kv.Key == _coachStation) UIKit.Show(kv.Value, true);   // a tip never points at a hidden button
+                }
                 _launchBtn?.EnableInClassList("coach", _coachStation == "launch");
             }
             // gentle pulse on the highlighted button
@@ -233,6 +240,7 @@ namespace Shatterday.UI
             float dd = S.Destroyed01;
             int stage = Shatterday.Visual.GrumbleCracks.StageFor(dd);
             _odo.text = stage >= th.Length ? "All 14 cracks!" : $"{stage} of {th.Length} cracks";
+            _odoPct.text = (dd * 100f < 0.0005f ? "0%" : Pct(Mathf.Clamp(dd * 100f, 0f, 100f))) + " gone";
             for (int i = 0; i < _crackPips.Length; i++)
             {
                 float lo = i == 0 ? 0f : th[i - 1];
@@ -267,9 +275,13 @@ namespace Shatterday.UI
             if (any)
             {
                 bool ready = s.money >= price;
+                // the ore in storage counts once it's sold: say so, as the shift report does ("you can buy it!"
+                // over "$269 of $700" here read as the two screens disagreeing, eval19 d2_summary vs d3_hub)
+                bool afterSale = !ready && sv > 0 && s.money + sv >= price;
                 _goalName.text = goal;
                 SetFill(_goalFill, price <= 0 ? 1f : s.money / (float)price);
-                _goalText.text = ready ? "Ready! Tap to buy it" : $"{Money(s.money)} of {Money(price)}";
+                _goalText.text = ready ? "Ready! Tap to buy it" : afterSale ? $"{Money(s.money)} of {Money(price)} · yours after selling ore"
+                    : $"{Money(s.money)} of {Money(price)}";
                 _goal.EnableInClassList("affordable", ready);
             }
         }
@@ -331,7 +343,28 @@ namespace Shatterday.UI
             {
                 kv.Value.EnableInClassList("badge", StationHasAffordable(kv.Key));
                 kv.Value.EnableInClassList("active", kv.Key == _station);
+                // a station joins the dock once there's something in it (or it's open, or a tip points at it)
+                UIKit.Show(kv.Value, StationInUse(kv.Key) || kv.Key == _station || kv.Key == _coachStation);
             }
+        }
+
+        /// <summary>
+        /// Whether a station has anything for the player yet. Day 1 opened on nine buttons and five panels round the
+        /// room (eval19 02_hub, d1_hub); the Garden Deck, Buddy Hutch, Curios and Logbook now join the dock as they
+        /// fill: the cannons from day 2 (or when one is the goal), the helpers once one unlocks, the curio shelf at
+        /// the first find, the logbook after the first day.
+        /// </summary>
+        bool StationInUse(string id)
+        {
+            var s = S.S;
+            switch (id)
+            {
+                case "garden": return s.day >= 2 || S.InstalledCannons().Any() || _goalStation == "garden";
+                case "buddies": return S.Data.upgrades.Any(u => u.group == "buddies" && (S.Lv(u.id) > 0 || S.Requirement(u)));
+                case "curios": return s.finds.Count > 0;
+                case "log": return s.day >= 2;
+            }
+            return true;
         }
 
         bool StationHasAffordable(string id)
@@ -635,7 +668,7 @@ namespace Shatterday.UI
                     var cutter = S.Data.tools.FirstOrDefault(t => t.tier >= hard);
                     // where to look: the three cheapest ores live in the crust, the rest further down (AsteroidGenerator)
                     string where = hard > S.ToolTier && cutter != null ? $"cut it with the {cutter.name}" : i < 3 ? "in the crust, near any pad" : "deeper down";
-                    Text($"usually ${o.usual * S.Diff.priceMul:0} each{ladder} · {where}", "tiny", li);
+                    Text($"usually {GameSession.PriceText(o.usual * S.Diff.priceMul)} each{ladder} · {where}", "tiny", li);
                     continue;
                 }
                 var card = El("card row", _modalBody);
@@ -647,7 +680,8 @@ namespace Shatterday.UI
                 Text(o.name, "h3", info, true);
                 var m = S.S.market[i];
                 string trend = m.lastChange > 0.005f ? $"▲ {m.lastChange * 100:0}%" : m.lastChange < -0.005f ? $"▼ {-m.lastChange * 100:0}%" : "steady";
-                var tl = Text($"${S.Price(i):0.0} each today ({trend}) · usual ${o.usual * S.Diff.priceMul:0}{ladder}", "tiny", info);
+                // written the way the crosshair and the NEW ORE! card write it ("$11 ▼"): one price, said one way
+                var tl = Text($"{GameSession.PriceText(S.Price(i))} each today ({trend}) · usual {GameSession.PriceText(o.usual * S.Diff.priceMul)}{ladder}", "tiny", info);
                 tl.style.color = m.lastChange > 0.005f ? new Color(0.48f, 0.89f, 0.55f) : m.lastChange < -0.005f ? new Color(1f, 0.42f, 0.48f) : new Color(0.96f, 0.94f, 0.89f, 0.65f);
                 Text(Units(stock), "h3", card, true).style.marginRight = 10;
                 int ore = i;
