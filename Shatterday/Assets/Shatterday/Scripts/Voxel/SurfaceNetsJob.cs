@@ -19,7 +19,7 @@ namespace Shatterday.Voxel
     /// veins, province borders and depth bands come out crisp instead of smeared across the facets.
     /// Exposed ore faces also drop "crystal anchors" where the renderer grows little gem clusters.
     /// </summary>
-    [BurstCompile]
+    [BurstCompile(CompileSynchronously = true)]
     public struct SurfaceNetsJob : IJob
     {
         public const int CS = VoxelWorld.ChunkSize;
@@ -493,7 +493,7 @@ namespace Shatterday.Voxel
         }
     }
 
-    [BurstCompile]
+    [BurstCompile(CompileSynchronously = true)]
     public struct BakeColliderJob : IJobParallelFor
     {
         [ReadOnly] public NativeArray<EntityId> meshIds;

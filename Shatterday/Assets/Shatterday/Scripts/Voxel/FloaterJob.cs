@@ -10,7 +10,7 @@ namespace Shatterday.Voxel
     /// body and clear the rest: bits of terrain that digging has cut free and left hanging in the sky
     /// (eval16 d5_s077-s080: "white islands floating over the planet").
     /// </summary>
-    [BurstCompile]
+    [BurstCompile(CompileSynchronously = true)]
     public struct FloaterJob : IJob
     {
         [ReadOnly] public NativeArray<byte> density;

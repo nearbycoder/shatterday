@@ -25,7 +25,7 @@ namespace Shatterday.Voxel
         public float shell;
     }
 
-    [BurstCompile]
+    [BurstCompile(CompileSynchronously = true)]
     public struct AsteroidGenJob : IJobParallelFor
     {
         public int size;
