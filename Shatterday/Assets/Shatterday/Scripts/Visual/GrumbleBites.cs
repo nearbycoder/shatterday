@@ -297,6 +297,12 @@ namespace Shatterday.Visual
             _world.SetInitialVolume(s.S.initialVolume);
             s.S.remainingVolume = _world.RemainingVolume;
             s.S.bites = upTo;
+            // the cracks that ran over the rock that went go with it
+            if (removed > 0.0)
+            {
+                var cracks = FindAnyObjectByType<GrumbleCracks>();
+                if (cracks) cracks.Resurface();
+            }
             Debug.Log($"[SHATTERDAY] bites: carved {n} ({from}→{upTo}), {removed:0} m³ off the rim");
             return n;
         }

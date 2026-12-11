@@ -96,7 +96,7 @@ namespace Shatterday.Visual
         {
             int n = StageFor(destroyed01);
             if (n == _built && !force) return;
-            if (force || n < _built) { _paths.Clear(); _edges.Clear(); }     // a new asteroid (new game, New Game+): walk fresh fissures
+            if (force || n < _built) { _paths.Clear(); _edges.Clear(); _gone.Clear(); }     // a new asteroid (new game, New Game+): walk fresh fissures
             _built = n;
             Build(n);
         }
@@ -152,8 +152,17 @@ namespace Shatterday.Visual
                         int n = grow >= 1f ? pts.Count : Mathf.Max(0, Mathf.RoundToInt(pts.Count * grow));
                         if (n < 2) continue;
                         var e = EdgesFor(pts, width);
-                        Strip(e.dark, 3, n, _dark);
-                        Strip(e.glow, 2, n, _glow);
+                        // (pass 102) a stretch whose rock a bite has since carried off goes with it: the ribbons were
+                        // left hanging in the air over the notch
+                        var gone = GoneFor(pts);
+                        for (int a = 0; a < n;)
+                        {
+                            while (a < n && gone[a]) a++;
+                            int b = a;
+                            while (b < n && !gone[b]) b++;
+                            if (b - a >= 2) { Strip(e.dark, 3, a, b, _dark); Strip(e.glow, 2, a, b, _glow); }
+                            a = b;
+                        }
                     }
                 }
             _mesh.Clear();
@@ -318,11 +327,39 @@ namespace Shatterday.Visual
             return _world.SurfacePoint(d) + d * lift;
         }
 
-        /// <summary>A strip <paramref name="across"/> vertices wide along the first <paramref name="n"/> rows of <paramref name="rows"/>.</summary>
-        void Strip(Vector3[] rows, int across, int n, List<int> tris)
+        readonly Dictionary<List<Vector3>, bool[]> _gone = new Dictionary<List<Vector3>, bool[]>();
+
+        /// <summary>Which points of a fissure no longer lie on the rock (a bite carved it away): measured once a morning.</summary>
+        bool[] GoneFor(List<Vector3> pts)
+        {
+            if (_gone.TryGetValue(pts, out var g)) return g;
+            g = new bool[pts.Count];
+            var C = _world.Center;
+            for (int i = 0; i < pts.Count; i++)
+            {
+                var d = pts[i] - C;
+                float m = d.magnitude;
+                if (m < 1f) continue;
+                g[i] = m - (_world.SurfacePoint(d / m) - C).magnitude > 2.5f;
+            }
+            _gone[pts] = g;
+            return g;
+        }
+
+        /// <summary>The rock under the cracks has changed (a bite): find again which stretches still lie on it.</summary>
+        public void Resurface()
+        {
+            _gone.Clear();
+            if (_built > 0) Build(_built);
+        }
+
+        /// <summary>A strip <paramref name="across"/> vertices wide along rows <paramref name="from"/> to <paramref name="to"/>
+        /// (exclusive) of <paramref name="rows"/>.</summary>
+        void Strip(Vector3[] rows, int across, int from, int to, List<int> tris)
         {
             int start = _v.Count;
-            for (int i = 0; i < n * across; i++) _v.Add(rows[i]);
+            int n = to - from;
+            for (int i = from * across; i < to * across; i++) _v.Add(rows[i]);
             for (int i = 0; i < n - 1; i++)
                 for (int a = 0; a < across - 1; a++)
                 {

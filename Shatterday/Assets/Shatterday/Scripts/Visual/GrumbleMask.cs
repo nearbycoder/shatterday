@@ -71,6 +71,8 @@ namespace Shatterday.Visual
         Vector3 _seat;
         bool _show = true;
         public bool Built { get; private set; }
+        double _builtVolume = -1.0;
+        bool _stale;
         /// <summary>The face shows its mask (off a shift): the laid shading and the mouth sit on the skin.</summary>
         public bool InUse { get; set; }
 
@@ -161,6 +163,10 @@ namespace Shatterday.Visual
         public void Build()
         {
             if (_world == null || !_world.IsReady) return;
+            // (every change of mode re-seats the face: measure again only when the rock has changed since, 8-18 ms)
+            if (Built && !_stale && _world.RemainingVolume == _builtVolume) return;
+            _stale = false;
+            _builtVolume = _world.RemainingVolume;
             float t0 = Time.realtimeSinceStartup;
             _nx = Mathf.RoundToInt(2f * HalfW / Step) + 1;
             _ny = Mathf.RoundToInt((YHi - YLo) / Step) + 1;
@@ -592,6 +598,7 @@ namespace Shatterday.Visual
             if (!Built) return;
             TrimMesh(_mesh, keep);
             TrimMesh(_mouthMesh, keep);
+            _stale = true;
         }
 
         void TrimMesh(Mesh m, System.Func<Vector3, bool> keep)
