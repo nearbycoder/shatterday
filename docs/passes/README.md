@@ -68,6 +68,23 @@ After v1.0.0 the goal moved up: the game should look, run and feel like a top-ti
 
 \* eval8: an outside ffmpeg job at 900% CPU during the bot run. † eval11: hitch bursts that a re-run reproduced (pass 53). ‡ eval12: 27 hitches in five bursts, with an outside Chromium at about 1000% CPU and no memory stalls in vmstat.
 
+## Where the campaign ended
+
+The campaign stopped on 2026-12-11 at the user's request, partway through block T and before eval21. It had aimed for 80, and later for 73. The best score is **eval19, 75.4** (after pass 88); the latest is **eval20, 74.7** (after pass 97).
+
+- **On main after eval20:** passes 98 (rock grain), 100 (inside the rock) and 103 (a calm HUD and short reports). No eval has scored them. A final integration build and smoke tour checked them (see below).
+- **Stopped unmerged:** passes 99, 101, 102, 104 and 105. Each branch keeps its work, with a final work-in-progress commit:
+
+| Pass | Branch |
+|---|---|
+| 99 A clear view | `t3/camera-occlusion-event-framing` |
+| 101 Effects with a shape language | `t3/toon-effects-shape-language` |
+| 102 The Grumble's finish and shrink | `t3/grumble-shrink-finish` |
+| 104 Stakes and the first shift | `t3/stakes-first-shift` |
+| 105 Events and places | `t3/bot-adapts-events-sites` |
+
+**Final check of main (43a4152):** the Linux build succeeded with 0 errors (1144 MB). The smoke tour took all 32 shots in 119.5 s, with no exceptions and no errors in the player log. The title, mining, report, hub, tunnel cutaway and ending frames look right.
+
 ## What the baseline said
 
 - **Visual critic, 3.6/10:** the asteroid is one flat lavender hue with no material identity or depth. The lighting is a pastel haze. Effects barely register, and the camera looks down at a wall of triangles. The Grumble's 3D face doesn't match its portrait. The HUD is cluttered, and the landscape has no landmarks.
@@ -567,18 +584,18 @@ A first run of this eval was thrown away. Pass 60's first squeezed-text audit me
 
 ## Plan for 98–105 (from eval20)
 
-Eight passes, run in parallel on three shared Unity slots. The target is still an eval of 80.
+Eight passes, run in parallel on three shared Unity slots. The target was an eval of 80. The campaign stopped before the block finished: 98, 100 and 103 were merged, and the rest stayed on their branches (see *Where the campaign ended*).
 
 | Pass | Theme |
 |---|---|
 | 98 | Rock with grain: a painted 3 m stone tile (plates, chips, cracks, worn edges, pits) in world space at two scales out to 65 m, chip tilt breaking the cel bands crisply, hollows in 2–3 crisp steps instead of smudges, carved cuts with a chipped pale lip, a darker interior and strata; boulders share the grain (+0.05–0.1 ms) |
-| 99 | A clear view: no near occluders or near-plane cuts, pull back while digging down, capped close pulls, events framed (the sneeze's sun, the satellite's fall and wreck, the geode jackpot) |
+| 99 | A clear view: no near occluders or near-plane cuts, pull back while digging down, capped close pulls, events framed (the sneeze's sun, the satellite's fall and wreck, the geode jackpot) — *stopped unmerged, on `t3/camera-occlusion-event-framing`* |
 | 100 | Inside the rock: a cut opens onto a flat face of stone (stencil-parity cap) in ragged strata with angular stones and a crisp dark outline; no purple void, no pad grid; the face fades in over 0.3 s (no flash); depth fog past Pip and a longer lamp tail in tunnels; median cost −0.16 ms against the old cut |
-| 101 | Effects with a shape language: toon smoke and dust instead of spheres, stretched sparks and impact flashes, a ground-hugging scan wave, a cannon shell with a trail |
-| 102 | The Grumble's finish and its shrink: each crack takes a big visible piece from the hub view, front-loaded cracks and a dawn beat, a smooth sculpted face, a glowing-core finale, a detailed Turnip |
+| 101 | Effects with a shape language: toon smoke and dust instead of spheres, stretched sparks and impact flashes, a ground-hugging scan wave, a cannon shell with a trail — *stopped unmerged, on `t3/toon-effects-shape-language`* |
+| 102 | The Grumble's finish and its shrink: each crack takes a big visible piece from the hub view, front-loaded cracks and a dawn beat, a smooth sculpted face, a glowing-core finale, a detailed Turnip — *stopped unmerged, on `t3/grumble-shrink-finish`* |
 | 103 | A calm HUD, short reports and an honest hub: one toast lane; cracks are the only progress metric (the "% gone" readout is gone); the shift report is a four-tile card beside the cracked Grumble, with Details on demand; Mossby in view; 17 grind achievements retired; AudioManager.FinishWarm before the first hub frame (stall not yet proven fixed). HUD cover 15.9% to 11.5% |
-| 104 | Stakes and the first shift: casual and novice finishing near the deadline, bonks and sun that cost visible ore and air, a strong day 1, air and pouch both mattering, a morning choice that stays alive |
-| 105 | Events and places: a different landing site each day, two or three new events by day 10, the satellite seen falling, a hard request tier, the bot coping with all of it |
+| 104 | Stakes and the first shift: casual and novice finishing near the deadline, bonks and sun that cost visible ore and air, a strong day 1, air and pouch both mattering, a morning choice that stays alive — *stopped unmerged, on `t3/stakes-first-shift`* |
+| 105 | Events and places: a different landing site each day, two or three new events by day 10, the satellite seen falling, a hard request tier, the bot coping with all of it — *stopped unmerged, on `t3/bot-adapts-events-sites`* |
 
 ## Plan for 89–97 (from eval19)
 
