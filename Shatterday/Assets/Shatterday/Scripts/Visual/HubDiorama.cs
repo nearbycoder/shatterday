@@ -177,9 +177,14 @@ namespace Shatterday.Visual
                 var m = Mats.Spawn("Mossby", spot ? spot : counter);
                 if (m)
                 {
-                    // Mossby is a 1 m mole behind a 1.1 m counter: he stands on a crate
-                    m.transform.localPosition = new Vector3(0, 0.55f, 0); m.transform.localRotation = Quaternion.identity;
-                    Placeholders.Prim(PrimitiveType.Cube, spot ? spot : counter, new Vector3(0, 0.27f, 0), new Vector3(0.8f, 0.55f, 0.6f), Mats.Toon(new Color(0.62f, 0.42f, 0.26f)));
+                    // Mossby is a 1 m mole behind a 1.1 m counter, so the mole stands on a crate. Pass 103: a step toward the
+                    // price screen and a little taller, into the gap between the sign's post and the scale, so the trade
+                    // shot shows Mossby's face and the gem held up; at the spot itself the scale's beam crossed Mossby's
+                    // chest and only the goggles showed (eval20 visual critic: "Mossby hidden behind the scale")
+                    // (the spot faces the customer, so its +x is the counter's -x: toward the price screen)
+                    var stand = new Vector3(0.2f, 0.68f, 0f);
+                    m.transform.localPosition = stand; m.transform.localRotation = Quaternion.identity;
+                    Placeholders.Prim(PrimitiveType.Cube, spot ? spot : counter, new Vector3(stand.x, stand.y * 0.5f, 0), new Vector3(0.8f, stand.y, 0.6f), Mats.Toon(new Color(0.62f, 0.42f, 0.26f)));
                     KeepTopLod(m.transform);
                     _heldGem = PipVisual.FindDeep(m.transform, "Mossby_HeldGem")?.gameObject;
                     _mossbyAnim = m.GetComponentInChildren<Animation>();

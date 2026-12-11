@@ -24,7 +24,18 @@ namespace Shatterday.Testing
             }
         }
 
-        static int _timed;
+        static int _grainLab = -1;
+        /// <summary><c>-grainlab</c>: only the rock-grain A/B (pass 98), without the rest of the lab.</summary>
+        static bool GrainLab
+        {
+            get
+            {
+                if (_grainLab < 0) _grainLab = System.Array.IndexOf(System.Environment.GetCommandLineArgs(), "-grainlab") >= 0 ? 1 : 0;
+                return _grainLab == 1;
+            }
+        }
+
+        static int _timed, _grainTimed;
         static Texture2D _read, _px;
         static RenderTexture _msaa4, _msaa2, _msaa1;
         static bool _lightsLogged;
@@ -40,10 +51,18 @@ namespace Shatterday.Testing
         public static void Run(Camera cam, RenderTexture rt, string dir, string name)
         {
             CutLab.Run(cam, rt, dir, name);   // -cutlab only (pass 100: the section cap's variants)
-            if (!On || !cam || !rt) return;
+            if (!(On || GrainLab) || !cam || !rt) return;
             Directory.CreateDirectory(dir);
             var data = cam.GetUniversalAdditionalCameraData();
             if (_read == null || _read.width != rt.width) _read = new Texture2D(rt.width, rt.height, TextureFormat.RGBA32, false);
+            // pass 98: the rock without its grain, and what the grain costs
+            if (Shatterday.Voxel.RockGrain.On)
+            {
+                Shatterday.Voxel.RockGrain.Set(false); Save(cam, rt, dir, name + "_nograin", false); Shatterday.Voxel.RockGrain.Set(true);
+                Save(cam, rt, dir, name + "_grain", false);
+                if (_grainTimed < 24) { _grainTimed++; TimeGrain(cam, rt, name); }
+            }
+            if (!On) return;
 
             if (!_lightsLogged)
             {
@@ -184,6 +203,31 @@ namespace Shatterday.Testing
                 sb.Append($" {modes[i].label} {ms[i][ms[i].Count / 2]:0.00}");
             }
             Log(sb.ToString());
+        }
+
+        /// <summary>The rock grain's GPU cost (pass 98): synced renders of this frame, grain on and off, interleaved.</summary>
+        static void TimeGrain(Camera cam, RenderTexture rt, string name)
+        {
+            _px ??= new Texture2D(1, 1, TextureFormat.RGBA32, false);
+            var on = new System.Collections.Generic.List<float>();
+            var off = new System.Collections.Generic.List<float>();
+            for (int round = 0; round < 8; round++)
+                for (int m = 0; m < 2; m++)
+                {
+                    bool g = ((round + m) & 1) == 0;            // on off off on on off ...
+                    Shatterday.Voxel.RockGrain.Set(g);
+                    Sync(cam, rt);
+                    for (int k = 0; k < 3; k++)
+                    {
+                        float t0 = UnityEngine.Time.realtimeSinceStartup;
+                        Sync(cam, rt);
+                        (g ? on : off).Add((UnityEngine.Time.realtimeSinceStartup - t0) * 1000f);
+                    }
+                }
+            Shatterday.Voxel.RockGrain.Set(true);
+            on.Sort(); off.Sort();
+            float mOn = on[on.Count / 2], mOff = off[off.Count / 2];
+            Log($"grain {name} on {mOn:0.00} off {mOff:0.00} delta {mOn - mOff:0.00}");
         }
 
         static void Sync(Camera cam, RenderTexture t)

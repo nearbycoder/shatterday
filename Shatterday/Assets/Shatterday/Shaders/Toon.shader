@@ -515,6 +515,72 @@ Shader "Shatterday/Toon"
                 return lerp(sideCol, deck, deckK);
             }
 
+            // ═══ Rock with grain (pass 98) ═══
+            // eval20: "Rock has almost no material read. The surface is smooth pastel lumps with smeared, blurry colour
+            // blotches, and freshly dug walls are flat untextured brown planes shaded with soft dark smudges rather than
+            // shaped occlusion." Stone has a grain you can see at dig distance: a painted tile (tools/art/rock_grain.py)
+            // of big angular plates, patches of small chips each tilted its own way, cracks, worn edges and grit, read
+            // triplanar in world space at two scales. The chips bend the lighting normal, so the sun picks them out and a
+            // cel band's edge runs ragged along them; the soft fields (hollows, crevices, a cut's rim) are cut into crisp
+            // steps whose edges follow the same chips.
+            TEXTURE2D(_RockGrainTex); SAMPLER(sampler_RockGrainTex);
+            float4 _RockGrain;      // (RockGrain.cs) x = on (0: the rock as before pass 98), y = fine tile (m), z = coarse tile (m)
+
+            // one triplanar read: the three projections weighted by w; the slope comes back as a world-space offset
+            // to take off the normal (tile channels: slope u, slope v, curvature, tone). Explicit gradients (dx, dy:
+            // the position's screen derivatives), as it's read inside a branch.
+            half4 GrainTri(float3 p, float3 dx, float3 dy, half3 w, float tile, float2 shift, out half3 slope)
+            {
+                float it = 1.0 / tile;
+                float3 q = p * it; dx *= it; dy *= it;
+                half4 tx = SAMPLE_TEXTURE2D_GRAD(_RockGrainTex, sampler_RockGrainTex, q.zy + shift, dx.zy, dy.zy);
+                half4 ty = SAMPLE_TEXTURE2D_GRAD(_RockGrainTex, sampler_RockGrainTex, q.xz + shift.yx, dx.xz, dy.xz);
+                half4 tz = SAMPLE_TEXTURE2D_GRAD(_RockGrainTex, sampler_RockGrainTex, q.xy - shift, dx.xy, dy.xy);
+                half2 sx = tx.rg * 2.0h - 1.0h, sy = ty.rg * 2.0h - 1.0h, sz = tz.rg * 2.0h - 1.0h;
+                slope = w.x * half3(0.0h, sx.y, sx.x) + w.y * half3(sy.x, 0.0h, sy.y) + w.z * half3(sz.x, sz.y, 0.0h);
+                return tx * w.x + ty * w.y + tz * w.z;
+            }
+
+            // The grain at p, seen from camD: slope (to bend the normal by), tone and curvature (each about −0.5..0.5;
+            // curvature < 0 a crack or seam, > 0 a worn edge). The fine tile's chips fade out by 30 m; the coarse
+            // tile's plates (a couple of metres) carry on to 65 m, so a mound across the crater isn't a smooth blob.
+            // A steep blend between the projections, so two of them never ghost into a blur.
+            void RockGrainAt(float3 p, float3 dx, float3 dy, half3 n, float camD, out half3 slope, out half tone, out half curv)
+            {
+                half3 w = abs(n); w *= w; w *= w; w *= w;
+                w /= w.x + w.y + w.z;
+                half3 sF, sC;
+                half4 f = GrainTri(p, dx, dy, w, _RockGrain.y, float2(0.0, 0.0), sF);
+                half4 c = GrainTri(p, dx, dy, w, _RockGrain.z, float2(0.37, 0.61), sC);
+                half kF = 1.0h - (half)smoothstep(12.0, 30.0, camD);
+                half kC = 1.0h - (half)smoothstep(30.0, 65.0, camD);
+                // (the coarse tile's cracks are 4 cm lines: from 20 m on they drew a crazed web over every mound, so
+                // it gives mostly its plates' tone and tilt)
+                slope = sF * kF + sC * (kC * 0.5h);
+                tone = (f.a - 0.5h) * kF + (c.a - 0.5h) * (kC * 0.55h);
+                curv = (f.b - 0.5h) * kF + (c.b - 0.5h) * (kC * 0.2h);
+            }
+
+            // the grain painted on: each plate and chip its own shade, grit flecks, cracks and pits dark, worn edges
+            // catching the light. Broken rock (a cut, a tunnel wall) shows it at full strength; the old weathered crust
+            // is worn smoother, so a cut stands out from the ground round it
+            half3 GrainAlbedo(half3 albedo, half tone, half curv, half cut)
+            {
+                half crack = saturate(-curv * 2.4h);
+                half edge = saturate(curv * 2.6h);
+                // (gentle: at 0.55-0.7 the cracks drew a crazed web that buried the strata in a shaft, bot d2_s042)
+                albedo *= (1.0h + tone * lerp(1.1h, 1.5h, cut)) * (1.0h - crack * lerp(0.28h, 0.42h, cut));
+                return albedo + albedo * edge * lerp(0.1h, 0.28h, cut) + edge * half3(0.015h, 0.013h, 0.01h) * cut;
+            }
+
+            // Each chip takes the sun on its own: how much its tilt turns it toward or away from the sun, in three crisp
+            // steps (−1, 0, 1). The bands alone change only where a chip crosses a band's edge.
+            half GrainFacet(half3 n, half3 nL, half3 l)
+            {
+                half d = dot(nL - n, l);
+                return smoothstep(0.05h, 0.08h, d) - (1.0h - smoothstep(-0.08h, -0.05h, d));
+            }
+
             // Gem clusters (OreCrystals): every real facet edge glows (UV3 carries the corners' distances to the real
             // edges; a quad's diagonal and the buried root never get a 0). Brightest toward the tip.
             half3 CrystalRims(float4 bc, half3 albedo, half glow)
@@ -598,7 +664,13 @@ Shader "Shatterday/Toon"
                 // d1_s019, d1_s020, d1_s022: "hard straight shading seams"; they stay with the shadows off). A fixed
                 // ramp in light terms is wide where the light turns slowly, so a big curve gets a soft terminator, and
                 // a pixel or two on a bump, where it turns fast, so the bands stay crisp there (pass 89).
-                gBandSoft = (_SDShadowDebug > 1.5 && _SDShadowDebug < 2.5) ? gBandSoft : max(gBandSoft, 0.11h * step(0.5h, _RockDetail));
+                // (pass 98: on the grained terrain the chips break that line up instead, so the ramp is narrow: a crisp
+                // band edge, ragged along the chips)
+                // (grainMat: the voxel terrain and the boulders lying on it, which stay put; not the chips, gems and
+                // chunks that fly about, as a world-space tile would slide over them)
+                half grainMat = step(0.5h, _RockDetail) * step(_NearShrink, 1.5h) * step(_Debris, 0.5h) * step(_Crystal, 0.5h);
+                half nearSoft = lerp(0.11h, 0.035h, (half)_RockGrain.x * grainMat);
+                gBandSoft = (_SDShadowDebug > 1.5 && _SDShadowDebug < 2.5) ? gBandSoft : max(gBandSoft, nearSoft * step(0.5h, _RockDetail));
                 gShadeNeutral = 0.0h;
                 half3 n = normalize(i.normalWS);
                 half3 albedo = _BaseColor.rgb * i.color.rgb;
@@ -615,12 +687,28 @@ Shader "Shatterday/Toon"
                 half deepK = 0.0h;           // 0 on the crust .. 1 deep underground: the light falls with depth
                 half3 seamEm = 0;            // glowing mineral seams between the deep bands
                 float mid = floor(i.aoMat.y + 0.001);
+                half3 nL = n;                // the lighting normal: on the terrain, bent by the grain's chips (pass 98)
+                half gOn = 0.0h;             // the grain is drawn here (pass 98: the voxel terrain, not the finale's core)
+                half gTone = 0.0h, gCurv = 0.0h;
+                half gCut = 0.0h;            // broken rock (a cut or the rock under the crust) rather than the old crust
                 if (_RockDetail > 0.5h)
                 {
                     float3 pw = i.positionWS;
                     float camD = distance(pw, _WorldSpaceCameraPos);
                     half mott = VNoise(pw * 0.11 + mid * 7.3);
-                    half grit = lerp(VNoise(pw * 1.7 + mid * 3.1), 0.5h, far);     // fine grit aliases far away
+                    // the grain (pass 98), on the terrain and its boulders (grainMat). Its tone stands in for the old
+                    // value-noise grit.
+                    half3 gSlope = 0;
+                    half grit;
+                    float3 pdx = ddx(pw), pdy = ddy(pw);
+                    UNITY_BRANCH if (_RockGrain.x * grainMat > 0.5)
+                    {
+                        RockGrainAt(pw, pdx, pdy, n, camD, gSlope, gTone, gCurv);
+                        gOn = 1.0h - core;
+                        gSlope *= gOn; gTone *= gOn; gCurv *= gOn;
+                        grit = 0.5h + gTone * 1.6h;
+                    }
+                    else grit = lerp(VNoise(pw * 1.7 + mid * 3.1), 0.5h, far);     // fine grit aliases far away
                     float oreW = i.ore.w;
                     float depth = i.fld.w;
                     // ragged edges for the province borders and the depth bands (the mottle wobbles them a few metres)
@@ -662,8 +750,9 @@ Shader "Shatterday/Toon"
                         half patch = smoothstep(0.56h - pFw, 0.56h + pFw, mott + (grit - 0.5h) * 0.1h);
                         half fleckL = smoothstep(0.7h - gritFw, 0.7h + gritFw, grit);
                         half fleckD = smoothstep(0.7h - gritFw, 0.7h + gritFw, 1.0h - grit);
-                        half pk = 0.035h * (1.0h - orbit);
-                        half k = lerp(1.0h - pk, 1.0h + pk, patch) * (1.0h + (fleckL * 0.07h - fleckD * 0.09h) * nearK);
+                        half pk = 0.035h * (1.0h - orbit) * (1.0h - gOn * 0.45h);
+                        // (pass 98: the grain carries the flecks)
+                        half k = lerp(1.0h - pk, 1.0h + pk, patch) * (1.0h + (fleckL * 0.07h - fleckD * 0.09h) * nearK * (1.0h - gOn));
                         albedo *= lerp(k, 1.0h, isOre * 0.6h);
 
                         half fresh = 0.0h;           // a dug face (the wear field, cut crisp)
@@ -694,7 +783,8 @@ Shader "Shatterday/Toon"
                             // ── a dug face: the wear, cut crisp. Inside, the rock under the skin; a pale lip of broken
                             // crust just outside; a dark line just inside. A dig reads as a hole in stone. ──
                             half lip, innerLine;
-                            RockWear(i.aoMat.z, wFw, fresh, lip, innerLine);
+                            // (pass 98: the rim's edges run ragged along the grain's chips, as broken rock does)
+                            RockWear(i.aoMat.z + gTone * 0.6h * nearK, wFw, fresh, lip, innerLine);
                             // ── under the skin, a new rock about every 5 m (RockBandColor) ──
                             half under = (half)smoothstep(1.2 - ddFw, 1.2 + ddFw, dd);
                             half3 bandCol = RockBandColor(dd, ddFw);
@@ -703,8 +793,11 @@ Shader "Shatterday/Toon"
                             half al = max(dot(albedo, half3(0.3h, 0.59h, 0.11h)), 0.02h);
                             half3 inner = lerp(bandCol, albedo * (bl / al), 0.22h) * (0.86h + 0.28h * mott);
                             // freshly broken rock is a shade deeper and richer than old rock
-                            inner *= lerp(1.0h, 0.86h, fresh);
+                            inner *= lerp(1.0h, lerp(0.86h, 0.8h, gOn), fresh);
+                            // (pass 98) and it darkens as the cut goes down, so a hole reads deep: carved, not stamped
+                            inner *= 1.0h - gOn * 0.2h * (half)smoothstep(0.4, 4.5, dd);
                             half interior = max(under, fresh * lerp(1.0h, 0.6h, orbit));
+                            gCut = interior;
                             half3 crust = albedo * prov;
                             // spires and boulders stand above the first surface: in the cold slate country they're ice
                             half above = (half)smoothstep(2.0 - ddFw, 2.0 + ddFw, -dd);
@@ -717,8 +810,9 @@ Shader "Shatterday/Toon"
                             // (only where the hole broke the first crust: a deep wall the blast reached at the end of its
                             // wear, or a geode's old hollow, got the pale crust as "lip" and read as flat lilac cut-outs)
                             half rimK = (1.0h - orbit) * (1.0h - isPad) * (1.0h - under);
-                            albedo = lerp(albedo, crust * 1.3h + half3(0.03h, 0.025h, 0.02h), lip * 0.85h * rimK);
-                            albedo *= 1.0h - innerLine * 0.42h * rimK;
+                            // (pass 98: a brighter band, the cut's lip reads at dig distance)
+                            albedo = lerp(albedo, crust * lerp(1.3h, 1.45h, gOn) + lerp(half3(0.03h, 0.025h, 0.02h), half3(0.05h, 0.042h, 0.032h), gOn), lip * lerp(0.85h, 1.0h, gOn) * rimK);
+                            albedo *= 1.0h - innerLine * lerp(0.42h, 0.5h, gOn) * rimK;
 
                             deepK = (half)smoothstep(1.0, 10.0, depth);
                             gShadeNeutral = deepK * 0.85h + (half)smoothstep(0.5, 2.5, depth) * 0.15h;
@@ -765,11 +859,22 @@ Shader "Shatterday/Toon"
                             albedo = lerp(albedo * (1.0h - oreLine * 0.5h), vein, isOre);
                         }
 
+                        // ── the grain (pass 98): plates, chips, cracks, worn edges and grit, and the chips' tilt in the
+                        // light. A fresh cut shows them hardest; ore veins keep most of their gems' look; not the pad ──
+                        if (gOn > 0.5h)
+                        {
+                            half gk = (1.0h - isOre * 0.6h) * (1.0h - isPad);
+                            albedo = GrainAlbedo(albedo, gTone * gk, gCurv * gk, gCut);
+                            nL = normalize(n - gSlope * (gk * lerp(0.6h, 1.0h, gCut)));
+                        }
+
                         // strata: the rock was laid down in layers along its first surface, about 60 cm thick, wavy and
                         // ragged-edged, each one of three tones (the darker ones a touch cooler) with a dark seam under
                         // it. Walls show them, a fresh cut most of all. Up close only, so from orbit they never draw the
                         // concentric discs of eval1.
-                        half strataK = smoothstep(0.3h, 0.75h, wall) * (1.0h - smoothstep(30.0h, 60.0h, (half)camD)) * (1.0h - isOre) * (1.0h - isPad)
+                        // (pass 98: a fresh cut shows its layers on gentler slopes too, as rings round a dug bowl)
+                        half strataWall = lerp(smoothstep(0.3h, 0.75h, wall), smoothstep(0.12h, 0.45h, wall), fresh * gOn);
+                        half strataK = strataWall * (1.0h - smoothstep(30.0h, 60.0h, (half)camD)) * (1.0h - isOre) * (1.0h - isPad)
                                      * lerp(0.75h, 1.15h, fresh);
                         if (strataK > 0.001h)
                         {
@@ -779,16 +884,25 @@ Shader "Shatterday/Toon"
                             half3 layc = tone3 * lerp(half3(1.0h, 1.0h, 1.0h), half3(0.94h, 0.95h, 1.07h), (1.0h - tone3) * 2.5h);
                             float lf = frac(lay);
                             half seam = 1.0h - (half)smoothstep(0.0, 0.09 + layW, lf);
-                            albedo *= lerp(half3(1.0h, 1.0h, 1.0h), layc * (1.0h - seam * 0.5h), saturate(strataK));
+                            albedo *= lerp(half3(1.0h, 1.0h, 1.0h), layc * (1.0h - seam * lerp(0.5h, 0.62h, gOn)), saturate(strataK));
+                            // (pass 98) fine bedding inside each layer: a thin dark line every 20 cm or so, broken where
+                            // the grain's chips are light
+                            if (gOn > 0.5h)
+                            {
+                                float lf3 = frac(lay * 3.0);
+                                half bed = (1.0h - (half)smoothstep(0.07, 0.07 + layW * 4.0, lf3)) * (half)step(gTone, 0.03h);
+                                albedo *= 1.0h - bed * 0.3h * saturate(strataK);
+                            }
                         }
 
                         // stone grain: the fine grit, pushed harder up close, breaks up every big face (no flat slabs).
                         // (A second, metre-scale value noise here cost a measurable slice of the frame, bot A/B.)
-                        half grainK = (1.0h - smoothstep(18.0h, 45.0h, (half)camD)) * (1.0h - isPad) * (1.0h - isOre * 0.7h);
+                        half grainK = (1.0h - smoothstep(18.0h, 45.0h, (half)camD)) * (1.0h - isPad) * (1.0h - isOre * 0.7h) * (1.0h - gOn);
                         albedo *= lerp(1.0h, 0.9h + grit * 0.2h, grainK);
 
                         // pockmarks: little old impact pits peppering the crust up close (dark, a pixel-sharp edge)
-                        if (nearK > 0.01h && fresh < 0.5h)
+                        // (pass 98: the grain has its own small pits; these 30 cm dark ovals read as blotches)
+                        if (nearK > 0.01h && fresh < 0.5h && gOn < 0.5h)
                         {
                             float3 q = pw * 1.6;
                             float3 cell = floor(q);
@@ -819,12 +933,28 @@ Shader "Shatterday/Toon"
                         half cav = (half)i.aoMat.w;
                         half hollowK = smoothstep(0.06h, 0.62h, cav) * formK;
                         half crestK = smoothstep(0.1h, 0.55h, -cav) * formK;
+                        // (pass 98) shaped occlusion, not smudges: the hollows step into shade in two crisp steps whose
+                        // edges follow the grain's chips; crests one step lighter. Soft again far off, where the steps
+                        // would be a few pixels of noise.
+                        half cw = 0.025h + (half)far * 0.3h + orbit * 0.2h;
+                        if (gOn > 0.5h)
+                        {
+                            half cg = cav + gTone * 0.55h;
+                            hollowK = (smoothstep(0.14h - cw, 0.14h + cw, cg) * 0.55h + smoothstep(0.4h - cw, 0.4h + cw, cg) * 0.45h) * formK;
+                            crestK = smoothstep(0.22h - cw, 0.22h + cw, -cg) * formK;
+                        }
                         albedo *= lerp(half3(1.0h, 1.0h, 1.0h), half3(0.62h, 0.6h, 0.76h), hollowK);
                         albedo = lerp(albedo, albedo * 1.2h + half3(0.025h, 0.02h, 0.014h), crestK * (1.0h - isOre * 0.5h));
 
                         // creases and the floors of pits close by sit in a cool dark: the baked occlusion paints them
                         // (near only: from far away dimples read as "star-shaped notches", eval14)
-                        half crev = (1.0h - smoothstep(0.42h, 0.93h, ao)) * (1.0h - smoothstep(30.0h, 55.0h, (half)camD));
+                        half crev = 1.0h - smoothstep(0.42h, 0.93h, ao);
+                        if (gOn > 0.5h)
+                        {
+                            half ag = ao - gTone * 0.3h;
+                            crev = (1.0h - smoothstep(0.82h - cw, 0.82h + cw, ag)) * 0.5h + (1.0h - smoothstep(0.6h - cw, 0.6h + cw, ag)) * 0.5h;
+                        }
+                        crev *= 1.0h - smoothstep(30.0h, 55.0h, (half)camD);
                         albedo *= lerp(half3(1.0h, 1.0h, 1.0h), half3(0.66h, 0.64h, 0.82h), crev);
                         // a new bite stays a shade darker for a few seconds, its heart cooling from hot to an ember.
                         // (Fresh cuts once kept a pale lip ring for half a minute; in a tunnel every bite's sphere crossed
@@ -862,10 +992,12 @@ Shader "Shatterday/Toon"
                 // crater on the hub's Grumble was a dark "burn smudge")
                 half cave = smoothstep(0.2h, 0.85h, ao);
                 half caveFloor = lerp(lerp(0.25h, 0.16h, _RockDetail), 0.5h, far * far * _RockDetail);
-                half3 col = ShadeLight(mainLight, albedo, n) * lerp(caveFloor, 1.0h, cave) * ssao.directAmbientOcclusion;
+                half3 col = ShadeLight(mainLight, albedo, nL) * lerp(caveFloor, 1.0h, cave) * ssao.directAmbientOcclusion;
                 // light in the deep (pass 90, DeepLight.hlsl): the deeper the rock, the cooler and darker its shade.
                 // Rock the sun really reaches (down a shaft) keeps the sun.
                 half sunReach = smoothstep(0.2h, 0.8h, mainLight.shadowAttenuation) * mainLight.distanceAttenuation;
+                // each chip takes the sun on its own, a crisp step lighter or darker (pass 98)
+                col *= 1.0h + GrainFacet(n, nL, mainLight.direction) * (0.18h * gOn) * sunReach;
                 half dk = DeepK((half)i.fld.w, ao, fieldsOn, far);
                 // (the cut-away's cross-section is rock seen from inside: no sun, and at least as deep as Pip)
                 if (capK > 0.5h) { sunReach = 0.0h; dk = max(dk, (half)(_DeepLight.x * _DeepLight.y)); }
@@ -878,10 +1010,10 @@ Shader "Shatterday/Toon"
                 // seams carry a deep tunnel; eval17 "caves are lit the same flat purple as the surface")
                 // (pass 90: the deep shade replaces the flat 58%: cooler as well as darker, and by the rock's own depth)
                 half3 depthLight = _DeepLight.y > 0.5 ? deepShade : (half3)lerp(1.0h, 0.58h, deepK);
-                half3 skyAmb = SampleSH(n);
+                half3 skyAmb = SampleSH(nL);
                 skyAmb = lerp(skyAmb, (half3)Luminance(skyAmb), gShadeNeutral * 0.8h);
                 col += albedo * skyAmb * 0.42h * lerp(0.12h, 1.0h, ao * ao) * ssao.indirectAmbientOcclusion * depthLight;
-                half hemi = dot(n, (half3)radialUp) * 0.5h + 0.5h;
+                half hemi = dot(nL, (half3)radialUp) * 0.5h + 0.5h;
                 col += albedo * lerp(half3(0.05h, 0.045h, 0.06h), half3(0.13h, 0.125h, 0.12h), hemi) * lerp(0.25h, 1.0h, ao) * _RockDetail * depthLight;
                 col += albedo * DeepFloor(dk);   // (pass 90: dark, never black)
 
@@ -890,7 +1022,7 @@ Shader "Shatterday/Toon"
                 // concentric rings round Pip that read as ghost arcs over the ground (eval12 d1_s011, d1_s020).
                 // Pass 90: carried at Pip's shoulder, amber, with a tighter reach, so it makes a pool round Pip that falls
                 // off into the dark (from beside the lens it lit every wall in view alike: eval19's flat purple void)
-                col += LampAlbedo(albedo) * LampLight(i.positionWS, n, mainLight.shadowAttenuation * cave, _RockDetail) + LampHaze(i.positionWS);
+                col += LampAlbedo(albedo) * LampLight(i.positionWS, nL, mainLight.shadowAttenuation * cave, _RockDetail) + LampHaze(i.positionWS);
                 // the way out glows (and floods with light in a sun sneeze), and ore lights the rock round it
                 col += albedo * WindowLight(i.positionWS, n) * (1.0h - 0.8h * sunReach);
                 col += albedo * (_SneezeSun.rgb * sunReach + SneezeBounce(ao, (half)i.fld.w * fieldsOn, sunReach));
