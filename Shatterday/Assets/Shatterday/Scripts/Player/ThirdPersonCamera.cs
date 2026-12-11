@@ -76,6 +76,24 @@ namespace Shatterday.Player
         /// down, frames with sky in view, a window cut, the boom dropped in a tunnel, the lens slid across).</summary>
         public int ViewFrames, SteepFrames, SkyFrames, CutFrames, DropFrames, SideFrames;
         public double ViewPitchSum;
+        // ── the safe zone ──
+        // Where Pip's whole body (feet to ear tips, shoulder to shoulder) may sit in the frame, as viewport fractions
+        // (0,0 bottom left): above the air bar and the bottom prompts, below the top panels, clear of the minimap and
+        // the pouch. It is read off the HUD as it stands (eval19: air bar to 0.12, the bottom prompt banner to 0.18,
+        // the minimap and pouch to 0.14 / 0.79 across, the crack panel from 0.83 down). One place to tune it when the
+        // HUD moves (pass 93 is compacting it).
+        public static Rect SafeZone = Rect.MinMaxRect(0.2f, 0.19f, 0.78f, 0.8f);
+        /// <summary>Pip's body in the frame this frame (viewport fractions, 0,0 bottom left), from the final lens:
+        /// feet, ear tips and shoulders. Empty when Pip is behind the lens. For the HUD (world labels can keep off
+        /// it) and the test logs.</summary>
+        public static Rect PipScreenRect { get; private set; }
+        /// <summary>For the play bot: frames Pip's body sat wholly in <see cref="SafeZone"/>, with the feet under its
+        /// bottom, the ears over its top, a shoulder past its sides; frames over 40° down; Pip's chest position summed;
+        /// and the same safe count for beat frames.</summary>
+        public int SafeFrames, FeetLowFrames, TopHighFrames, SideOutFrames, Steep40Frames, BeatViewFrames, BeatSafeFrames;
+        public double PipXSum, PipYSum;
+        /// <summary>Pip's height (ear tips) and half-width, for the body rect.</summary>
+        const float PipTop = 1.15f, PipHalfW = 0.36f;
         /// <summary>The lens's tilt below Pip's horizon this frame (degrees) and whether any sky shows in it.</summary>
         public float LensPitch { get; private set; }
         public bool SkyInFrame { get; private set; }
@@ -752,14 +770,27 @@ namespace Shatterday.Player
             // what the lens showed, for the play bot (gameplay only, not scripted shots)
             LensPitch = -Mathf.Asin(Mathf.Clamp(Vector3.Dot(gpRot * Vector3.forward, up), -1f, 1f)) * Mathf.Rad2Deg;
             SkyInFrame = !float.IsNaN(skyEl) && skyEl < -LensPitch + halfFov - 1f;
+            var body = BodyRect(gpPos, gpRot, fovNow, out var chestV);
+            PipScreenRect = body;
             if (_cineWeight < 0.5f && controlsEnabled)
             {
                 ViewFrames++; ViewPitchSum += LensPitch;
                 if (LensPitch > 30f) SteepFrames++;
+                if (LensPitch > 40f) Steep40Frames++;
                 if (SkyInFrame) SkyFrames++;
                 if (_cutBlend > 0.5f) CutFrames++;
                 if (_boomLift < -1f) DropFrames++;
                 if (_shoulderK < 0.6f) SideFrames++;
+                bool safe = body.width > 0f && !TooClose && InSafe(body);
+                if (safe) SafeFrames++;
+                if (body.width > 0f)
+                {
+                    if (body.yMin < SafeZone.yMin) FeetLowFrames++;
+                    if (body.yMax > SafeZone.yMax) TopHighFrames++;
+                    if (body.xMin < SafeZone.xMin || body.xMax > SafeZone.xMax) SideOutFrames++;
+                }
+                PipXSum += chestV.x; PipYSum += chestV.y;
+                if (beat > 0.5f) { BeatViewFrames++; if (safe) BeatSafeFrames++; }
             }
 
             // in a tunnel or cutting a window, the terrain draws its inside faces as a solid rock section
@@ -784,6 +815,48 @@ namespace Shatterday.Player
             }
             else fader.edgeDist = 0f;
             fader.Tick(transform.position, _cineWeight > 0.5f ? _cineLook : pivot, 0.2f, dt, fadeKeep);
+        }
+
+        /// <summary>Pip's body (feet and ear tips, shoulders at chest and feet) in the frame of a lens at
+        /// <paramref name="lens"/> turned <paramref name="rot"/> with vertical field of view <paramref name="fov"/>, as
+        /// viewport fractions; empty if any of it is behind the lens. <paramref name="chestV"/> is the chest.</summary>
+        Rect BodyRect(Vector3 lens, Quaternion rot, float fov, out Vector2 chestV)
+        {
+            chestV = new Vector2(0.5f, -1f);
+            if (!target) return Rect.zero;
+            var up = target.Up;
+            var feet = target.transform.position;
+            var inv = Quaternion.Inverse(rot);
+            float ty = Mathf.Tan(0.5f * fov * Mathf.Deg2Rad), tx = ty * (_cam ? _cam.aspect : 16f / 9f);
+            var side = rot * Vector3.right * PipHalfW;
+            float x0 = 1e9f, x1 = -1e9f, y0 = 1e9f, y1 = -1e9f;
+            bool behind = false;
+            void Add(Vector3 w)
+            {
+                var l = inv * (w - lens);
+                if (l.z < 0.05f) { behind = true; return; }
+                float x = 0.5f + 0.5f * l.x / (l.z * tx), y = 0.5f + 0.5f * l.y / (l.z * ty);
+                if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
+            }
+            var chest = feet + up * 0.75f;
+            Add(feet + side); Add(feet - side); Add(feet + up * PipTop); Add(chest + side); Add(chest - side);
+            {
+                var l = inv * (chest - lens);
+                if (l.z > 0.05f) chestV = new Vector2(0.5f + 0.5f * l.x / (l.z * tx), 0.5f + 0.5f * l.y / (l.z * ty));
+            }
+            return behind ? Rect.zero : Rect.MinMaxRect(x0, y0, x1, y1);
+        }
+
+        static bool InSafe(Rect r) => r.xMin >= SafeZone.xMin && r.xMax <= SafeZone.xMax && r.yMin >= SafeZone.yMin && r.yMax <= SafeZone.yMax;
+
+        /// <summary>The bot's safe-zone counts as one JSON object (the share of gameplay frames with Pip's body wholly
+        /// in the safe zone, feet under it, ears over it, a shoulder past its sides, the lens over 40° down, Pip's
+        /// average chest position, and the safe share in beats).</summary>
+        public string SafeJson()
+        {
+            float vf = Mathf.Max(1, ViewFrames), bf = Mathf.Max(1, BeatViewFrames);
+            string F(double v) => v.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture);
+            return $"{{\"frames\": {ViewFrames}, \"safePct\": {F(100.0 * SafeFrames / vf)}, \"feetLowPct\": {F(100.0 * FeetLowFrames / vf)}, \"topHighPct\": {F(100.0 * TopHighFrames / vf)}, \"sideOutPct\": {F(100.0 * SideOutFrames / vf)}, \"steep40Pct\": {F(100.0 * Steep40Frames / vf)}, \"pipX\": {F(PipXSum / vf)}, \"pipY\": {F(PipYSum / vf)}, \"beatFrames\": {BeatViewFrames}, \"beatSafePct\": {F(100.0 * BeatSafeFrames / bf)}, \"zone\": [{F(SafeZone.xMin)}, {F(SafeZone.yMin)}, {F(SafeZone.xMax)}, {F(SafeZone.yMax)}]}}";
         }
 
         /// <summary>Elevation (degrees, up positive) of <paramref name="d"/> in the plane of the boom's forward and
@@ -1006,7 +1079,9 @@ namespace Shatterday.Player
             var chest = target.transform.position + up * BeatPipPoint;
             var v = _cam.WorldToViewportPoint(chest);
             bool seen = VoxelClear(chest, transform.position);
-            return $"pip ({v.x:0.00}, {v.y:0.00}{(v.z > 0 ? "" : " behind")}) dist {_currentDist:0.0} hidden {TooClose} sightline {(seen ? "clear" : "rock")} cut {_cutBlend:0.0} lift {_boomLift:0} covered {Covered} beat {(InBeat ? $"{_beatElev:0}/{_beatTheta:0}" : "False")} cine {_cineWeight:0.0} fov {_cam.fieldOfView:0} pitch {LensPitch:0} sky {SkyInFrame} side {_shoulderK:0.0} sky+ {_skyAdj:0} cov {_covWhy:0.0} rig {(VoxelClear(chest, _rigPos) ? "clear" : "rock")} wall {_walled} why {_closeWhy}";
+            var b = BodyRect(transform.position, transform.rotation, _cam.fieldOfView, out _);
+            string bs = b.width > 0f ? $"body {b.xMin:0.00}-{b.xMax:0.00} x {b.yMin:0.00}-{b.yMax:0.00} safe {InSafe(b) && !TooClose} " : "body behind safe False ";
+            return $"pip ({v.x:0.00}, {v.y:0.00}{(v.z > 0 ? "" : " behind")}) {bs}dist {_currentDist:0.0} hidden {TooClose} sightline {(seen ? "clear" : "rock")} cut {_cutBlend:0.0} lift {_boomLift:0} covered {Covered} beat {(InBeat ? $"{_beatElev:0}/{_beatTheta:0}" : "False")} cine {_cineWeight:0.0} fov {_cam.fieldOfView:0} pitch {LensPitch:0} sky {SkyInFrame} side {_shoulderK:0.0} sky+ {_skyAdj:0} cov {_covWhy:0.0} rig {(VoxelClear(chest, _rigPos) ? "clear" : "rock")} wall {_walled} why {_closeWhy}";
         }
     }
 }
