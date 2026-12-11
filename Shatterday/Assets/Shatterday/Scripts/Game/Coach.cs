@@ -108,6 +108,24 @@ namespace Shatterday.Game
             return null;
         }
 
+        /// <summary>
+        /// The controls, for the pause menu's field notes and the day-1 plan. They used to be a six-line card over the
+        /// first dig and a stream of tips in the shift (pass 103: "move tutorial text out of the shift", eval20).
+        /// </summary>
+        public static string Controls() => Touch
+            ? "<b>Left stick</b> walk · <b>JUMP</b> jump, hold to fly · <b>MINE</b> dig · <b>SCAN</b> find ore · <b>BOARD</b> at the Teacup · hold <b>HOME</b> to bungee back"
+            : Pad
+            ? "<b>Left stick</b> walk · <b>Ⓐ</b> jump, hold to fly · <b>RT</b> dig · <b>Ⓨ</b> scan for ore · <b>Ⓧ</b> board the Teacup · hold <b>LB</b> to bungee home"
+            : "<b>WASD</b> walk · <b>Space</b> jump, hold to fly · <b>Left mouse</b> dig · <b>C</b> scan for ore · <b>G</b> popper (V to switch) · <b>E</b> board the Teacup · hold <b>R</b> to bungee home";
+
+        /// <summary>What a first shift needs to know, in three short lines.</summary>
+        public static readonly string[] FirstShiftNotes =
+        {
+            "Glowing, colourful rock is ore: dig it into your pouch and sell it to Mossby back home.",
+            "Watch your air. Walk back to the Teacup (or bungee) before it runs out, and bank a full pouch on the way.",
+            "Dig without a break and your Groove builds: every bite brings more ore.",
+        };
+
         // Clover's advice after the first days: shown until the player opens the station it points at (that day)
         static int _adviceSeenDay = -1;
         static string _adviceSeenStation;
@@ -163,8 +181,8 @@ namespace Shatterday.Game
             }
             if (!Done(s, "sell"))
             {
-                if (S.totalEarned > 0 && S.achievements.Contains("first_paycheck")) Complete(s, "sell");
-                else if (S.oreStock != null && S.oreStock.Any(v => v >= 1f)) return T("sell", "You brought ore home! Sell it to Mossby at the Trade Post.", "trade");
+                // (the Trade Post's sell buttons complete it; "First Paycheck" did too until pass 103 retired it)
+                if (S.oreStock != null && S.oreStock.Any(v => v >= 1f)) return T("sell", "You brought ore home! Sell it to Mossby at the Trade Post.", "trade");
             }
             if (!Done(s, "tool"))
             {

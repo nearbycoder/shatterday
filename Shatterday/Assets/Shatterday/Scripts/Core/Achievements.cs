@@ -8,41 +8,30 @@ namespace Shatterday.Core
     {
         static AchievementDef A(string id, string name, string desc) => new AchievementDef { id = id, name = name, desc = desc };
 
+        /// <summary>
+        /// Real feats only (pass 103): a paycheck, a cup of tea, a bank trip, a first buy or a blackout unlocked on day
+        /// one whatever you did, and "Achievement! Tea Time" over the first morning said nothing (eval20 fun critic:
+        /// "drop cheap achievements"). An id dropped from here no longer unlocks (GameSession.Unlock checks Exists),
+        /// and one an older save already holds isn't counted (Count).
+        /// </summary>
         public static readonly AchievementDef[] All =
         {
-            A("first_paycheck", "First Paycheck", "Sell some ore to Mossby."),
-            A("quota_met", "Quota Met", "Finish one of Clover's Requests."),
             A("employee_of_the_month", "Burrowfolk of the Month", "Finish 10 Requests."),
-            A("tea_time", "Tea Time", "Have a cup of Clover's tea before a shift."),
-            A("first_bank", "Round Trip", "Walk a pouchful back to the Teacup and bank it."),
-            A("second_wind", "Second Wind", "Get saved by the emergency puff."),
-            A("nap_time", "Nap Time", "Black out on the Grumble. Oops."),
-            A("in_the_groove", "In the Groove", "Push your Groove to x1.5."),
-            A("tool_thumper_hammer", "Thump!", "Buy the Thumper Hammer."),
-            A("tool_twirly_drill", "Twirly Whirly", "Buy the Twirly Drill."),
-            A("tool_buzzy_saw", "Bzzzzt!", "Buy the Buzzy Saw."),
-            A("tool_sunbeam_laser", "Pew Pew", "Buy the Sunbeam Laser."),
-            A("tool_plasma_whisk", "Whisk It", "Buy the Plasma Whisk."),
-            A("tool_bumblebee_swarm", "Beehive", "Buy the Bumblebee Swarm."),
             A("full_toolbox", "Full Toolbox", "Own every tool."),
-            A("first_buddy", "Buddy System", "Buy your first Buddy."),
             A("buddy_band", "Buddy Band", "Own all four Buddies."),
-            A("first_cannon", "Veggie Artillery", "Install your first Garden Deck cannon."),
             A("hundred_grand", "Hundred Grand", "Have $100,000 at once."),
             A("millionaire", "Millionaire Mole", "Earn $1,000,000 in total."),
             A("mineralogist", "Mineralogist", "Find all nine ores."),
-            A("one_percent", "A Little Off the Top", "Shatter 1% of the Grumble."),
-            A("ten_percent", "Ten Percent Trim", "Shatter 10% of the Grumble."),
-            A("quarter", "Quarter Pounder", "Shatter 25% of the Grumble."),
-            A("halfway", "Halfway There", "Shatter 50% of the Grumble."),
-            A("three_quarters", "Almost Pebble", "Shatter 75% of the Grumble."),
+            A("one_percent", "A Little Off the Top", "Shatter a first sliver of the Grumble."),
+            A("ten_percent", "Ten Percent Trim", "Shatter a tenth of the Grumble."),
+            A("quarter", "Quarter Pounder", "Shatter a quarter of the Grumble."),
+            A("halfway", "Halfway There", "Shatter half of the Grumble."),
+            A("three_quarters", "Almost Pebble", "Shatter three quarters of the Grumble."),
             A("shattered", "SHATTERDAY!", "Shatter the Big Grumble before impact."),
             A("deep_25", "Down the Burrow", "Reach 25 m below a landing pad."),
             A("deep_50", "Fifty Down", "Reach 50 m below a landing pad."),
             A("core", "Heart to Heart", "Reach the centre of the Grumble."),
             A("hand_digger", "Hand Made", "Dig 100,000 m³ yourself."),
-            A("deep_breath", "Deep Breath", "Max out your Bubble Tanks."),
-            A("first_find", "Finders Keepers", "Find your first curio."),
             A("ten_finds", "Collector", "Find 10 curios."),
             A("all_finds", "Curator", "Fill Clover's Curio Cabinet."),
             A("first_set", "Complete Set", "Complete a curio set."),
@@ -61,6 +50,14 @@ namespace Shatterday.Core
         {
             if (_ids == null) { _ids = new HashSet<string>(); foreach (var a in All) _ids.Add(a.id); }
             return _ids.Contains(id);
+        }
+
+        /// <summary>How many of <paramref name="ids"/> are achievements today (an old save may hold retired ones).</summary>
+        public static int Count(List<string> ids)
+        {
+            int n = 0;
+            if (ids != null) foreach (var id in ids) if (Exists(id)) n++;
+            return n;
         }
 
         public static AchievementDef Get(string id)
