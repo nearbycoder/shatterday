@@ -565,6 +565,21 @@ A first run of this eval was thrown away. Pass 60's first squeezed-text audit me
 | eval9 | 70.2 | 64.2 | 4.5 | 5.4 |
 | eval10 | 71.0 | 64.0 | 4.1 | 6.0 |
 
+## Plan for 98–105 (from eval20)
+
+Eight passes, run in parallel on three shared Unity slots. The target is still an eval of 80.
+
+| Pass | Theme |
+|---|---|
+| 98 | Rock with grain: stylised world-space grain, chips and strata lines that read at dig distance, crisp cel bands instead of blurry blotches, carved cut faces with a bright lip |
+| 99 | A clear view: no near occluders or near-plane cuts, pull back while digging down, capped close pulls, events framed (the sneeze's sun, the satellite's fall and wreck, the geode jackpot) |
+| 100 | Inside the rock: the cutaway as a diorama slice (a solid banded section cap with a crisp outline), lit tunnel walls with veins, no speckled void, the stray grid mesh gone |
+| 101 | Effects with a shape language: toon smoke and dust instead of spheres, stretched sparks and impact flashes, a ground-hugging scan wave, a cannon shell with a trail |
+| 102 | The Grumble's finish and its shrink: each crack takes a big visible piece from the hub view, front-loaded cracks and a dawn beat, a smooth sculpted face, a glowing-core finale, a detailed Turnip |
+| 103 | A calm HUD, short reports, an honest hub: one toast lane, a small minimap, cracks as the only progress metric, a three-line report over the cracked Grumble, panels sized to content, Mossby in view, real-feat achievements, no first-hub-frame stall |
+| 104 | Stakes and the first shift: casual and novice finishing near the deadline, bonks and sun that cost visible ore and air, a strong day 1, air and pouch both mattering, a morning choice that stays alive |
+| 105 | Events and places: a different landing site each day, two or three new events by day 10, the satellite seen falling, a hard request tier, the bot coping with all of it |
+
 ## Plan for 89–97 (from eval19)
 
 Nine passes, run in parallel, sharing three Unity slots (at most three editors or players at once) instead of one GPU lock. The target is now an eval of 80.
