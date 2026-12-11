@@ -242,7 +242,11 @@ namespace Shatterday.Testing
             }
             yield return Wait(0.6f);
             yield return Shot("07_popper");
-            s.ClearFrame(); s.look = new Vector2(180f, -20f); yield return null; yield return null; s.ClearFrame();
+            // turn round once, and a little up, to look back the way Pip came and out over the rim. (The bot's look
+            // isn't cleared between frames: held for two frames, (180, -20) turned a full circle and tipped the view
+            // 40° down into the pit, so 08 never looked back at all and the lens pressed onto Pip's back, pass 82's
+            // integration tour.)
+            s.ClearFrame(); s.look = new Vector2(180f, 10f); yield return null; s.ClearFrame();
             yield return Wait(0.5f);
             yield return Shot("08_look_back");
 

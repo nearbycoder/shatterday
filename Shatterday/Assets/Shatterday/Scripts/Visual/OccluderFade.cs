@@ -49,6 +49,12 @@ namespace Shatterday.Visual
         /// <summary>How far short of the subject a line must enter a thin thing (under a metre across) for it to count as
         /// in the way; wide things keep 1.2 m. 1.2 everywhere (the hub) unless set.</summary>
         public float thinGraze = 1.2f;
+        /// <summary>While set (edgeDist &gt; 0, the follow camera's event beats), anything upright within edgeDist of the
+        /// lens whose middle sits in the outer bands of the frame, beyond edgeX of the half-width, goes too: a wide beat
+        /// lens stretched the landing beacon at the frame's edge into a giant pole (pass 82's integration tour 13, 14).
+        /// edgeFwd/edgeRight are the lens's axes, edgeTanH tan of half the horizontal field of view.</summary>
+        public float edgeDist, edgeX = 0.62f, edgeTanH = 1f;
+        public Vector3 edgeFwd, edgeRight;
 
         public void Register(Transform root)
         {
@@ -111,6 +117,12 @@ namespace Shatterday.Visual
                         if (nearLens > 0f && !disc && e2 > 0.6f && lb.SqrDistance(lo) * sc * sc < nearLens * nearLens
                             && Vector3.Dot(t.TransformPoint(lb.center) - cam, seg) > 0f)
                         { block = true; near = true; break; }
+                        if (edgeDist > 0f && !disc && e2 > 0.6f && lb.SqrDistance(lo) * sc * sc < edgeDist * edgeDist)
+                        {
+                            var dc = t.TransformPoint(lb.center) - cam;
+                            float z = Vector3.Dot(dc, edgeFwd);
+                            if (z > 0.1f && Mathf.Abs(Vector3.Dot(dc, edgeRight)) > edgeX * edgeTanH * z) { block = true; near = true; break; }
+                        }
                         // grazing allowance: a body as wide as the Teacup only blocks if the line enters it 1.2 m short
                         // of the subject; a thin pole right beside Pip still cuts across Pip (eval18 bot d2_s037: the
                         // beacon and its pennant over Pip at the foot of the pad)
