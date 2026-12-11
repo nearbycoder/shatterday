@@ -155,7 +155,7 @@ namespace Shatterday.UI
             var p = El("panel col menu-panel", back);
             Text("The Turnip", "h2", p, true).style.marginBottom = 8;
             Btn("Back to the Turnip", () => back.RemoveFromHierarchy(), "btn big teal", p);
-            Btn("Settings", () => SettingsPanel.Open(root), "btn ghost", p);
+            Btn("Settings", () => SettingsPanel.Open(root, p), "btn ghost", p);
             Btn("Save & quit to title", () => { back.RemoveFromHierarchy(); game.SaveNow(); game.ShowTitle(); }, "btn ghost", p);
         }
 
@@ -401,6 +401,7 @@ namespace Shatterday.UI
             var foot = El("row plan-foot", _modalBody);
             if (launching) Btn("LAUNCH!", () => { CloseModal(); LaunchNow(); }, "btn big", foot);
             else Btn("Done", CloseModal, "btn teal big", foot);
+            RefitSoon();
         }
 
         void OpenSitePicker()
@@ -415,6 +416,7 @@ namespace Shatterday.UI
                 Text(site.name, "h3 grow", card, true);
                 Btn("Land here", () => { CloseModal(); game.Launch(idx); }, idx == S.S.site ? "btn teal" : "btn", card);
             }
+            RefitSoon();
         }
 
         // ─────────────────────────── modal plumbing ───────────────────────────
@@ -445,6 +447,47 @@ namespace Shatterday.UI
             scroll.AddToClassList("scroll");
             panel.Add(scroll);
             _modalBody = scroll.contentContainer;
+            // sized to what's in it: a fixed full-height panel was mostly empty (eval18 d1_garden, 02b_trade)
+            _fitPanel = panel; _fitScroll = scroll; _fitSide = side; _fitPct = heightPct;
+            _modalBody.RegisterCallback<GeometryChangedEvent>(_ => FitPanel());
+            panel.RegisterCallback<GeometryChangedEvent>(_ => FitPanel());
+        }
+
+        VisualElement _fitPanel; ScrollView _fitScroll; bool _fitSide; float _fitPct;
+
+        /// <summary>Refit over the next few frames: a rebuilt list doesn't always resize the scroll container.</summary>
+        void RefitSoon() => _fitPanel?.schedule.Execute(FitPanel).Every(16).ForDuration(250);
+
+        /// <summary>
+        /// Fits the open panel's height to its content, up to the room it has: a station panel between the top bar
+        /// and the dock, a centred modal up to its old fixed share of the screen. Longer lists still scroll.
+        /// </summary>
+        void FitPanel()
+        {
+            var panel = _fitPanel; var sv = _fitScroll;
+            if (panel == null || sv == null || panel.panel == null || _modal == null) return;
+            float rootH = root.layout.height;
+            if (float.IsNaN(rootH) || rootH < 100f) return;
+            // the content's natural height: the bottom of its last child (the viewport may stretch the container)
+            var body = sv.contentContainer;
+            float content = 0f;
+            for (int i = 0; i < body.childCount; i++)
+            {
+                var c = body[i];
+                if (c.resolvedStyle.display == DisplayStyle.None) continue;
+                var l = c.layout;
+                if (float.IsNaN(l.yMax)) return;
+                content = Mathf.Max(content, l.yMax + c.resolvedStyle.marginBottom);
+            }
+            content += body.resolvedStyle.paddingBottom;
+            float svH = sv.layout.height, pH = panel.layout.height;
+            if (float.IsNaN(svH) || float.IsNaN(pH)) return;
+            float chrome = pH - svH;   // the header, tabs, padding and border around the list
+            float max = _fitSide ? rootH - 98f - 116f : rootH * _fitPct / 100f;
+            float want = Mathf.Clamp(chrome + content + 2f, Mathf.Min(220f, max), max);
+            if (Mathf.Abs(want - pH) < 1.5f) return;
+            if (_fitSide) panel.style.bottom = StyleKeyword.Auto;
+            panel.style.height = want;
         }
 
         public void CloseModal()
@@ -452,6 +495,7 @@ namespace Shatterday.UI
             if (_modal == null) return;
             _modal.RemoveFromHierarchy();
             _modal = null; _modalMoney = null;
+            _fitPanel = null; _fitScroll = null;
             if (_station != null && Visible) game.FocusStation(null);
             _station = null;
             Toasts.Dock(Toasts.Anchor.HubCenter);
@@ -522,6 +566,7 @@ namespace Shatterday.UI
                 case "log": RenderLog(); break;
             }
             if (sv != null) sv.schedule.Execute(() => sv.scrollOffset = new Vector2(0, scroll));
+            RefitSoon();
         }
 
         void Bought(BuyResult r, string what = null)

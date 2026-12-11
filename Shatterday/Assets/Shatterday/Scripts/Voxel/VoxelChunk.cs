@@ -18,6 +18,8 @@ namespace Shatterday.Voxel
         public NativeList<int> Idx;
         public NativeList<float2> UVs;
         public NativeList<float2> Bary;
+        public NativeList<float4> Ores;
+        public NativeList<float4> Fields;
         public NativeList<float4> Crystals;
         public NativeList<float3> CrystalNormals;
         public NativeArray<float3> CellVerts;
@@ -25,6 +27,8 @@ namespace Shatterday.Voxel
         public NativeArray<float> CellAO;
         public NativeArray<float3> CellNormals;
         public NativeArray<Color32> CellColors;
+        public NativeArray<float4> CellOre;
+        public NativeArray<float4> CellField;
         public int CrystalVersion { get; private set; }
 
         MeshFilter _mf;
@@ -54,6 +58,8 @@ namespace Shatterday.Voxel
             Idx = new NativeList<int>(4096, Allocator.Persistent);
             UVs = new NativeList<float2>(4096, Allocator.Persistent);
             Bary = new NativeList<float2>(4096, Allocator.Persistent);
+            Ores = new NativeList<float4>(4096, Allocator.Persistent);
+            Fields = new NativeList<float4>(4096, Allocator.Persistent);
             Crystals = new NativeList<float4>(64, Allocator.Persistent);
             CrystalNormals = new NativeList<float3>(64, Allocator.Persistent);
             int cells = SurfaceNetsJob.CN * SurfaceNetsJob.CN * SurfaceNetsJob.CN;
@@ -62,6 +68,8 @@ namespace Shatterday.Voxel
             CellAO = new NativeArray<float>(cells, Allocator.Persistent);
             CellNormals = new NativeArray<float3>(cells, Allocator.Persistent);
             CellColors = new NativeArray<Color32>(cells, Allocator.Persistent);
+            CellOre = new NativeArray<float4>(cells, Allocator.Persistent);
+            CellField = new NativeArray<float4>(cells, Allocator.Persistent);
         }
 
         /// <summary>Uploads the job output. Returns true if a collider bake is needed.</summary>
@@ -83,6 +91,8 @@ namespace Shatterday.Voxel
             Mesh.SetColors(Cols.AsArray());
             Mesh.SetUVs(0, UVs.AsArray());
             Mesh.SetUVs(1, Bary.AsArray());
+            Mesh.SetUVs(2, Ores.AsArray());
+            Mesh.SetUVs(3, Fields.AsArray());
             Mesh.SetIndices(Idx.AsArray(), MeshTopology.Triangles, 0, false);
             Mesh.RecalculateBounds();
             _mr.enabled = true;
@@ -109,11 +119,15 @@ namespace Shatterday.Voxel
             if (CellValid.IsCreated) CellValid.Dispose();
             if (UVs.IsCreated) UVs.Dispose();
             if (Bary.IsCreated) Bary.Dispose();
+            if (Ores.IsCreated) Ores.Dispose();
+            if (Fields.IsCreated) Fields.Dispose();
             if (Crystals.IsCreated) Crystals.Dispose();
             if (CrystalNormals.IsCreated) CrystalNormals.Dispose();
             if (CellAO.IsCreated) CellAO.Dispose();
             if (CellNormals.IsCreated) CellNormals.Dispose();
             if (CellColors.IsCreated) CellColors.Dispose();
+            if (CellOre.IsCreated) CellOre.Dispose();
+            if (CellField.IsCreated) CellField.Dispose();
         }
 
         public bool HasCrystals => Crystals.IsCreated && Crystals.Length > 0 && _hasGeometry;

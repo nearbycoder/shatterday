@@ -6,7 +6,9 @@ namespace Shatterday.Testing
 {
     /// <summary>
     /// Finds layout problems a player would notice: two pieces of visible text drawn on top of each other,
-    /// text pushed off the screen, and single-line text wider than its box. Used by the play bot.
+    /// text pushed off the screen, single-line text wider than its box, two panels drawn over each other, and a
+    /// button or card sticking out of the panel it belongs to ("menus and panels must never overlap"; eval18
+    /// 01c_new_game). Used by the play bot and the smoke tour.
     /// </summary>
     public static class UIAudit
     {
@@ -14,6 +16,16 @@ namespace Shatterday.Testing
 
         struct Item { public TextElement el; public Rect r, full; public bool scrolled; public int order; }
         struct Occluder { public VisualElement el; public Rect r; public int order; }
+        struct Box { public VisualElement el; public Rect r; public int layer; public bool scrolled; }
+
+        // what counts as a panel or a button: the boxes a player reads as cards (world labels have their own check)
+        static readonly string[] BoxClasses =
+        {
+            "panel", "card", "toast", "hud-pill", "callout", "event-banner", "event-rail", "coach-card", "radar-news",
+            "subtitle", "hud-hints", "prompt", "alert", "stat", "station-btn", "mini-card", "today-pill", "hub-bubble",
+            "hub-coach", "btn", "radar", "report-line", "menu-btn", "cashin", "radar-legend", "home-row", "pouch-chip",
+        };
+        static readonly List<Box> _boxes = new List<Box>();
 
         static readonly List<Item> _items = new List<Item>();
         static readonly List<Occluder> _occluders = new List<Occluder>();
@@ -24,11 +36,13 @@ namespace Shatterday.Testing
         {
             _items.Clear();
             _occluders.Clear();
+            _boxes.Clear();
             _order = 0;
             if (root == null || root.panel == null) return;
             var screen = root.worldBound;
             _screen = screen;
-            Collect(root, 1f, true, screen);
+            Collect(root, 1f, true, screen, 0);
+            Boxes(issues);
             // text covered by an opaque panel drawn later isn't visible: drop it
             _items.RemoveAll(it =>
             {
@@ -91,7 +105,7 @@ namespace Shatterday.Testing
                 }
         }
 
-        static void Collect(VisualElement e, float opacity, bool visible, Rect clip)
+        static void Collect(VisualElement e, float opacity, bool visible, Rect clip, int layer)
         {
             var rs = e.resolvedStyle;
             if (rs.display == DisplayStyle.None) return;
@@ -99,8 +113,15 @@ namespace Shatterday.Testing
             opacity *= rs.opacity;
             if (opacity < 0.2f) return;
             int order = _order++;
+            // a modal's backdrop starts a new layer: what it covers is dimmed behind it, not "overlapped"
+            if (e.ClassListContains("modal-backdrop")) layer++;
             // scroll views clip their content on purpose: anything scrolled out of view isn't "off-screen"
             if (e.ClassListContains("unity-scroll-view__content-viewport")) clip = Intersect(clip, e.worldBound);
+            if (visible && opacity > 0.5f && IsBox(e))
+            {
+                var wb = Intersect(e.worldBound, clip);
+                if (wb.width * wb.height > 600f) _boxes.Add(new Box { el = e, r = wb, layer = layer, scrolled = clip != _screen });
+            }
             if (visible && opacity > 0.85f && rs.backgroundColor.a > 0.85f)
             {
                 var wb = Intersect(e.worldBound, clip);
@@ -113,7 +134,59 @@ namespace Shatterday.Testing
                 if (vis.width > 1 && vis.height > 1) _items.Add(new Item { el = te, r = vis, full = r, scrolled = clip != _screen, order = order });
             }
             int n = e.hierarchy.childCount;
-            for (int i = 0; i < n; i++) Collect(e.hierarchy[i], opacity, visible, clip);
+            for (int i = 0; i < n; i++) Collect(e.hierarchy[i], opacity, visible, clip, layer);
+        }
+
+        static bool IsBox(VisualElement e)
+        {
+            foreach (var c in BoxClasses) if (e.ClassListContains(c)) return true;
+            return false;
+        }
+
+        /// <summary>
+        /// Panels over panels in the same layer ("panel-overlap"), and a button or card poking out of the panel it
+        /// sits in ("spill"). Boxes may touch: 4 px of overlap is allowed for hover/pulse scales and rounding.
+        /// </summary>
+        static void Boxes(List<Issue> issues)
+        {
+            for (int i = 0; i < _boxes.Count; i++)
+            {
+                var a = _boxes[i];
+                // spill: the nearest panel or card it sits in must contain it (scrolled content is clipped on purpose)
+                if (!a.scrolled)
+                    for (var p = a.el.hierarchy.parent; p != null; p = p.hierarchy.parent)
+                    {
+                        if (!(p.ClassListContains("panel") || p.ClassListContains("card") || p.ClassListContains("modal"))) continue;
+                        var pr = p.worldBound;
+                        var ps = p.resolvedStyle;
+                        var inner = Rect.MinMaxRect(pr.xMin + ps.borderLeftWidth, pr.yMin + ps.borderTopWidth, pr.xMax - ps.borderRightWidth, pr.yMax - ps.borderBottomWidth);
+                        if (a.r.xMin < inner.xMin - 2f || a.r.yMin < inner.yMin - 2f || a.r.xMax > inner.xMax + 2f || a.r.yMax > inner.yMax + 2f)
+                            issues.Add(new Issue { kind = "spill", a = DescribeBox(a.el), b = DescribeBox(p) });
+                        break;
+                    }
+                for (int j = i + 1; j < _boxes.Count; j++)
+                {
+                    var b = _boxes[j];
+                    if (a.layer != b.layer) continue;
+                    if (IsAncestor(a.el, b.el) || IsAncestor(b.el, a.el)) continue;
+                    var c = Intersect(a.r, b.r);
+                    if (c.width > 4f && c.height > 4f)
+                        issues.Add(new Issue { kind = "panel-overlap", a = DescribeBox(a.el), b = DescribeBox(b.el) });
+                }
+            }
+        }
+
+        static string DescribeBox(VisualElement e)
+        {
+            string cls = "";
+            foreach (var c in e.GetClasses()) { if (System.Array.IndexOf(BoxClasses, c) >= 0 || c == "modal") { cls = c; break; } }
+            if (cls.Length == 0) foreach (var c in e.GetClasses()) { cls = c; break; }
+            // name it by its first line of text, so a report says which card
+            string t = "";
+            foreach (var d in e.Query<TextElement>().Build())
+                if (!string.IsNullOrWhiteSpace(d.text)) { t = d.text.Replace("\n", " "); break; }
+            if (t.Length > 24) t = t.Substring(0, 24) + "…";
+            return $"{cls}:\"{t}\"";
         }
 
         static Rect Intersect(Rect a, Rect b)
