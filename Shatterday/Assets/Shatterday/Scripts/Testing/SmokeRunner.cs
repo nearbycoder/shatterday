@@ -291,6 +291,13 @@ namespace Shatterday.Testing
                 s.ClearFrame(); s.mine = true; yield return null;
             }
             s.ClearFrame();
+            // pass 104: a pebble lands on Pip with ore in the pouch, so the shot shows what a bonk costs: the ore
+            // knocked out round Pip as glowing clumps to scoop back up (TroubleCosts), and "BONK! −4 s air · −N Rustroot"
+            {
+                var ss = game.Session; var sp = game.Shift.Pip;
+                if (ss.Shift != null && ss.CargoUsed() < 1f) ss.CollectOre(ss.OreIndexOf(Shatterday.Voxel.VoxelMaterials.Rustroot), 30f, false);
+                if (sp && game.Shift.Events != null) game.Shift.Events.Bonk(sp, sp.transform.position + sp.Up * 4f + sp.transform.forward * 1.5f);
+            }
             yield return Wait(1.1f);
             yield return Shot("12b_pebble_shower");
             Log($"smoke: pebble shower phase {game.Shift.Events?.Phase}");

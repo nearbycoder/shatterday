@@ -34,25 +34,60 @@ namespace Shatterday.Game
                 {
                     // the first landing's first geode is the day-1 jackpot (pass 104; eval20: "put the request geode in
                     // reach within about 20 s", where the bot reached it at 85 s): 7.5-9° out (≈ 7-9 m, a few steps
-                    // past the pad's rim) under a metre and a bit of soft cover. The others: 11–24° round the rock
-                    // (≈ 11–23 m), opposite sides, 2-4.5 m down. (The same rolls either way, so the rest don't move.)
+                    // past the pad's rim), on ground level with the pad, under a thin soft lid. The others: 11–24° round
+                    // the rock (≈ 11–23 m), opposite sides, 2-4.5 m down. (The same rolls either way, so the rest don't move.)
                     bool first = site == 0 && k == 0;
                     float a01 = R();
                     float ang = (first ? Mathf.Lerp(7.5f, 9f, a01) : Mathf.Lerp(11f, 24f, a01)) * Mathf.Deg2Rad;
-                    var tangent = Quaternion.AngleAxis(az0 + k * 180f + Mathf.Lerp(-40f, 40f, R()), up) * t0;
+                    float az = az0 + k * 180f + Mathf.Lerp(-40f, 40f, R());
+                    var tangent = Quaternion.AngleAxis(az, up) * t0;
                     var dir = (up * Mathf.Cos(ang) + tangent * Mathf.Sin(ang)).normalized;
                     var surf = w.SurfacePoint(dir);
+                    if (first) LevelWithPad(w, s.pads[site] - up * 0.5f, up, t0, az, ang, ref dir, ref surf);
                     if ((surf - w.Center).sqrMagnitude < 1f) continue;
                     float r01 = R(), c01 = R();
                     float radius = first ? 2.5f : Mathf.Lerp(2.1f, 2.7f, r01);
-                    float cover = first ? Mathf.Lerp(1.1f, 1.5f, c01) : Mathf.Lerp(2.0f, 4.5f, c01);   // rock above the lining
+                    // rock above the lining. Day 1's: bot_t1 (a 1.1-1.5 m lid, down a slope 5 m under the pad) hovered
+                    // 4-7 m off it from t=29 to t=78 and cracked it with 19 s of air left
+                    float cover = first ? Mathf.Lerp(0.6f, 0.9f, c01) : Mathf.Lerp(2.0f, 4.5f, c01);
                     var centre = surf - dir * (cover + radius);
                     byte lining = k == 0 ? VoxelMaterials.Pebblite : VoxelMaterials.Rustroot;
                     Carve(w, centre, radius, lining);
-                    if (first) SoftCover(w, centre, dir, radius, cover);
+                    if (first)
+                    {
+                        SoftCover(w, centre, dir, radius, cover);
+                        var padGround = s.pads[site] - up * 0.5f;
+                        Debug.Log($"[SHATTERDAY] day-1 geode: {Vector3.Distance(surf, padGround):0.0} m from the pad, lid {cover:0.0} m, " +
+                                  $"ground {(surf - w.Center).magnitude - (padGround - w.Center).magnitude:+0.0;-0.0} m against the pad");
+                    }
                     s.geodes.Add(new GeodeState { pos = centre, radius = radius, material = lining, cache = VoxelMaterials.Starjam });
                 }
             }
+        }
+
+        /// <summary>
+        /// Swings day 1's geode round the pad to where the ground is level with it (bot_t1: the rolled spot lay down a
+        /// slope, "GEODE 9m down" from beside the pad, and the walk in was a dig through the hillside). Tries twelve
+        /// bearings from the rolled one; keeps the rolled one if it's already within 0.8 m of the pad's height. No
+        /// random rolls, so nothing else moves.
+        /// </summary>
+        static void LevelWithPad(VoxelWorld w, Vector3 padGround, Vector3 up, Vector3 t0, float az, float ang, ref Vector3 dir, ref Vector3 surf)
+        {
+            float padR = (padGround - w.Center).magnitude;
+            float best = float.MaxValue; Vector3 bDir = dir, bSurf = surf;
+            for (int j = 0; j < 12; j++)
+            {
+                var tg = Quaternion.AngleAxis(az + j * 30f, up) * t0;
+                var d = (up * Mathf.Cos(ang) + tg * Mathf.Sin(ang)).normalized;
+                var sp = w.SurfacePoint(d);
+                if ((sp - w.Center).sqrMagnitude < 1f) continue;
+                // the spot itself, and no ridge or gully on the walk out to it
+                var mid = w.SurfacePoint((up * Mathf.Cos(ang * 0.6f) + tg * Mathf.Sin(ang * 0.6f)).normalized);
+                float score = Mathf.Abs((sp - w.Center).magnitude - padR) + 0.5f * Mathf.Abs((mid - w.Center).magnitude - padR);
+                if (j == 0 && score < 0.8f) return;
+                if (score < best) { best = score; bDir = d; bSurf = sp; }
+            }
+            dir = bDir; surf = bSurf;
         }
 
         static void Carve(VoxelWorld w, Vector3 centreWorld, float radius, byte lining)

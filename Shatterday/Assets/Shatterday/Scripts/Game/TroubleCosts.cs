@@ -33,7 +33,7 @@ namespace Shatterday.Game
         }
 
         readonly List<Piece> _pieces = new List<Piece>();
-        float _burnShown, _burnNext, _steamNext;
+        float _burnShown, _burnNext, _steamNext; bool _burnSaid;
         static Mesh _gem;
 
         const float Flight = 0.5f, Reach = 1.9f;
@@ -169,10 +169,20 @@ namespace Shatterday.Game
                 var head = pc + pip.Up * 1.7f;
                 if (now >= _steamNext)
                 {
-                    _steamNext = now + 0.35f;
-                    FX.Smoke(head, pip.Up, new Color(1f, 0.72f, 0.45f, 0.45f), 0.35f, 0.9f, 1.4f);
+                    // pale puffs: an orange wisp vanished into the sneeze's orange flood (smoke_t1, 14_sneeze_active)
+                    _steamNext = now + 0.25f;
+                    for (int k = 0; k < 2; k++) FX.Smoke(head, pip.Up, new Color(1f, 0.95f, 0.85f, 0.75f), 0.7f, 1.0f, 1.6f);
                 }
-                if (now >= _burnNext && _burnShown >= 3f)   // (a first popup at −1 s, in smoke_t1's 14_sneeze_active, read as nothing)
+                // the first word says the rate at once; then the seconds as they go, about 4 at a time
+                // (a first "−1 s air" read as nothing in smoke_t1)
+                if (!_burnSaid && _burnShown >= 0.3f)
+                {
+                    _burnSaid = true; _burnNext = now + 1.1f;
+                    shift.RaisePopup(head + pip.Up * 0.3f, $"SUNBURN! Air going {1f + ev.AirDrain:0}× as fast", new Color(1f, 0.5f, 0.25f));
+                    _burnShown = 0f;
+                    Telemetry.Count("sunBurnFx");
+                }
+                else if (_burnSaid && now >= _burnNext && _burnShown >= 1f)
                 {
                     _burnNext = now + 1.1f;
                     shift.RaisePopup(head + pip.Up * 0.3f, $"−{Mathf.RoundToInt(_burnShown)} s air · SUNBURN", new Color(1f, 0.5f, 0.25f));
@@ -180,7 +190,7 @@ namespace Shatterday.Game
                     Telemetry.Count("sunBurnFx");
                 }
             }
-            else _burnShown = 0f;
+            else { _burnShown = 0f; _burnSaid = false; }
         }
 
         /// <summary>Spilled ore still lying about (the bot heads for it).</summary>

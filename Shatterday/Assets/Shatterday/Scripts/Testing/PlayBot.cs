@@ -775,7 +775,7 @@ namespace Shatterday.Testing
                 if (gd < 45f)
                 {
                     _target = gp; _targetKind = "geode"; _forRequest = true;
-                    Log($"day {S.S.day} t={t:0} geode {gd:0} m away");
+                    Log($"day {S.S.day} t={t:0} geode {gd:0} m away ({Vector3.ProjectOnPlane(gp - p, up).magnitude:0.0} m across, {Vector3.Dot(p - gp, up):0.0} m down)");
                     return;
                 }
             }

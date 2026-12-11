@@ -428,7 +428,7 @@ namespace Shatterday.Game
         /// ore spills out of the pouch onto the ground). Eval18: "the telemetry records no cost from it". Never lethal
         /// on its own: the air floor is half a second, and the bungee home takes about one.
         /// </summary>
-        void Bonk(PipController pip, Vector3 at)
+        public void Bonk(PipController pip, Vector3 at)   // (public for the smoke tour's 12b, pass 104)
         {
             var sh = session.Shift;
             if (sh == null) return;
