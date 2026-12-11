@@ -63,6 +63,7 @@ namespace Shatterday.Visual
         static float _deepMax;
         static Vector3 _window, _windowWant;
         static float _pipFirstDepth = -1f;
+        static Vector3 _pipFirstAt;          // where that depth was measured (the section cap's reference, pass 100)
         static bool _windowFound;
 
         /// <summary>Called when a shift starts (or the first Tick): forget the last shift's lights.</summary>
@@ -77,7 +78,13 @@ namespace Shatterday.Visual
         static Vector4 Idle => new Vector4(0f, 0f, 0f, Legacy ? 0f : 1f);
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
-        static void Boot() { Shader.SetGlobalVector(DeepId, Idle); Shader.SetGlobalFloat(FacetBiasId, Legacy ? 0f : 1f); }
+        static void Boot()
+        {
+            Shader.SetGlobalVector(DeepId, Idle); Shader.SetGlobalFloat(FacetBiasId, Legacy ? 0f : 1f);
+            // the section cap's quad, made before the first cut so its shader is never first used mid-shift (pass 100)
+            CutCap.EnsureQuad();
+            CutCap.Idle();
+        }
 
         /// <summary>Every light off (the hub, the title and the ending use none of them).</summary>
         public static void Off()
@@ -96,6 +103,7 @@ namespace Shatterday.Visual
             Shader.SetGlobalVector(OreBoundId, Vector4.zero);
             Shader.SetGlobalVectorArray(OreLightId, _orePos);
             Shader.SetGlobalVectorArray(OreLightColId, _oreCol);
+            CutCap.Idle();
         }
 
         /// <param name="enclosed">0..1, how much rock is round Pip's head (ShiftController's nine probes)</param>
@@ -105,6 +113,12 @@ namespace Shatterday.Visual
         {
             long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
             TickLights(world, cam, pip, up, enclosed, depth, headlampLevel, events, dt);
+            // the tunnel cut-away's section cap and the deep's fog (pass 100): the cap takes its depth bands from the
+            // first surface over Pip
+            bool measured = _pipFirstDepth >= 0f;
+            CutCap.Tick(measured ? _pipFirstAt : pip.position, measured ? _pipFirstDepth : depth, Legacy ? 0f : _deepAtPip,
+                        cam, pip.position + up * 0.75f, dt);
+            Shatterday.Testing.CutLab.Frame(cam);
             long spent = System.Diagnostics.Stopwatch.GetTimestamp() - t0;
             if (!Legacy) { _cpuTicks += spent; if (spent > _cpuMax) _cpuMax = spent; }
         }
@@ -121,7 +135,12 @@ namespace Shatterday.Visual
             }
             // Pip's depth under the first surface, as the rock's depth field has it ("below the pad" is 10 m out on a
             // hill), a few times a second
-            if (Time.time >= _nextDepthScan) { _nextDepthScan = Time.time + 0.2f; _pipFirstDepth = FirstDepth(world, pipPos + up * 0.5f); }
+            if (Time.time >= _nextDepthScan)
+            {
+                _nextDepthScan = Time.time + 0.2f;
+                _pipFirstAt = pipPos + up * 0.5f;
+                _pipFirstDepth = FirstDepth(world, _pipFirstAt);
+            }
             float pd = _pipFirstDepth >= 0f ? _pipFirstDepth : depth;
             // how dark it is round Pip: rock about, or depth (the lantern and the way-out light follow it)
             float dark = Mathf.Clamp01(Mathf.Max(enclosed * 1.4f - 0.15f, (pd - 2f) / 5f));

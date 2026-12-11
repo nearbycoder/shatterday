@@ -214,6 +214,8 @@ namespace Shatterday.Game
         public void GoHub(bool firstDay)
         {
             SetPaused(false);
+            // the rest of the boot's sound and portrait warm-up, now, while the hub loads (pass 103)
+            Shatterday.Audio.AudioManager.Instance?.FinishWarm();
             if (Session.S.won || Session.S.lost) { ShowEnding(); return; }
             HubCam.SetHubOrbit();
             SetMode(Mode.Hub);

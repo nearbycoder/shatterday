@@ -14,7 +14,7 @@ namespace Shatterday.UI
     /// <summary>The Turnip: top bar, Clover's requests, daily rituals, stations and the big LAUNCH button.</summary>
     public class HubScreen : UIScreen
     {
-        Label _day, _daySub, _odo, _odoSub, _money, _stock, _odoPct;
+        Label _day, _daySub, _odo, _money, _stock;
         VisualElement[] _crackPips, _crackFill;
         VisualElement _goal, _goalFill; Label _goalName, _goalText;
         VisualElement _requests, _rituals, _stations, _bubble, _left, _right, _today;
@@ -46,7 +46,7 @@ namespace Shatterday.UI
                 _bubblePortrait.image = Resources.Load<Texture2D>("UI/portrait_" + speaker);
                 _bubbleText.text = text;
                 _bubble.EnableInClassList("left", _station != null);
-                UIKit.Show(_bubble, true);
+                UIKit.Show(_bubble, _modal == null || _station != null);
                 _bubbleUntil = Time.unscaledTime + Mathf.Clamp(text.Length * 0.07f, 3f, 10f);
             };
             g.Session.MoneyChanged += () => { if (Visible) RefreshTop(); };
@@ -60,10 +60,9 @@ namespace Shatterday.UI
             _day = Text("", "stat-title", c1, true);
             _daySub = Text("", "stat-sub", c1);
             var c2 = El("stat", top);
-            // the cracks, and beside them how much of the whole Grumble is gone (the shift's goal strip says the same)
-            var oRow = El("row", c2);
-            _odo = Text("", "stat-title grow", oRow, true);
-            _odoPct = Text("", "stat-pct", oRow, true);
+            // the cracks: the one progress metric (pass 103). "0.034% gone" beside them and "next crack in 337 m³"
+            // under them were three numbers for one goal, and the tiny % read as "it never shrinks" (eval20 fun critic)
+            _odo = Text("", "stat-title", c2, true);
             // the headline goal: the Grumble's cracks, one pip each, the next one filling as you dig
             var pips = El("crack-pips", c2);
             _crackPips = new VisualElement[Shatterday.Visual.GrumbleCracks.Thresholds.Length];
@@ -73,7 +72,6 @@ namespace Shatterday.UI
                 _crackPips[i] = El("crack-pip", pips);
                 _crackFill[i] = El("crack-pip-fill", _crackPips[i]);
             }
-            _odoSub = Text("of the Big Grumble dug away", "stat-sub", c2);
             var c3 = El("stat", top);
             _money = Text("", "stat-title gold", c3, true);
             _stock = Text("", "stat-sub", c3);
@@ -220,6 +218,7 @@ namespace Shatterday.UI
 
         public void Refresh()
         {
+            using var __probe = Telemetry.Watch("Hub.Refresh");
             RefreshTop();
             RefreshRequests();
             RefreshRituals();
@@ -247,7 +246,6 @@ namespace Shatterday.UI
             float dd = S.Destroyed01;
             int stage = Shatterday.Visual.GrumbleCracks.StageFor(dd);
             _odo.text = stage >= th.Length ? $"All {th.Length} cracks!" : $"{stage} of {th.Length} cracks";
-            _odoPct.text = (dd * 100f < 0.0005f ? "0%" : Pct(Mathf.Clamp(dd * 100f, 0f, 100f))) + " gone";
             for (int i = 0; i < _crackPips.Length; i++)
             {
                 float lo = i == 0 ? 0f : th[i - 1];
@@ -255,21 +253,6 @@ namespace Shatterday.UI
                 _crackPips[i].EnableInClassList("on", i < stage);
                 _crackFill[i].style.width = Length.Percent(i < stage ? 0f : f * 100f);
             }
-            // in cubic metres, the unit the shift HUD counts in ("next crack at 0.16%" said nothing you could feel)
-            double vol0 = S.S.initialVolume;
-            string nextAt = stage < th.Length ? $"{Math.Ceiling(Math.Max(1.0, (th[stage] - dd) * vol0)):N0} m³" : "";
-            // yesterday's dent, right under the total: the number that actually moves day to day
-            var hist = S.S.history;
-            double before = hist.Count >= 2 ? hist[hist.Count - 2].remaining : S.S.initialVolume;
-            double after = hist.Count >= 1 ? hist[hist.Count - 1].remaining : S.S.initialVolume;
-            string total = Pct(dd * 100f);
-            // the shift's own dent (what the report called "Dug away today"); differencing two days' end volumes also
-            // counted the rim bites carved in between (eval17: a 230 m³ report, then "+1,906 m³ yesterday")
-            double dentM3 = hist.Count >= 1 && hist[hist.Count - 1].dent > 0 ? hist[hist.Count - 1].dent
-                : hist.Count >= 1 && after > 0 && before > 0 ? before - after : 0;
-            _odoSub.text = stage >= th.Length ? $"{total} dug away · let's finish it!"
-                : dentM3 >= 1 ? $"+{dentM3:N0} m³ yesterday · next crack in {nextAt}"
-                : $"next crack in {nextAt}";
             _money.text = Money(s.money);
             long sv = S.StockValue();
             _stock.text = sv > 0 ? $"+ {Money(sv)} of ore to sell" : "no ore in storage";
@@ -397,7 +380,8 @@ namespace Shatterday.UI
         public void Tick()
         {
             UpdateCoach();
-            if (Time.unscaledTime > _bubbleUntil) UIKit.Show(_bubble, false);
+            // (and while a centred modal is up: the day-1 plan reaches down to where the box sits; Clover is still heard)
+            if (Time.unscaledTime > _bubbleUntil || (_modal != null && _station == null)) UIKit.Show(_bubble, false);
             if (_shownMoney != S.S.money) RefreshTop();
         }
 
@@ -425,7 +409,10 @@ namespace Shatterday.UI
         /// <summary>Today's plan: Clover's requests on the left, the morning boost on the right, LAUNCH under them.</summary>
         public void OpenPlan(bool launching = true)
         {
-            OpenModal("Today's plan", false, 52f);
+            Telemetry.Mark("hub", "plan");
+            using var __probe = Telemetry.Watch("Hub.OpenPlan");
+            // (taller on day 1, for the how-to-play card above LAUNCH)
+            OpenModal("Today's plan", false, S.S.day <= 1 && launching ? 82f : 52f);
             _modalTabs.Clear();
             var cols = El("row plan-cols", _modalBody);
             _left = El("col plan-col", cols);
@@ -438,6 +425,15 @@ namespace Shatterday.UI
             _rituals = El("col", _right);
             RefreshRequests();
             RefreshRituals();
+            // day 1: how to play, here before the launch instead of over the first dig (pass 103)
+            if (S.S.day <= 1 && launching)
+            {
+                var notes = El("plan-notes col", _modalBody);
+                Text("BEFORE YOU GO", "side-title", notes, true);
+                var c = Text(Coach.Controls(), "plan-notes-keys", notes);
+                c.enableRichText = true;
+                foreach (var n in Coach.FirstShiftNotes) Text("• " + n, "plan-notes-text", notes);
+            }
             var foot = El("row plan-foot", _modalBody);
             if (launching) Btn("LAUNCH!", () => { CloseModal(); LaunchNow(); }, "btn big", foot);
             else Btn("Done", CloseModal, "btn teal big", foot);
@@ -487,13 +483,75 @@ namespace Shatterday.UI
             scroll.AddToClassList("scroll");
             panel.Add(scroll);
             _modalBody = scroll.contentContainer;
+            // a list that scrolls fades out at the bottom, over a "more below" chevron (pass 103, eval20 visual critic:
+            // lists "cut off mid-row with no scroll cue"). Not text, so it never reads as words over the rows
+            _fade = new VisualElement { pickingMode = PickingMode.Ignore };
+            _fade.AddToClassList("scroll-fade");
+            _fade.style.backgroundImage = FadeTexture();
+            var chev = new VisualElement { pickingMode = PickingMode.Ignore };
+            chev.AddToClassList("scroll-cue");
+            _fade.Add(chev);
+            scroll.hierarchy.Add(_fade);
+            UIKit.Show(_fade, false);
+            scroll.verticalScroller.valueChanged += _ => UpdateFade();
             // sized to what's in it: a fixed full-height panel was mostly empty (eval18 d1_garden, 02b_trade)
             _fitPanel = panel; _fitScroll = scroll; _fitSide = side; _fitPct = heightPct;
             _modalBody.RegisterCallback<GeometryChangedEvent>(_ => FitPanel());
             panel.RegisterCallback<GeometryChangedEvent>(_ => FitPanel());
         }
 
-        VisualElement _fitPanel; ScrollView _fitScroll; bool _fitSide; float _fitPct;
+        VisualElement _fitPanel, _fade; ScrollView _fitScroll; bool _fitSide; float _fitPct;
+        const float Peek = 30f;   // how much of the next row shows under the fade when a list scrolls
+
+        static Texture2D _fadeTex;
+        /// <summary>Clear at the top to the panel's own colour at the bottom.</summary>
+        static Texture2D FadeTexture()
+        {
+            if (_fadeTex) return _fadeTex;
+            _fadeTex = new Texture2D(1, 32, TextureFormat.RGBA32, false) { wrapMode = TextureWrapMode.Clamp, filterMode = FilterMode.Bilinear };
+            var panel = new Color32(36, 28, 58, 255);
+            for (int y = 0; y < 32; y++)
+            {
+                float k = 1f - y / 31f;   // row 0 is the bottom
+                _fadeTex.SetPixel(0, y, new Color32(panel.r, panel.g, panel.b, (byte)(255 * Mathf.SmoothStep(0f, 1f, k))));
+            }
+            _fadeTex.Apply(false, true);
+            return _fadeTex;
+        }
+
+        void UpdateFade()
+        {
+            var sv = _fitScroll;
+            if (sv == null || _fade == null) return;
+            float content = sv.contentContainer.layout.height, view = sv.contentViewport.layout.height;
+            bool more = !float.IsNaN(content) && !float.IsNaN(view) && content - view - sv.scrollOffset.y > 6f;
+            UIKit.Show(_fade, more);
+        }
+
+        /// <summary>The lowest row edge at or above <paramref name="limit"/> in the list: the bottoms of its rows, and
+        /// of the cards inside a tall group.</summary>
+        static float RowEdge(VisualElement body, float limit)
+        {
+            float best = 0f;
+            for (int i = 0; i < body.childCount; i++)
+            {
+                var c = body[i];
+                if (c.resolvedStyle.display == DisplayStyle.None) continue;
+                var l = c.layout;
+                float bottom = l.yMax + c.resolvedStyle.marginBottom;
+                if (bottom <= limit) { best = Mathf.Max(best, bottom); continue; }
+                if (l.yMin >= limit) break;
+                // a group straddling the line: its own rows count
+                for (int j = 0; j < c.childCount; j++)
+                {
+                    var cc = c[j];
+                    if (cc.resolvedStyle.display == DisplayStyle.None) continue;
+                    float b2 = l.yMin + cc.layout.yMax + cc.resolvedStyle.marginBottom;
+                    if (b2 <= limit) best = Mathf.Max(best, b2);
+                }
+            }
+            return best;
+        }
 
         /// <summary>Refit over the next few frames: a rebuilt list doesn't always resize the scroll container.</summary>
         void RefitSoon() => _fitPanel?.schedule.Execute(FitPanel).Every(16).ForDuration(250);
@@ -525,6 +583,13 @@ namespace Shatterday.UI
             float chrome = pH - svH;   // the header, tabs, padding and border around the list
             float max = _fitSide ? rootH - 98f - 116f : rootH * _fitPct / 100f;
             float want = Mathf.Clamp(chrome + content + 2f, Mathf.Min(220f, max), max);
+            // a list that scrolls ends on a whole row and a short peek of the next under the fade, never mid-row
+            if (chrome + content + 2f > max)
+            {
+                float edge = RowEdge(body, max - chrome - 2f - Peek);
+                if (edge > 120f) want = chrome + edge + Peek + 2f;
+            }
+            UpdateFade();
             if (Mathf.Abs(want - pH) < 1.5f) return;
             if (_fitSide) panel.style.bottom = StyleKeyword.Auto;
             panel.style.height = want;
@@ -533,9 +598,11 @@ namespace Shatterday.UI
         public void CloseModal()
         {
             if (_modal == null) return;
+            Telemetry.Mark("hub", "close");
+            using var __probe = Telemetry.Watch("Hub.CloseModal");
             _modal.RemoveFromHierarchy();
             _modal = null; _modalMoney = null;
-            _fitPanel = null; _fitScroll = null;
+            _fitPanel = null; _fitScroll = null; _fade = null;
             if (_station != null && Visible) game.FocusStation(null);
             _station = null;
             Toasts.Dock(Toasts.Anchor.HubCenter);
@@ -544,6 +611,8 @@ namespace Shatterday.UI
 
         public void OpenStation(string id)
         {
+            Telemetry.Mark("hub", "open " + id);
+            using var __probe = Telemetry.Watch("Hub.OpenStation " + id);
             var label = Stations.First(s => s.id == id).label;
             OpenModal(label, true);
             _station = id;
@@ -1056,7 +1125,7 @@ namespace Shatterday.UI
             var s = S.S;
             if (_tab == "achievements")
             {
-                Text($"{s.achievements.Count} of {Achievements.All.Length} unlocked", "h3", _modalBody, true);
+                Text($"{Achievements.Count(s.achievements)} of {Achievements.All.Length} unlocked", "h3", _modalBody, true);
                 foreach (var a in Achievements.All)
                 {
                     bool got = s.achievements.Contains(a.id);
@@ -1068,10 +1137,11 @@ namespace Shatterday.UI
                 }
                 return;
             }
-            void Line(string k, string v) { var r = El("card row", _modalBody); Text(k, "h3 grow", r); Text(v, "h3", r, true); }
+            // compact rows, so the whole log fits without a scroll; progress in cracks, like everywhere else (pass 103)
+            void Line(string k, string v) { var r = El("log-row row", _modalBody); Text(k, "log-key grow", r); Text(v, "log-val", r, true); }
             Line("Difficulty", S.Diff.name);
-            Line("Grumble dug away", $"{S.Destroyed01 * 100f:0.000}%");
-            Line("Rock left", $"{s.remainingVolume:N0} m³ of {s.initialVolume:N0} m³");
+            int cracks = Shatterday.Visual.GrumbleCracks.StageFor(S.Destroyed01);
+            Line("Cracks opened", $"{cracks} of {Shatterday.Visual.GrumbleCracks.Thresholds.Length}");
             Line("Money earned", Money(s.totalEarned));
             Line("Dug by Pip", $"{s.dugByHandTotal:N0} m³");
             Line("Dug by cannons & buddies", $"{s.dugByAutoTotal:N0} m³");
