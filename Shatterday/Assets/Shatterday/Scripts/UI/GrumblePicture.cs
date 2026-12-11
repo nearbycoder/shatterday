@@ -72,7 +72,8 @@ namespace Shatterday.UI
             }
             else if (v.next.Count > 0)
             {
-                head = $"Crack {cracks + 1}: {v.nextProgress * 100f:0}% of the way";
+                // the whole goal first, the next crack under it ("Crack 4: 70% of the way" read as 70% of the Grumble, pass 103)
+                head = $"{cracks} of {total} cracks · the next is {v.nextProgress * 100f:0}% dug";
                 body = cracks == 0 ? "Dig, and the Grumble cracks: every crack knocks a chunk off its rim."
                     : $"{cracks} of {total} cracks so far, each a chunk off the rim. The next one breaks off the dotted ring.";
             }

@@ -107,21 +107,18 @@
 .hud-pill { align-items: center; background-color: var(--plate); border-radius: 18px; padding: 0 22px 6px 22px; }
 /* pass 93: the goal strip. The cracks, how much is gone, the next crack, the day and Clover's request in one plate
    (the request card and the crack pill were two big panels saying two halves of one goal, eval19) */
-.hud-pill.hud-strip { width: 600px; max-width: 38%; align-items: stretch; border-radius: 16px; padding: 7px 18px 9px 18px; background-color: rgb(26, 20, 44); border-width: 2px; border-color: rgba(255, 255, 255, 0.08); }
+.hud-pill.hud-strip { width: 560px; max-width: 36%; align-items: stretch; border-radius: 16px; padding: 7px 18px 9px 18px; background-color: rgb(26, 20, 44); border-width: 2px; border-color: rgba(255, 255, 255, 0.08); }
 .strip-row { align-items: center; }
 .strip-cracks { font-size: 21px; color: var(--cream); letter-spacing: 1px; margin: 0 12px 0 0; padding: 0; flex-shrink: 0; text-shadow: 1px 1px 0 rgba(0,0,0,0.55); }
-.strip-gone { font-size: 15px; color: var(--gold); margin: 0 0 0 12px; padding: 0; flex-shrink: 0; -unity-font-style: bold; }
-.strip-sub { margin-top: 3px; }
-.strip-sub .milestone-bar { width: auto; flex-grow: 1; height: 6px; }
-.strip-sub .hud-day { font-size: 13px; margin: 0 0 0 12px; padding: 0; flex-shrink: 0; }
+/* pass 103: one progress metric. The cracks and their pips, then the day and the days left (the stakes) on the same
+   row; "% gone" and "next crack in m³" are gone (eval20 fun critic) */
+.strip-day { font-size: 14px; margin: 0 0 0 12px; padding: 0; flex-shrink: 0; }
 .strip-request { margin-top: 6px; padding-top: 5px; border-top-width: 1px; border-color: rgba(255, 255, 255, 0.12); }
 .strip-req-row { align-items: center; }
 .strip-tag { font-size: 12px; color: rgb(24, 18, 40); background-color: var(--good); border-radius: 6px; padding: 0 6px; margin: 0 9px 0 0; flex-shrink: 0; }
 .strip-req-text { font-size: 15px; color: var(--cream); white-space: normal; flex-grow: 1; flex-shrink: 1; min-width: 0; margin: 0; padding: 0; }
 .strip-req-row .req-progress { margin: 0 0 0 10px; flex-shrink: 0; }
 .strip-req-bar { height: 5px; margin-top: 4px; border-radius: 3px; }
-/* (at most 30% of the width: on a 4:3 screen Clover's line would reach the top-centre stack) */
-.hud-tl { position: absolute; top: 14px; left: 14px; width: 468px; max-width: 28%; align-items: flex-start; }
 .hud-bl { position: absolute; bottom: 14px; left: 14px; align-items: flex-start; }
 .hud-label { font-size: 14px; color: var(--cream); -unity-text-align: middle-center; background-color: var(--plate); border-radius: 10px; padding: 2px 10px; margin-top: 4px; align-self: center; }
 .odometer { font-size: 34px; color: var(--cream); -unity-text-align: middle-center; letter-spacing: 2px; text-shadow: 2px 2px 0 rgba(0,0,0,0.55); }
@@ -179,17 +176,11 @@
 .pouch-chip { font-size: 13px; -unity-font-style: bold; border-radius: 7px; padding: 0 7px; margin: 2px 0 0 5px; flex-shrink: 0; }
 .pouch-chip.groove { color: rgb(24, 18, 40); background-color: var(--tangerine); }
 .pouch-chip.deep { color: rgb(24, 18, 40); background-color: rgb(140, 242, 255); }
-.hud-radar { width: 210px; }
-.radar { width: 210px; height: 210px; flex-shrink: 0; border-radius: 105px; background-color: rgba(20, 16, 36, 0.92); border-width: 3px; border-color: rgba(36,198,183,0.5); }
-/* the minimap says what its dots are (eval18: "an unlabeled cloud of coloured dots") */
-.radar-legend { flex-direction: row; flex-wrap: wrap; justify-content: center; margin-top: 4px; padding: 2px 6px; border-radius: 10px; background-color: var(--plate); }
-.legend-item { flex-direction: row; align-items: center; margin: 1px 5px; }
+/* pass 103: a smaller minimap with no legend (eval20 visual critic); the scan's tags in the world name the veins */
+.hud-radar { width: 210px; align-items: flex-start; }
+.radar { width: 150px; height: 150px; flex-shrink: 0; border-radius: 75px; background-color: rgba(20, 16, 36, 0.92); border-width: 3px; border-color: rgba(36,198,183,0.5); }
 .legend-dot { width: 9px; height: 9px; border-radius: 5px; margin-right: 4px; border-width: 1px; border-color: rgba(255, 255, 255, 0.7); }
-.legend-text { font-size: 13px; color: var(--cream); margin: 0; padding: 0; }
-/* scanner news ("a curio is nearby") lives with the minimap that shows it, on a solid plate: centre-screen it
-   faded into the purple rock and was missed (eval18 d1_s016) */
-.radar-news { max-width: 300px; margin-bottom: 10px; font-size: 17px; white-space: normal; background-color: var(--panel); border-radius: 12px; padding: 5px 12px; border-left-width: 6px; -unity-font-style: bold; }
-.home-row { align-self: stretch; flex-direction: row; justify-content: center; align-items: center; background-color: var(--plate); border-radius: 10px; padding: 2px 10px; margin-top: 4px; }
+.home-row { align-self: flex-start; flex-direction: row; justify-content: center; align-items: center; background-color: var(--plate); border-radius: 10px; padding: 2px 10px; margin-top: 4px; }
 .home-row .hud-label { background-color: rgba(0, 0, 0, 0); margin: 0; padding: 0; }
 .crosshair { position: absolute; width: 22px; height: 22px; left: 50%; top: 50%; translate: -11px -11px; }
 .blip-pin { width: 2px; }
@@ -204,14 +195,18 @@
 .marker-chip { font-size: 15px; -unity-font-style: bold; color: var(--cream); background-color: var(--plate); border-radius: 8px; padding: 1px 8px; margin-top: -2px; }
 /* centre lines are for real news only (a jackpot, a milestone, a bank trip), on a solid plate edged in their colour */
 .callout { font-size: 24px; -unity-text-align: middle-center; background-color: rgba(24, 18, 40, 0.96); border-radius: 12px; border-width: 2px; padding: 3px 18px; margin-bottom: 6px; text-shadow: 1px 1px 0 rgba(0,0,0,0.5); }
+/* pass 103: the one lane under the strip. A toast (an achievement, NEW ORE!, a find) and scanner news take their turn
+   here too, smaller than real news, edged in their colour on the left like the old corner toasts */
+.callout.lane-toast, .callout.lane-news { font-size: 18px; padding: 4px 16px; max-width: 620px; white-space: normal; border-width: 0; border-left-width: 6px; border-radius: 12px; -unity-font-style: bold; }
 .alert { margin-bottom: 6px; background-color: rgb(200, 40, 70); border-radius: 16px; padding: 4px 22px; font-size: 24px; -unity-text-align: middle-center; }
 .prompt { position: absolute; bottom: 120px; left: 50%; translate: -50% 0; background-color: var(--panel); border-radius: 14px; padding: 6px 16px; font-size: 19px; }
 /* Clover's line flows under the request card in the top-left zone (it was pinned at 132 px and butted against the
    card, eval18 04_on_pad, d1_s011) */
 .subtitle-text { font-size: 19px; color: var(--cream); }
-.subtitle { width: 100%; margin-top: 10px; -unity-text-align: middle-left; font-size: 18px; background-color: var(--panel); border-radius: 14px; padding: 6px 14px; border-width: 2px; border-color: rgba(255, 255, 255, 0.08); }
+/* (in the lane under the strip since pass 103: it was the top-left zone's) */
+.subtitle { max-width: 620px; margin-top: 0; margin-bottom: 6px; -unity-text-align: middle-left; font-size: 18px; background-color: var(--panel); border-radius: 14px; padding: 6px 14px; border-width: 2px; border-color: rgba(255, 255, 255, 0.08); }
 /* the controls card sits in the bottom-left zone, above the minimap */
-.hud-hints { width: 300px; margin-bottom: 10px; white-space: normal; background-color: var(--panel); border-radius: 12px; padding: 8px 12px; }
+.hud-hints { width: 430px; margin-bottom: 10px; white-space: normal; font-size: 15px; background-color: var(--panel); border-radius: 12px; padding: 5px 12px; }
 .vignette { position: absolute; left: 0; top: 0; right: 0; bottom: 0; }
 
 /* ── touch controls ─────────────────────────────── */
@@ -285,12 +280,42 @@
 .station-btn.launch .station-name { font-size: 25px; color: #FFFFFF; -unity-font-style: bold; }
 .station-btn.launch .station-sub { color: rgba(255,255,255,0.9); }
 
-.station-panel { position: absolute; top: 98px; bottom: 116px; right: 14px; width: 54%; max-width: 980px; padding: 14px 16px 10px 18px; }
+/* pass 103: narrower, so the station and its keeper stay in view on the left (eval20: "side panels cover half the room") */
+.station-panel { position: absolute; top: 98px; bottom: 116px; right: 14px; width: 46%; max-width: 820px; padding: 14px 16px 10px 18px; }
+/* a list that scrolls fades out at the bottom over a chevron: "more below" (pass 103) */
+.scroll-fade { position: absolute; left: 0; right: 16px; bottom: 0; height: 46px; -unity-background-scale-mode: stretch-to-fill; align-items: center; justify-content: flex-end; }
+.scroll-cue { width: 14px; height: 14px; margin-bottom: 10px; border-right-width: 4px; border-bottom-width: 4px; border-color: var(--gold); rotate: 45deg; }
+/* the logbook's stats: compact rows, the whole log at a glance */
+.log-row { align-items: center; background-color: var(--panel-light); border-radius: 10px; padding: 4px 12px; margin: 2px 0; }
+.log-key { font-size: 17px; color: var(--cream); margin: 0; }
+.log-val { font-size: 17px; color: var(--cream); margin: 0 0 0 12px; -unity-font-style: bold; }
 .modal-head { margin-bottom: 4px; }
 .tabs { margin: 2px 0 8px 0; flex-wrap: wrap; }
 .modal-backdrop { position: absolute; left: 0; top: 0; right: 0; bottom: 0; background-color: rgba(10, 6, 20, 0.66); align-items: center; justify-content: center; }
-/* the shift report starts under the toast band (.hud-toasts.report: 10 px down, one line) */
-.modal-backdrop.report-backdrop { padding-top: 64px; padding-bottom: 8px; }
+/* the shift report starts under the toast band (.hud-toasts.report: 10 px down, one line). Pass 103: docked right
+   over a light veil, so the live Grumble and its cracks fill the left half (eval20: "a blurred void behind it") */
+.modal-backdrop.report-backdrop { padding-top: 64px; padding-bottom: 8px; padding-right: 2%; align-items: flex-end; background-color: rgba(10, 6, 20, 0.2); }
+.panel.modal.report-panel { width: 47%; max-width: 780px; max-height: 100%; padding: 16px 20px 16px 20px; }
+.report-head { align-items: center; flex-shrink: 0; margin-bottom: 6px; }
+.report-title { font-size: 38px; -unity-text-align: middle-left; margin: 0; }
+.report-days { font-size: 16px; color: var(--tangerine); -unity-font-style: bold; margin: 0 0 0 12px; flex-shrink: 0; }
+.report-body { flex-shrink: 1; min-height: 0; }
+.report-details { flex-shrink: 1; min-height: 0; }
+.report-tiles { flex-direction: row; flex-wrap: wrap; justify-content: space-between; flex-shrink: 0; }
+.report-tile { width: 49.2%; background-color: var(--panel-light); border-radius: 14px; padding: 8px 14px 9px 14px; margin: 0 0 8px 0; border-left-width: 6px; border-color: var(--teal); }
+.report-tile.ore { border-color: rgb(140, 242, 255); }
+.report-tile.gold { border-color: var(--gold); }
+.report-tile.bad { border-color: var(--bad); }
+.report-tile.dim { border-color: rgba(255, 255, 255, 0.2); }
+.report-tile.crack { border-color: var(--tangerine); }
+.report-tile-label { font-size: 13px; letter-spacing: 1.5px; color: rgba(246, 241, 227, 0.7); margin: 0; padding: 0; -unity-font-style: bold; }
+.report-tile-big { font-size: 31px; color: var(--cream); margin: 0; padding: 0; -unity-font-style: bold; text-shadow: 1px 1px 0 rgba(0,0,0,0.5); }
+.report-tile.gold .report-tile-big { color: var(--gold); }
+.report-tile.bad .report-tile-big { color: var(--bad); }
+.report-tile.dim .report-tile-big { color: rgba(246, 241, 227, 0.5); }
+.report-tile-sub { font-size: 15px; color: rgba(246, 241, 227, 0.82); margin: 0; padding: 0; white-space: normal; }
+.report-foot { flex-shrink: 0; margin-top: 10px; align-items: stretch; }
+.report-toggle { min-width: 150px; margin-right: 10px; font-size: 20px; }
 .modal { width: 92%; max-width: 980px; max-height: 88%; }
 /* a modal's last row: centred, clear of the cards above and of the panel's own edge (eval18 01c_new_game) */
 .modal-foot { flex-direction: row; justify-content: center; margin-top: 12px; flex-shrink: 0; }
@@ -352,3 +377,12 @@
 .coach-card.intro .coach-chip { background-color: var(--gold); }
 .coach-text { font-size: 16px; color: var(--cream); white-space: normal; flex-shrink: 1; margin: 0; padding: 0; }
 .station-btn.coach { border-color: var(--teal); border-width: 3px; }
+
+/* pass 103: how to play, on the day-1 plan and in the pause menu's field notes, not over the dig */
+.plan-notes { margin: 10px 0 2px 0; padding: 8px 14px; border-radius: 14px; background-color: var(--panel-light); border-left-width: 6px; border-color: var(--teal); }
+.plan-notes-keys { font-size: 16px; color: var(--cream); white-space: normal; margin: 2px 0 4px 0; }
+.plan-notes-text { font-size: 15px; color: rgba(246, 241, 227, 0.82); white-space: normal; margin: 1px 0; }
+.field-keys { font-size: 17px; color: var(--cream); white-space: normal; margin: 4px 0 8px 0; padding: 8px 12px; border-radius: 12px; background-color: var(--panel-light); }
+.field-note { margin: 3px 0; padding: 6px 12px; border-radius: 12px; background-color: rgba(255, 255, 255, 0.04); }
+.field-head { font-size: 17px; color: var(--gold); margin: 0; -unity-font-style: bold; }
+.field-text { font-size: 15px; color: rgba(246, 241, 227, 0.85); white-space: normal; margin: 0; }
