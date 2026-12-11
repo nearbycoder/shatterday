@@ -185,7 +185,14 @@ namespace Shatterday.Testing
             hub["sold"] = sold;
             if (sold > 0) Reward("sale");
             hub["offers"] = S.S.offeredRequests.Select(r => r.text).ToList();   // (pass 94: the day-3 dive offer)
-            if (S.S.offeredRequests.Count > 0) S.ChooseRequest(0);
+            if (S.S.offeredRequests.Count > 0)
+            {
+                // a player tempted by the dive takes it (pass 94's day 3-5 offer, 15 m down); otherwise the first card.
+                // (Always taking the first card kept the bot at 0-3 m all week: eval20 prep.)
+                int dive = S.S.offeredRequests.FindIndex(r => r.kind == "curio" && r.text != null && r.text.StartsWith("Dive for"));
+                S.ChooseRequest(dive >= 0 ? dive : 0);
+                if (dive >= 0) hub["dive"] = true;
+            }
             // a morning boost: tea on day 1, then whatever sits first on the board
             var boosts = S.RitualOffer();
             if (boosts.Count > 0) { var pick = day == 1 ? boosts.Find(r => r.id == "tea") ?? boosts[0] : boosts[0]; S.DoRitual(pick.id); hub["boost"] = pick.id; }
