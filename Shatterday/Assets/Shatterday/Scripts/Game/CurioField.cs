@@ -30,6 +30,10 @@ namespace Shatterday.Game
             public Transform t;
             public LineRenderer beam;
             public float phase, sparkle;
+            /// <summary>An event pickup's own payout (the satellite's hot-salvage bounty), run on the grab.</summary>
+            public System.Action<Pickup> onCollect;
+            /// <summary>False for event scrap that isn't a Curio Cabinet find (later satellites' salvage).</summary>
+            public bool cabinet = true;
         }
 
         readonly List<Pickup> _items = new List<Pickup>();
@@ -103,30 +107,34 @@ namespace Shatterday.Game
         static Vector3 Arc(Vector3 up, Vector3 tangent, float arcMetres, float radius)
             => Quaternion.AngleAxis(arcMetres / Mathf.Max(1f, radius) * Mathf.Rad2Deg, Vector3.Cross(up, tangent)) * up;
 
-        /// <summary>Drops a pickup at an arbitrary spot (event curios such as the falling satellite).</summary>
-        public Pickup Drop(CurioDef c, Vector3 pos, Vector3 up, float size = VisualSize)
+        /// <summary>Drops a pickup at an arbitrary spot (event curios such as the falling satellite). A def that isn't in
+        /// the cabinet (satellite salvage) pays only through <paramref name="onCollect"/>, and can drop again.</summary>
+        public Pickup Drop(CurioDef c, Vector3 pos, Vector3 up, float size = VisualSize, string model = null, System.Action<Pickup> onCollect = null)
         {
-            if (session.S.finds.Contains(c.id)) return null;
-            return Add(c, pos, up, buried: false, floating: false, size);
+            bool cabinet = Curios.Find(c.id) != null;
+            if (cabinet && session.S.finds.Contains(c.id)) return null;
+            var p = Add(c, pos, up, buried: false, floating: false, size, model);
+            p.onCollect = onCollect; p.cabinet = cabinet;
+            return p;
         }
 
-        Pickup Add(CurioDef c, Vector3 pos, Vector3 up, bool buried, bool floating, float size = VisualSize)
+        Pickup Add(CurioDef c, Vector3 pos, Vector3 up, bool buried, bool floating, float size = VisualSize, string model = null)
         {
             var p = new Pickup { def = c, anchor = pos, up = up.normalized, buried = buried, floating = floating, phase = Random.value * 6f };
             var root = new GameObject("Curio_" + c.id).transform;
             root.SetParent(transform, false);
             root.SetPositionAndRotation(pos, Quaternion.LookRotation(Vector3.ProjectOnPlane(Random.onUnitSphere, up).normalized, up));
-            var model = Mats.Spawn(ModelName(c.id), root);
-            if (model == null) model = Placeholders.Prim(PrimitiveType.Cube, root, Vector3.zero, Vector3.one * 0.6f, Mats.Toon(new Color(1f, 0.6f, 0.25f)));
-            foreach (var col in model.GetComponentsInChildren<Collider>(true)) Destroy(col);
-            PipVisual.FitLongest(model.transform, size);
+            var mesh = Mats.Spawn(model ?? ModelName(c.id), root);
+            if (mesh == null) mesh = Placeholders.Prim(PrimitiveType.Cube, root, Vector3.zero, Vector3.one * 0.6f, Mats.Toon(new Color(1f, 0.6f, 0.25f)));
+            foreach (var col in mesh.GetComponentsInChildren<Collider>(true)) Destroy(col);
+            PipVisual.FitLongest(mesh.transform, size);
             // centre the model on the anchor so it spins in place
-            var rends = model.GetComponentsInChildren<Renderer>();
+            var rends = mesh.GetComponentsInChildren<Renderer>();
             if (rends.Length > 0)
             {
                 var b = rends[0].bounds;
                 foreach (var r in rends) b.Encapsulate(r.bounds);
-                model.transform.position += root.position - b.center;
+                mesh.transform.position += root.position - b.center;
             }
             p.t = root;
             if (!buried) p.beam = MakeBeam(root);
@@ -240,8 +248,14 @@ namespace Shatterday.Game
             FX.Flash(pos, new Color(1f, 0.85f, 0.4f, 1f), 3f, 0.35f);
             Sfx.Play("find_curio");
             shift.Visual?.Celebrate();
-            shift.RaisePopup(pos + p.up * 1.2f, $"{p.def.name}!  +${p.def.cash:N0}", new Color(1f, 0.85f, 0.4f));
-            CurioDrops.Collect(session, p.def);
+            if (p.cabinet)
+            {
+                shift.RaisePopup(pos + p.up * 1.2f, $"{p.def.name}!  +${p.def.cash:N0}", new Color(1f, 0.85f, 0.4f));
+                CurioDrops.Collect(session, p.def);
+            }
+            p.onCollect?.Invoke(p);
+            // a curio Clover asked for completes her request on the spot, not at the next swing
+            session.UpdateRequestProgress();
             Pings.Remove(p.anchor);   // its "CURIO 3m" tag and radar ping go with it (they lingered after pickup, eval16)
             Debug.Log($"[SHATTERDAY] curio collected: {p.def.id}");
             Destroy(p.t.gameObject);

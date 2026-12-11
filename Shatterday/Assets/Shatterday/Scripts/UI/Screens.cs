@@ -287,6 +287,10 @@ namespace Shatterday.UI
             if (sum.bankTrips > 0) Line(scroll, sum.bankTrips == 1 ? "…of it banked mid-shift (1 trip)" : $"…of it banked mid-shift ({sum.bankTrips} trips)", Units(sum.bankedUnits), "teal");
             if (sum.closeCalls > 0 && sum.closeCallUnits >= 0.5f) Line(scroll, sum.closeCalls == 1 ? "Close call bonus" : $"Close call bonus ×{sum.closeCalls}", $"+{sum.closeCallUnits:N0} ore", "orange");
             if (sum.lostUnits > 0.5f) Line(scroll, "Ore that didn't fit", Units(sum.lostUnits), "bad");
+            // what the day's trouble cost (or paid): a BONK out in the open, air burnt in the sun, a satellite's salvage
+            if (sum.bonks > 0) Line(scroll, $"{(string.IsNullOrEmpty(sum.eventName) ? "Pebbles" : sum.eventName)}: {sum.bonks} BONK{(sum.bonks > 1 ? "S" : "")}", $"−{sum.bonkAir:0} s air · −{sum.bonkOre:0} ore", "bad");
+            if (sum.sunAir >= 0.5f) Line(scroll, "Caught in the sun sneeze", $"−{sum.sunAir:0} s air", "bad");
+            if (sum.salvage > 0) Line(scroll, "Satellite salvage", "+" + Money(sum.salvage), "gold");
             if (sum.rubbleEarned > 0) Line(scroll, "Mossby bought the rubble", Money(sum.rubbleEarned), "gold");
             if (sum.requestDone) Line(scroll, "Clover's request", "+" + Money(sum.requestReward), "gold");
             else if (sum.requestPartial > 0) Line(scroll, "Halfway there: " + sum.requestMissed, "+" + Money(sum.requestPartial), "gold");

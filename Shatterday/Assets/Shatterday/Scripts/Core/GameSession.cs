@@ -33,6 +33,14 @@ namespace Shatterday.Core
         public List<string> findsCollected = new List<string>();
         public float elapsed;
         public float puffTimer;
+        // what the day's trouble cost or paid (pass 88): the shift report and the bot's telemetry show it
+        public int bonks;                    // pebbles (or satellite shrapnel) that hit Pip out in the open
+        public float bonkAir, bonkOre;       // air seconds and ore units those hits knocked out of Pip
+        public float sunAir;                 // extra air the sun sneeze burned off an exposed Pip
+        public string eventName = "";        // today's trouble once its warning has started
+        public bool eventClean;              // it ended without a bonk or a sunburn (Clover's "ride it out" request)
+        public bool satRaced;                // the satellite was grabbed inside its race window
+        public long salvage;                 // the satellite's hot-salvage bounty, paid on the grab
     }
 
     public enum BuyResult { Ok, TooPoor, Maxed, Locked, NoSlot }
@@ -602,8 +610,9 @@ namespace Shatterday.Core
             sh.airMax = sh.air = air;
             sh.cookieAvailable = S.ritualsToday.Contains("cookie");
             Shift = sh;
-            S.history.Add(new DayStat { day = S.day });
             if (S.activeRequest == null && S.offeredRequests.Count > 0) S.activeRequest = S.offeredRequests[0];
+            // the kind taken today: tomorrow's and the day after's offers steer around it (no repeat within 3 days)
+            S.history.Add(new DayStat { day = S.day, request = S.activeRequest?.kind ?? "" });
         }
 
         public float CargoUsed()
@@ -786,6 +795,9 @@ namespace Shatterday.Core
             public float pctToday, pctPip, pctAuto, pctOther;   // percentage points of the Grumble, and who removed them
             public string requestMissed;
             public long requestPartial;      // half the reward for a request that got at least halfway
+            public string eventName;         // today's trouble, and what it cost or paid (pass 88)
+            public int bonks; public float bonkAir, bonkOre, sunAir;
+            public long salvage;
         }
 
         /// <summary>Ends the shift: moves cargo to storage, sells rubble, pays requests, advances the day.</summary>
@@ -803,6 +815,7 @@ namespace Shatterday.Core
                 if (extra > 0.01f) { sh.closeCalls++; sh.closeCallUnits += extra; }
             }
             sum.closeCalls = sh.closeCalls; sum.closeCallUnits = sh.closeCallUnits;
+            sum.eventName = sh.eventName; sum.bonks = sh.bonks; sum.bonkAir = sh.bonkAir; sum.bonkOre = sh.bonkOre; sum.sunAir = sh.sunAir; sum.salvage = sh.salvage;
             for (int i = 0; i < OreCount; i++)
             {
                 float c = sh.cargo[i];
@@ -927,26 +940,31 @@ namespace Shatterday.Core
         }
 
         // ───────────────────────── requests ─────────────────────────
+        /// <summary>
+        /// The kinds Clover asks for on any day. Two more join when the day's trouble is known in the morning:
+        /// "satellite" (grab the salvage while it's hot) and "shelter" (ride the shower or the sneeze out unhurt).
+        /// The first week runs a schedule (FirstWeekLure); after it the pool rotates, and a kind taken on either of the
+        /// last two days isn't offered again (eval18: in five days only the geode request, on days 1, 3 and 5, and
+        /// "Reach 6 m below the pad", on days 2 and 4).
+        /// </summary>
+        static readonly string[] PoolKinds = { "dig", "ore", "depth", "distance", "rock", "geode", "curio" };
+
         public void OfferRequests()
         {
             S.offeredRequests.Clear();
             var rng = new System.Random(S.seed * 31 + S.day * 977);
             float power = Mathf.Max(30f, S.emaDug);
             float dayIncome = RecentDailyIncome();
-            string[] kinds = { "dig", "ore", "depth", "distance", "rock" };
             string[] diffs = { "easy", "medium", "hard" };
             float[] mul = { 0.75f, 1.05f, 1.45f };
             float[] rewardMul = { 0.3f, 0.55f, 0.9f };
             var used = new HashSet<string>();
-            string lure = FirstWeekLure();
+            var recent = RecentRequestKinds();
+            string evt = PlannedEvent();
+            string lure = FirstWeekLure(recent, evt);
             for (int k = 0; k < 3; k++)
             {
-                string kind;
-                int guard = 0;
-                if (k == 0 && lure != null) kind = lure;
-                else
-                    do { kind = kinds[rng.Next(kinds.Length)]; guard++; }
-                    while ((used.Contains(kind) || (kind == "depth" && S.maxDepthEver > 70) || (kind == "rock" && S.day < 6)) && guard < 20);
+                string kind = k == 0 && lure != null ? lure : PickKind(rng, used, recent, evt, k);
                 used.Add(kind);
                 var r = new RequestState { kind = kind, difficulty = diffs[k] };
                 float m = mul[k];
@@ -985,6 +1003,30 @@ namespace Shatterday.Core
                         r.amount = 1;
                         r.text = "Crack open a hollow geode (scan to find one)";
                         break;
+                    case "curio":
+                    {
+                        // the Curio Cabinet's own hint, for a buried find at today's landing site: the cabinet says
+                        // "??? — Under Frown Crater, 10 m down." and Clover sends Pip to dig it up
+                        var c = HintedCurio();
+                        r.amount = 1;
+                        r.target = c.id;
+                        r.text = $"Dig up the curio: {c.hint.TrimEnd('.')}";
+                        break;
+                    }
+                    case "satellite":
+                        r.amount = 1;
+                        r.target = "Satellite";
+                        r.text = S.finds.Contains("sprout_1")
+                            ? $"A satellite falls today: grab the salvage within {SatRaceSeconds:0} s"
+                            : $"Sprout-1 falls today: grab it within {SatRaceSeconds:0} s of the crash";
+                        break;
+                    case "shelter":
+                        r.amount = 1;
+                        r.target = evt;
+                        r.text = evt == "SunSneeze"
+                            ? "A sun sneeze is due: stay in the shade till it's over"
+                            : "A pebble shower is due: ride it out without a bonk";
+                        break;
                     case "distance":
                         r.amount = RoundNice(S.emaDistance * (0.9f + 0.35f * k));
                         r.text = $"Travel {r.amount:N0} m in one shift";
@@ -1008,26 +1050,164 @@ namespace Shatterday.Core
             }
         }
 
-        /// <summary>
-        /// The first five days' first request pulls Pip somewhere new, under that day's event: a hollow geode out
-        /// past the seam (day 1, and day 5 at a new pad), below the 6 m line (day 2, with the pebble shower: dig in),
-        /// a new ore (day 3, with the satellite), deeper again (day 4, with the sun sneeze: 4 m down is shelter).
-        /// The bot played the same few metres by the Teacup for five days (eval16, eval17).
-        /// </summary>
-        string FirstWeekLure()
+        /// <summary>Seconds after the crash inside which the satellite's grab counts for Clover's race request.</summary>
+        public const float SatRaceSeconds = 25f;
+
+        /// <summary>The request kinds taken on the last two days (the third day of a window can't repeat them).</summary>
+        List<string> RecentRequestKinds()
         {
-            if (S.ngPlus > 0) return null;
-            // a new game offers its requests before the world (and its geodes) is built: none stamped yet means all fresh
-            bool geode = S.geodes.Count == 0 || S.geodes.Exists(g => !g.cracked);
-            switch (S.day)
+            var l = new List<string>(2);
+            for (int i = S.history.Count - 1; i >= 0 && l.Count < 2; i--)
             {
-                case 1: return geode ? "geode" : null;
-                case 2: return S.maxDepthEver <= 60f ? "depth" : null;
-                case 3: return UnseenCuttableOre() >= 0 ? "ore" : geode ? "geode" : null;
-                case 4: return S.maxDepthEver <= 60f ? "depth" : null;
-                case 5: return geode ? "geode" : null;
+                var h = S.history[i];
+                if (h.day < S.day - 2) break;
+                if (h.day < S.day && !string.IsNullOrEmpty(h.request)) l.Add(h.request);
+            }
+            return l;
+        }
+
+        bool KindAvailable(string kind, string evt) => kind switch
+        {
+            "depth" => S.maxDepthEver <= 70f,
+            "rock" => S.day >= 6,
+            "geode" => GeodeNearToday(),
+            "curio" => HintedCurio() != null,
+            "satellite" => evt == "Satellite",
+            "shelter" => evt == "PebbleShower" || evt == "SunSneeze",
+            _ => true,
+        };
+
+        readonly List<string> _kindPick = new List<string>(12);
+
+        /// <summary>
+        /// A kind for an offer from day 6 on (and the second and third offers every day): not one already on the
+        /// board, not one taken on either of the last two days, and one Pip can actually do today. On a day with
+        /// trouble due, the first offer names it more often than not.
+        /// </summary>
+        string PickKind(System.Random rng, HashSet<string> used, List<string> recent, string evt, int k)
+        {
+            if (k == 0)
+                foreach (var ek in new[] { "shelter", "satellite" })
+                    if (!used.Contains(ek) && !recent.Contains(ek) && KindAvailable(ek, evt) && rng.NextDouble() < 0.6) return ek;
+            for (int pass = 0; pass < 2; pass++)
+            {
+                _kindPick.Clear();
+                foreach (var kind in PoolKinds)
+                    if (!used.Contains(kind) && (pass == 1 || !recent.Contains(kind)) && KindAvailable(kind, evt)) _kindPick.Add(kind);
+                if (_kindPick.Count > 0) return _kindPick[rng.Next(_kindPick.Count)];
+            }
+            return used.Contains("dig") ? "distance" : "dig";
+        }
+
+        /// <summary>
+        /// The first five days' first request pulls Pip somewhere new, and three of them hang on that day's trouble:
+        ///  1 · a hollow geode out past the seam (no event: the landing day);
+        ///  2 · the curio the cabinet hints at, a few metres under Left Cheek (the pebble shower: dig in);
+        ///  3 · grab Sprout-1 while it's hot (the falling satellite);
+        ///  4 · below the 6 m line (the sun sneeze: 4 m down is shade);
+        ///  5 · ride out the day's trouble unhurt, or a new ore, or another hinted curio.
+        /// Each falls through to the next idea when it can't be done (an ore already seen, no curio left, a kind used
+        /// in the last two days). The bot played the same few metres by the Teacup for five days (eval16, eval17), and
+        /// then the same two requests (eval18).
+        /// </summary>
+        string FirstWeekLure(List<string> recent, string evt)
+        {
+            if (S.ngPlus > 0 || S.day > 5) return null;
+            string[] plan = S.day switch
+            {
+                1 => new[] { "geode" },
+                2 => new[] { "curio", "depth" },
+                3 => new[] { "satellite", "newore", "curio", "geode" },
+                4 => new[] { "depth", "curio" },
+                _ => new[] { "shelter", "satellite", "newore", "curio", "geode" },
+            };
+            foreach (var want in plan)
+            {
+                string kind = want == "newore" ? "ore" : want;
+                if (recent.Contains(kind)) continue;
+                if (want == "newore" ? UnseenCuttableOre() >= 0 : want == "depth" ? S.maxDepthEver <= 60f : KindAvailable(kind, evt)) return kind;
             }
             return null;
+        }
+
+        /// <summary>An uncracked geode near today's pad (a new game offers before the world is built: all fresh).</summary>
+        bool GeodeNearToday()
+        {
+            if (S.geodes.Count == 0) return true;
+            int site = AutoSite();
+            if (site < 0 || site >= S.pads.Count) return S.geodes.Exists(g => !g.cracked);
+            var pad = S.pads[site];
+            foreach (var g in S.geodes) if (!g.cracked && (g.pos - pad).sqrMagnitude < 35f * 35f) return true;
+            return false;
+        }
+
+        /// <summary>
+        /// The shallowest buried curio still waiting at today's landing site that the tool in hand can reach (the
+        /// curio field puts it 3–10 m round from the pad at its hinted depth), or null.
+        /// </summary>
+        public CurioDef HintedCurio()
+        {
+            int site = AutoSite();
+            float padR = site >= 0 && site < S.pads.Count && S.pads[site].sqrMagnitude > 1f ? S.pads[site].magnitude : 56f;
+            // Grumblestone (any tool) runs to about 40% of the way in; past it the drill's tier is needed
+            float reach = Mathf.Min(Mathf.Max(9f, S.maxDepthEver + 6f), ToolTier >= 2 ? 30f : 18f);
+            CurioDef best = null; float bestDepth = float.MaxValue;
+            foreach (var c in Curios.All())
+            {
+                if (c.source != "buried" || c.site != site || S.finds.Contains(c.id)) continue;
+                float depth = Mathf.Max(2.5f, c.depth01 * padR);
+                if (depth > reach || depth >= bestDepth) continue;
+                best = c; bestDepth = depth;
+            }
+            return best;
+        }
+
+        /// <summary>
+        /// Today's trouble, settled in the morning so Clover can name it in a request ("A pebble shower is due: ride
+        /// it out without a bonk"); ShiftEvents plays it. The first week introduces each event once, on a schedule
+        /// (an event only counts as met once its warning starts, so a shift that ends first meets it on day 5). After
+        /// that the odds climb as Shatterday nears (EventChance), never the same trouble two shifts running, and the
+        /// satellite keeps coming back once Sprout-1 is home, as salvage. "" = a quiet day.
+        /// </summary>
+        public string PlannedEvent()
+        {
+            if (S == null) return "";
+            int day = S.day;
+            bool sprout = !S.finds.Contains("sprout_1");
+            bool pebbleMet = S.HasFlag("evt_met_pebble"), satMet = S.HasFlag("evt_met_satellite"), sneezeMet = S.HasFlag("evt_met_sneeze");
+            if (S.ngPlus <= 0)
+            {
+                if (day == 2 && !pebbleMet) return "PebbleShower";
+                if (day == 3 && sprout && !satMet) return "Satellite";
+                if (day == 4 && !sneezeMet) return "SunSneeze";
+                if (day == 5)
+                {
+                    if (!pebbleMet) return "PebbleShower";
+                    if (!sneezeMet) return "SunSneeze";
+                    if (!satMet) return "Satellite";
+                }
+            }
+            if (day < 5) return "";
+            var rng = new System.Random(S.seed * 7349 + day * 1931 + S.ngPlus * 211);
+            if (rng.NextDouble() > EventChance(day)) return "";
+            double roll = rng.NextDouble();
+            string k = roll < 0.24 ? "Satellite" : roll < 0.62 ? "SunSneeze" : "PebbleShower";
+            if (k == S.lastEvent) k = k == "SunSneeze" ? "PebbleShower" : "SunSneeze";
+            return k;
+        }
+
+        /// <summary>
+        /// The odds of trouble on a shift: certain on day 5, 80% in the second week, then rising again from 55% on
+        /// day 20 to 95% in the last ten days, so the deadline presses (eval18: "events come more often" as it nears).
+        /// Cozy has no deadline and stays at 55%; NG+ is a grumpier Grumble.
+        /// </summary>
+        public float EventChance(int day)
+        {
+            if (S.ngPlus > 0) return S.ngPlus == 1 ? 0.7f : 0.85f;
+            if (day <= 5) return 1f;
+            if (day <= 10) return 0.8f;
+            if (!Diff.deadline) return 0.55f;
+            return Mathf.Lerp(0.55f, 0.95f, Mathf.InverseLerp(20f, Data.days - 10f, day));
         }
 
         /// <summary>The cheapest ore the current tool can cut that Pip hasn't found yet, or -1.</summary>
@@ -1097,6 +1277,9 @@ namespace Shatterday.Core
                 case "distance": r.progress = sh.distance; break;
                 case "geode": r.progress = S.geodesCracked - sh.geodesStart; break;
                 case "rock": r.progress = sh.dugByMaterial[VoxelMaterials.FromKey(r.target)]; break;
+                case "curio": r.progress = S.finds.Contains(r.target) ? 1 : 0; break;
+                case "satellite": r.progress = sh.satRaced ? 1 : 0; break;
+                case "shelter": r.progress = sh.eventClean ? 1 : 0; break;
             }
             if (r.progress >= r.amount)
             {
