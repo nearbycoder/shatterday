@@ -553,7 +553,7 @@ Nine passes, run in parallel, sharing three Unity slots (at most three editors o
 | 94 | Stakes and choices: novice and casual finish close to the deadline, a projected finish day in the hub, mornings with a real choice, tool tiers that change how you dig, risky deep dives |
 | 95 | Rock that breaks, and events that land: chunky stones that bounce and settle, three-ball dust clouds and a comic star per hit, bigger with each tool tier and a signature per tool, a camera kick on breakthroughs, the dig glow cut to 40%; real pebbles with smoke trails, shadows and craters (60% land in frame); a toy-style satellite wreck that crashes in view, smokes, sparks and throws parts, its salvage glowing on the crater rim; no event kind repeats within three days |
 | 96 | The Grumble shrinks and shatters: a carved face with glowing eyes, a visible chunk every 1–2 days, one crack-and-chunk story, a real fracture ending and a happy final portrait |
-| 97 | The hub room: crafted props, earned curios in colour, a room that changes with progress, Pip larger in hub shots, crisp signs |
+| 97 | A crafted hub room that keeps the score: modelled lamps, jars, pegboard, monitor and rebuilt stations; painted pictures (a WANTED poster of the Grumble, a travel poster); crisp TRADE and PIP signs; a calendar that gains an X a day, sprouts that bud and bloom, a trophy shelf with one Grumble chunk per crack, rosettes for awards, ROUND 2 bunting in New Game+; Pip turned to the camera in every station close-up; a lit curio cabinet. Pip in the overview is still the same size |
 
 ## Plan for 82–88 (from eval18)
 
