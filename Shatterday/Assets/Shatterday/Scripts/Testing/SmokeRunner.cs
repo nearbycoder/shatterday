@@ -444,7 +444,14 @@ namespace Shatterday.Testing
             Destroy(a); Destroy(b);
             var sc = GameRoot.I.Shift;
             Log("smoke: shot " + name + (sc != null && sc.State == ShiftController.Phase.Playing && sc.CamRig ? " " + sc.CamRig.Describe() : ""));
+            // every shot gets the UI audit the bot runs (overlapping text and panels, spills): menus the bot never
+            // opens, like the New Game picker, are only seen here
+            _ui.Clear();
+            UIAudit.Run(UIRoot.Instance.Root, _ui);
+            foreach (var i in _ui) Log($"smoke: ui issue {name} {i.kind} {i.a} {i.b}");
         }
+
+        readonly System.Collections.Generic.List<UIAudit.Issue> _ui = new System.Collections.Generic.List<UIAudit.Issue>();
 
         static Texture2D Read(RenderTexture rt)
         {
