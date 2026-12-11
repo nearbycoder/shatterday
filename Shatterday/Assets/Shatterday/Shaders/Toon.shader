@@ -28,6 +28,9 @@ Shader "Shatterday/Toon"
         _NearShrink ("Near fade by shrinking: 0 dither, 1 toward the UV2 anchor (xyz, w = radius), 2 toward the object origin", Float) = 0
         _ViewBias ("Pull toward the camera (m, at most 1% of the distance): decals laid over bumpy rock", Float) = 0
         _FarShrink ("Shrink into the anchor beyond this distance (m, 0 = off; needs _NearShrink 1)", Float) = 0
+        _Debris ("Loose rock: lit like the rock round it (sky fill, full lamp, dig glow)", Float) = 0
+        _Crystal ("Gem facets: hard glints from the sun and Pip's lamp", Float) = 0
+        _LinearVertexColor ("Vertex colours are already linear (particle systems convert them)", Float) = 0
         [Enum(UnityEngine.Rendering.BlendMode)] _SrcBlend ("Src Blend", Float) = 1
         [Enum(UnityEngine.Rendering.BlendMode)] _DstBlend ("Dst Blend", Float) = 0
         [Enum(Off,0,On,1)] _ZWrite ("ZWrite", Float) = 1
@@ -63,6 +66,9 @@ Shader "Shatterday/Toon"
             half _NearShrink;
             float _ViewBias;
             float _FarShrink;
+            half _Debris;
+            half _Crystal;
+            half _LinearVertexColor;
         CBUFFER_END
 
         // Tunnel cut-away (set by ThirdPersonCamera): terrain between the camera and Pip is dissolved
@@ -130,6 +136,7 @@ Shader "Shatterday/Toon"
         float4 _DigScar[12];
         float4 _DigScarS[12];
         half _DigFlareOn;           // strongest live flare (FX); 0 skips the scar loop
+        float4 _DigScarBound;       // a sphere round every live scar (FX): pixels outside it skip the loop
 
         half Ring(float3 p, float4 pulse, half width, half trail, half trailWeight)
         {
@@ -152,6 +159,39 @@ Shader "Shatterday/Toon"
                 e += _DigGlowCol.rgb * _DigGlowCol.a * g * g * g * 0.8h;
             }
             return e;
+        }
+
+        // ── fresh cuts (FX.DigScar) ──
+        // Every bite leaves a mark for a few seconds: its hollow a shade darker, and a hot heart that cools from
+        // white-orange to a dull red ember over a second. (A half-second warm tint alone left no mark in the film:
+        // "each hit is a tiny yellow spark", eval18.) No ring at the rim: the bite's sphere crosses untouched rock
+        // there, and a dozen recent rims stacked into "ring smears" (eval12/13, and again in pass 83's first try).
+        // _DigScarS.x = fresh (1 -> 0 over ~3.5 s), .y = hot (1 -> 0 over ~1.1 s)
+        half3 DigScars(float3 pw, half3 albedo, out half3 emit)
+        {
+            emit = 0;
+            if (_DigFlareOn <= 0.001h) return albedo;
+            // marks now last seconds, not half a second, so the loop is live most of the time while Pip digs: only
+            // the pixels near the recent bites run it
+            float3 bd = pw - _DigScarBound.xyz;
+            if (dot(bd, bd) > _DigScarBound.w * _DigScarBound.w) return albedo;
+            half hollow = 0.0h, hot = 0.0h;
+            UNITY_LOOP for (int si = 0; si < 12; si++)
+            {
+                float4 sc = _DigScar[si];
+                float4 ss = _DigScarS[si];
+                if (sc.w <= 0.0 || max(ss.x, ss.y) <= 0.001) continue;
+                float sd = distance(pw, sc.xyz);
+                if (sd > sc.w + 0.3) continue;
+                half fr = (half)ss.x;
+                hollow = max(hollow, (1.0h - smoothstep((half)(sc.w * 0.3), (half)(sc.w * 0.95), (half)sd)) * fr);
+                hot = max(hot, (1.0h - smoothstep((half)(sc.w * 0.08), (half)(sc.w * 0.42), (half)sd)) * (half)ss.y);
+            }
+            albedo *= 1.0h - hollow * 0.3h;
+            // the ember cools: white-orange when struck, a dull red glow a second later. Small and under the bloom
+            // threshold: on top of the dig glow and the lamp, a wider, brighter one bloomed into a peach blob in tunnels
+            emit = lerp(half3(0.55h, 0.1h, 0.04h), half3(1.0h, 0.62h, 0.3h), hot) * hot * 0.45h;
+            return albedo;
         }
 
         // cheap value noise for procedural rock detail (no textures)
@@ -253,7 +293,9 @@ Shader "Shatterday/Toon"
                     #if defined(UNITY_COLORSPACE_GAMMA)
                     o.color = v.color;
                     #else
-                    o.color = half4(SRGBToLinear(v.color.rgb), v.color.a);
+                    // (a particle system hands its colours over already linear: converting them again squared every
+                    // chip's colour, and mid-tone rock came out near-black, eval16-18 "dark chips")
+                    o.color = half4(_LinearVertexColor > 0.5h ? v.color.rgb : SRGBToLinear(v.color.rgb), v.color.a);
                     #endif
                     o.aoMat = _BakedAO > 0.5h ? v.uv : float2(1, 0);
                     o.bary = v.uv1;
@@ -323,6 +365,7 @@ Shader "Shatterday/Toon"
                 // the finale's broken faces (material 250) are molten core, not crust: no grit, facets or far-off calming
                 // (calming turned the core peach and left its ore cells orange: "blocky orange camo")
                 half core = step(249.5h, (half)i.aoMat.y) * step(0.5h, _RockDetail);
+                half3 digEmit = 0;
                 if (_RockDetail > 0.5h && core < 0.5h)
                 {
                     // rock: big soft mottling + fine grit + strata rings around the core, varied per material
@@ -364,24 +407,11 @@ Shader "Shatterday/Toon"
                     // (near only: from far away dimples read as "star-shaped notches", eval14)
                     half crev = (1.0h - smoothstep(0.42h, 0.93h, ao)) * (1.0h - smoothstep(25.0h, 50.0h, (half)camD));
                     albedo *= lerp(half3(1.0h, 1.0h, 1.0h), half3(0.74h, 0.72h, 0.86h), crev);
-                    // a new bite flashes warm for a moment. (Fresh cuts used to keep a pale lip ring and a darker
-                    // hollow for half a minute; in a tunnel every bite's sphere crossed the walls, and a dozen of
-                    // them stacked into ghost rings over everything: eval12/13 "ring smears". The mesher's wear tint
-                    // already marks broken rock.)
-                    half flare = 0.0h;
-                    if (_DigFlareOn > 0.001h)
-                    {
-                        UNITY_LOOP for (int si = 0; si < 12; si++)
-                        {
-                            float4 sc = _DigScar[si];
-                            half fy = (half)_DigScarS[si].y;
-                            if (sc.w <= 0.0 || fy <= 0.001h) continue;
-                            float sd = distance(pw, sc.xyz);
-                            if (sd > sc.w + 0.2) continue;
-                            flare = max(flare, (1.0h - smoothstep((half)(sc.w * 0.5), (half)(sc.w + 0.1), (half)sd)) * fy);
-                        }
-                    }
-                    albedo += half3(1.0h, 0.72h, 0.42h) * flare * 0.35h;
+                    // a new bite stays a shade darker for a few seconds, its heart cooling from hot to an ember.
+                    // (Fresh cuts once kept a pale lip ring for half a minute; in a tunnel every bite's sphere crossed
+                    // the walls, and a dozen of them stacked into ghost rings over everything: eval12/13 "ring
+                    // smears". The mesher's wear tint marks broken rock after that.)
+                    albedo = DigScars(pw, albedo, digEmit);       // a fresh bite's hollow and hot heart (FX)
                     // chiselled facets: a crisp light edge along each quad (pixel-width, fades with distance)
                     float e = min(i.bary.x, i.bary.y);
                     float w = fwidth(e) * 1.6;
@@ -495,6 +525,44 @@ Shader "Shatterday/Toon"
                 half rim = pow(1.0h - saturate(dot(n, v)), _RimPower) * _RimStrength;
                 col += _RimColor.rgb * rim * (0.35h + 0.65h * mainLight.shadowAttenuation) * ao;
 
+                // ── loose rock and gems (pass 83) ──
+                // dig chips and blast boulders are lit like the rock they came from. The terrain gets a sky fill, the
+                // full headlamp and the dig glow; the chips had only the sun and a third of the lamp, so in shade
+                // they rendered as near-black polygons beside the tool (eval18 d1_s024, d2_s032, d4_s059).
+                if (_Debris > 0.5h)
+                {
+                    half hemiD = dot(n, (half3)radialUp) * 0.5h + 0.5h;
+                    col += albedo * (lerp(half3(0.05h, 0.045h, 0.06h), half3(0.13h, 0.125h, 0.12h), hemiD) + 0.1h);
+                    if (_PipLampCol.a > 0.001h)
+                    {
+                        float3 dl = _PipLamp.xyz - i.positionWS;
+                        float dd = length(dl);
+                        half dfall = saturate(1.0h - (half)(dd / max(_PipLamp.w, 0.1)));
+                        half dndl = saturate(dot(n, (half3)(dl / max(dd, 1e-3))) * 0.85h + 0.15h);
+                        col += albedo * _PipLampCol.rgb * dndl * dfall * dfall * 0.7h;
+                    }
+                    col += Pulses(i.positionWS, 0.0h);
+                }
+                // gem facets mirror the sun, or Pip's lamp beside the lens, in hard toon glints (flat one-colour
+                // crystals read as "blown-out shapes with no facet shading or glints", eval18)
+                if (_Crystal > 0.5h)
+                {
+                    half3 hs = normalize(mainLight.direction + v);
+                    half gl = smoothstep(0.955h, 0.98h, dot(n, hs)) * mainLight.shadowAttenuation;
+                    half3 glc = mainLight.color * gl;
+                    if (_PipLampCol.a > 0.001h)
+                    {
+                        float3 cl = _PipLamp.xyz - i.positionWS;
+                        float cd = length(cl);
+                        half3 hl = normalize((half3)(cl / max(cd, 1e-3)) + v);
+                        // (narrow: the lamp sits by the lens, so a wide one turned every facet facing you white)
+                        half lg = smoothstep(0.978h, 0.993h, dot(n, hl)) * saturate(1.0h - (half)(cd / max(_PipLamp.w * 1.6, 0.1)));
+                        glc += _PipLampCol.rgb * lg;
+                    }
+                    // a glint takes a little of the gem's own colour, and burns brightest toward the glowing tip
+                    col += glc * lerp(half3(1.0h, 1.0h, 1.0h), albedo * 1.6h, 0.25h) * (0.7h + i.color.a);
+                }
+
                 // emission
                 col += _EmissionColor.rgb;
                 half em = i.color.a * _VertexEmission;
@@ -524,6 +592,7 @@ Shader "Shatterday/Toon"
                     em *= lerp(0.42h + fleck * tw * 2.4h, 0.5h, far) * lerp(1.0h, 0.25h, saturate((od - 60.0) / 40.0));
                 }
                 col += albedo * em;
+                col += digEmit;
                 // (rock and crystals only: a ring of light washing over Pip reads as a glitch)
                 half oreMask = saturate(i.color.a * 4.0h);
                 col += Pulses(i.positionWS, oreMask) * saturate(_RockDetail + oreMask);

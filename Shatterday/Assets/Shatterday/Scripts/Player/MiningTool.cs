@@ -23,6 +23,8 @@ namespace Shatterday.Player
 
         public bool HasTarget { get; private set; }
         public Vector3 TargetPoint { get; private set; }
+        /// <summary>The rock face's normal at the target (hit effects lie on the face, not toward the muzzle).</summary>
+        public Vector3 TargetNormal { get; private set; }
         public byte TargetMaterial { get; private set; }
         public bool TargetTooHard { get; private set; }
         public bool Firing { get; private set; }
@@ -101,6 +103,7 @@ namespace Shatterday.Player
                 {
                     HasTarget = true;
                     TargetPoint = hit.point - hit.normal * 0.15f;
+                    TargetNormal = hit.normal;
                 }
             }
             if (!HasTarget && Settings.Current.aimAssist)
@@ -111,6 +114,7 @@ namespace Shatterday.Player
                 {
                     HasTarget = true;
                     TargetPoint = hit2.point - hit2.normal * 0.15f;
+                    TargetNormal = hit2.normal;
                 }
             }
             if (HasTarget)

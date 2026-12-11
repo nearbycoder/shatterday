@@ -26,6 +26,7 @@ namespace Shatterday.Visual
         readonly List<Vector4> _ranc = new List<Vector4>();   // near-shrink anchor (chunk space) + radius, per vertex
         readonly List<int> _rt = new List<int>();
         static Vector3[][] _gemV; static Vector3[][] _gemN; static int[][] _gemT;
+        static float[][] _gemH, _gemJ;   // per vertex: height up the crystal (0 root .. 1 tip), per-facet shade
         readonly List<Vector3> _v = new List<Vector3>();
         readonly List<Vector3> _n = new List<Vector3>();
         readonly List<Color32> _c = new List<Color32>();
@@ -99,18 +100,27 @@ namespace Shatterday.Visual
                 // gems glow: brighter for the rare ones, never dark
                 // pale ores (Pebblite) glow less, or the emission washes them out to flat white paper
                 Color.RGBToHSV(info.color, out _, out float sat, out _);
-                byte glow = (byte)Mathf.Clamp(Mathf.Lerp(40f, 110f, Mathf.Clamp01(sat * 2.5f)) + info.color.a * 0.6f, 0, 255);
-                var col = new Color32(info.color.r, info.color.g, info.color.b, glow);
+                float glow = Mathf.Clamp(Mathf.Lerp(40f, 110f, Mathf.Clamp01(sat * 2.5f)) + info.color.a * 0.6f, 0, 255);
+                Color baseC = info.color;
                 // silver Pebblite: a low glow and a shade darker, or the lit facets bloom to white "paper scraps" (eval16)
-                if (mat == VoxelMaterials.Pebblite) col = new Color32((byte)(info.color.r * 0.82f), (byte)(info.color.g * 0.84f), (byte)(info.color.b * 0.9f), 18);
+                if (mat == VoxelMaterials.Pebblite) { baseC = new Color(baseC.r * 0.82f, baseC.g * 0.84f, baseC.b * 0.9f); glow = 18f; }
+                // a gradient up each crystal: deep and saturated at the root, the ore's own colour up the body, a pale
+                // bright tip; the glow lives in the tip. With a shade per facet, a cluster reads as cut gems and not
+                // "flat, blown-out shapes in one colour" (eval18 19_tunnel_cutaway, d4_s059)
+                var deep = new Color(baseC.r * baseC.r * 0.7f + baseC.r * 0.12f, baseC.g * baseC.g * 0.7f + baseC.g * 0.12f, baseC.b * baseC.b * 0.7f + baseC.b * 0.12f);
+                var tipC = Color.Lerp(baseC, Color.white, 0.3f);
                 int baseIdx = _v.Count;
-                var gv = _gemV[shape]; var gn = _gemN[shape]; var gt = _gemT[shape];
+                var gv = _gemV[shape]; var gn = _gemN[shape]; var gt = _gemT[shape]; var gh = _gemH[shape]; var gj = _gemJ[shape];
                 var anchor = new Vector4(pos.x - n.x * 0.12f, pos.y - n.y * 0.12f, pos.z - n.z * 0.12f, 0.55f * s);
                 for (int g = 0; g < gv.Length; g++)
                 {
                     _v.Add(m.MultiplyPoint3x4(gv[g]));
                     _n.Add(m.MultiplyVector(gn[g]).normalized);
-                    _c.Add(col);
+                    float hh = gh[g];
+                    var cc = hh < 0.6f ? Color.Lerp(deep, baseC, hh / 0.6f) : Color.Lerp(baseC, tipC, (hh - 0.6f) / 0.4f);
+                    float j = gj[g];
+                    _c.Add(new Color32((byte)Mathf.Clamp(cc.r * j * 255f, 0f, 255f), (byte)Mathf.Clamp(cc.g * j * 255f, 0f, 255f),
+                                       (byte)Mathf.Clamp(cc.b * j * 255f, 0f, 255f), (byte)Mathf.Clamp(glow * Mathf.Lerp(0.15f, 1.1f, hh * hh), 0f, 255f)));
                     _uv.Add(new Vector2(1f, 0f));
                     _anc.Add(anchor);
                 }
@@ -263,11 +273,14 @@ namespace Shatterday.Visual
                 _mat.SetFloat("_FarShrink", 110f);         // and folds away from orbit (flecks on the hero rock)
                 _mat.SetFloat("_RockDetail", 0f);
                 _mat.SetFloat("_BakedAO", 0f);
-                _mat.SetFloat("_VertexEmission", 1.6f);
-                _mat.SetFloat("_Bands", 2f);
+                // (the glow now sits in the tips and the rim is a thin edge, not a wash: 1.6 emission and a 0.75 rim at
+                // power 1.5 lit every facet alike, "flat, blown-out shapes", eval18)
+                _mat.SetFloat("_VertexEmission", 1.25f);
+                _mat.SetFloat("_Bands", 3f);
                 _mat.SetColor("_RimColor", new Color(1f, 1f, 1f));
-                _mat.SetFloat("_RimPower", 1.5f);
-                _mat.SetFloat("_RimStrength", 0.75f);
+                _mat.SetFloat("_RimPower", 2.6f);
+                _mat.SetFloat("_RimStrength", 0.55f);
+                _mat.SetFloat("_Crystal", 1f);             // hard glints off the facets (Toon)
                 _mat.SetColor("_ShadowTint", new Color(0.6f, 0.55f, 0.8f));
                 return _mat;
             }
@@ -288,15 +301,22 @@ namespace Shatterday.Visual
         static void EnsureGem()
         {
             if (_gemV != null) return;
-            _gemV = new Vector3[3][]; _gemN = new Vector3[3][]; _gemT = new int[3][];
+            _gemV = new Vector3[3][]; _gemN = new Vector3[3][]; _gemT = new int[3][]; _gemH = new float[3][]; _gemJ = new float[3][];
             for (int shape = 0; shape < 3; shape++)
             {
                 var verts = new List<Vector3>();
                 var tris = new List<int>();
-                void TriF(Vector3 a, Vector3 b, Vector3 c)
+                var hts = new List<float>();
+                var jit = new List<float>();
+                var rnd = new System.Random(31 + shape * 7);
+                void TriF(Vector3 a, Vector3 b, Vector3 c, float ha, float hb, float hc)
                 {
                     int i = verts.Count;
                     verts.Add(a); verts.Add(b); verts.Add(c);
+                    hts.Add(ha); hts.Add(hb); hts.Add(hc);
+                    // each facet a shade lighter or darker, so neighbouring faces part even where the light is flat
+                    float j = 0.8f + (float)rnd.NextDouble() * 0.32f;
+                    jit.Add(j); jit.Add(j); jit.Add(j);
                     tris.Add(i); tris.Add(i + 1); tris.Add(i + 2);
                 }
                 void Gem(Vector3 basePos, Vector3 axis, float r, float h, int sides = 6, float tip = 1.4f)
@@ -304,14 +324,16 @@ namespace Shatterday.Visual
                     axis.Normalize();
                     var rot = Quaternion.FromToRotation(Vector3.up, axis);
                     var top = basePos + axis * (h + r * tip);
+                    float sh = h / (h + r * tip);                 // the shoulder, as a share of the crystal's height
+                    float hs = Mathf.Lerp(0.55f, 0.75f, sh);
                     for (int i = 0; i < sides; i++)
                     {
                         float a0 = i * Mathf.PI * 2f / sides, a1 = (i + 1) * Mathf.PI * 2f / sides;
                         var b0 = basePos + rot * new Vector3(Mathf.Cos(a0) * r, 0, Mathf.Sin(a0) * r);
                         var b1 = basePos + rot * new Vector3(Mathf.Cos(a1) * r, 0, Mathf.Sin(a1) * r);
                         var t0 = b0 + axis * h; var t1 = b1 + axis * h;
-                        TriF(b0, t0, t1); TriF(b0, t1, b1);
-                        TriF(t0, top, t1);
+                        TriF(b0, t0, t1, 0f, hs, hs); TriF(b0, t1, b1, 0f, hs, 0f);
+                        TriF(t0, top, t1, hs, 1f, hs);
                     }
                 }
                 if (shape == 0)
@@ -345,7 +367,7 @@ namespace Shatterday.Visual
                     var n = Vector3.Cross(b - a, c - a).normalized;
                     gn[gt[t]] = n; gn[gt[t + 1]] = n; gn[gt[t + 2]] = n;
                 }
-                _gemV[shape] = gv; _gemN[shape] = gn; _gemT[shape] = gt;
+                _gemV[shape] = gv; _gemN[shape] = gn; _gemT[shape] = gt; _gemH[shape] = hts.ToArray(); _gemJ[shape] = jit.ToArray();
             }
         }
     }

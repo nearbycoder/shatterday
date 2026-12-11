@@ -167,6 +167,26 @@ namespace Shatterday.Testing
             }
             Log($"smoke: mined 9s, avg frame {dtSum / Mathf.Max(1, frames) * 1000f:0.0} ms; dug {game.Session.Shift?.dugByHand:0.0} m³; cargo {game.Session.CargoUsed():0.0}");
             yield return Shot("05_mining");
+            // opt-in (-smoke-tools): a still of each tool's hit, to check every tool looks different (pass 83).
+            // The normal tour stays 32 shots.
+            if (Array.IndexOf(Environment.GetCommandLineArgs(), "-smoke-tools") >= 0)
+            {
+                var st = game.Session.S;
+                string keep = st.currentTool;
+                foreach (var tid in new[] { "pebble_pick", "thumper_hammer", "twirly_drill", "sunbeam_laser", "plasma_whisk", "bumblebee_swarm" })
+                {
+                    if (!st.toolsOwned.Contains(tid)) st.toolsOwned.Add(tid);
+                    st.currentTool = tid;
+                    float tu = Time.time + 2.2f;
+                    while (Time.time < tu && game.Shift.State == ShiftController.Phase.Playing)
+                    {
+                        s.ClearFrame(); s.mine = true; s.look = new Vector2(Mathf.Sin(Time.time * 1.3f) * 0.35f, 0f);
+                        yield return null;
+                    }
+                    yield return Shot("05t_" + tid);
+                }
+                st.currentTool = keep;
+            }
             s.ClearFrame(); s.scanPressed = true; yield return null; s.ClearFrame();
             yield return Wait(0.4f);
             yield return Shot("06_scan");

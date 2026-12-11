@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using Shatterday.Core;
+using Shatterday.Voxel;
 using UnityEngine;
 using UnityEngine.Rendering;
 
@@ -24,13 +25,13 @@ namespace Shatterday.Visual
             }
         }
 
-        ParticleSystem _debris, _sparks, _puffs, _glow, _gems, _boulders, _digChunks, _streakSparks;
+        ParticleSystem _debris, _sparks, _puffs, _glow, _gems, _boulders, _digChunks, _streakSparks, _dust, _shards, _smoke;
         readonly List<Streak> _streaks = new List<Streak>();
         Mesh[] _chips;
         ParticleSystemForceField _pull;
         Camera _cam;
 
-        class Streak { public LineRenderer lr; public Vector3 a, b; public float t, dur, smoke; public System.Action done; public Color c; public Transform head; }
+        class Streak { public LineRenderer lr; public Vector3 a, b; public float t, dur, smoke; public System.Action done; public Color c; public Transform head; public bool hold; }
         readonly List<Transform> _rocks = new List<Transform>();
 
         void Awake()
@@ -46,6 +47,12 @@ namespace Shatterday.Visual
             var chipMat = new Material(Mats.ParticleVertex) { name = "Debris (near shrink)" };
             chipMat.SetFloat("_NearFade", 1.8f);
             chipMat.SetFloat("_NearShrink", 1f);
+            // lit like the rock round it: sky fill, the full lamp and the dig glow (pass 83: in shade the chips had only
+            // the sun and a third of the lamp, and rendered near-black beside the tool, eval18)
+            chipMat.SetFloat("_Debris", 1f);
+            // particle colours arrive already linear: the shader converted them a second time, and every chip came out
+            // in its rock colour squared (mid-tone rock near-black). This, more than the lighting, was eval18's black debris.
+            chipMat.SetFloat("_LinearVertexColor", 1f);
             _debris = MakeSystem("Debris", chipMat, true, 900);
             var pullGo = new GameObject("DebrisPull");
             pullGo.transform.SetParent(transform, false);
@@ -113,6 +120,44 @@ namespace Shatterday.Visual
             var glv = _gems.limitVelocityOverLifetime; glv.enabled = false;
             var gsol = _gems.sizeOverLifetime;
             gsol.size = new ParticleSystem.MinMaxCurve(1f, new AnimationCurve(new Keyframe(0, 0.4f), new Keyframe(0.15f, 1.15f), new Keyframe(0.75f, 1f), new Keyframe(1, 0.15f)));
+
+            // rock dust: a puff in the rock's colour that billows out, slows and hangs for a second or so, so a hit still
+            // shows in a still taken half a second later (a 0.7 s puff that shrank as it went never landed in the film)
+            _dust = MakeSystem("Dust", Mats.ParticleSoft, false, 260);
+            var dsol = _dust.sizeOverLifetime;
+            dsol.size = new ParticleSystem.MinMaxCurve(1f, new AnimationCurve(new Keyframe(0, 0.35f), new Keyframe(0.25f, 0.85f), new Keyframe(1, 1.3f)));
+            var dcol = _dust.colorOverLifetime;
+            dcol.enabled = true;
+            var dg = new Gradient();
+            dg.SetKeys(new[] { new GradientColorKey(Color.white, 0f), new GradientColorKey(Color.white, 1f) },
+                       new[] { new GradientAlphaKey(0f, 0f), new GradientAlphaKey(1f, 0.08f), new GradientAlphaKey(0.7f, 0.5f), new GradientAlphaKey(0f, 1f) });
+            dcol.color = dg;
+            var dlv = _dust.limitVelocityOverLifetime;
+            dlv.enabled = true; dlv.limit = 100f; dlv.dampen = 0f; dlv.drag = 2.6f;
+            dlv.multiplyDragByParticleSize = false; dlv.multiplyDragByParticleVelocity = false;
+            // dark smoke that rolls up out of a blast: a dark mass behind the fire, so the blast has layers and not one
+            // soft orange glow (eval18 07a_popper_blast)
+            _smoke = MakeSystem("Smoke", Mats.ParticleSoft, false, 120);
+            var smsol = _smoke.sizeOverLifetime;
+            smsol.size = new ParticleSystem.MinMaxCurve(1f, new AnimationCurve(new Keyframe(0, 0.4f), new Keyframe(0.3f, 0.9f), new Keyframe(1, 1.45f)));
+            var smcol = _smoke.colorOverLifetime;
+            smcol.enabled = true;
+            smcol.color = dg;
+            var smlv = _smoke.limitVelocityOverLifetime;
+            smlv.enabled = true; smlv.limit = 100f; smlv.dampen = 0f; smlv.drag = 1.4f;
+            smlv.multiplyDragByParticleSize = false; smlv.multiplyDragByParticleVelocity = false;
+            // ore shards: a vein breaking open throws glowing splinters of crystal in its own colour; they burst out,
+            // air-brake and fall back (pooled, gem mesh, the debris pull)
+            var shardMat = new Material(gemMat) { name = "Shards (near shrink)" };
+            shardMat.SetFloat("_LinearVertexColor", 1f);
+            shardMat.SetFloat("_VertexEmission", 1.7f);
+            _shards = MakeSystem("Shards", shardMat, true, 240);
+            ShrinkStreams(_shards);
+            _shards.GetComponent<ParticleSystemRenderer>().SetMeshes(new[] { GemMesh() });
+            var shext = _shards.externalForces;
+            shext.enabled = true;
+            shext.influenceFilter = ParticleSystemGameObjectFilter.List;
+            shext.AddInfluence(_pull);
         }
 
         // Mesh particles are baked in world space, so the Toon shader's near-shrink (mode 1) needs each particle's
@@ -286,15 +331,18 @@ namespace Shatterday.Visual
 
         /// <summary>The rock glows warm around a fresh bite for a moment (strength ~0.5-1).</summary>
         // ─────────────────────────── fresh cuts ───────────────────────────
-        // The rock round a recent bite keeps a darker hollow with a pale chipped lip for about half a minute
-        // (Toon: _DigScar / _DigScarS), so every hit leaves a mark on the face instead of vanishing into the
-        // facets (eval10: "new holes vanish into the flat-shaded pastel facets"). Noise hairlines round the rim
-        // were tried and dropped: wherever bites clustered they netted the ground in dark veins.
+        // The rock round a recent bite keeps a darker hollow for a few seconds, and a hot heart that cools to a red
+        // ember over a second (Toon: DigScars, _DigScar / _DigScarS), so every hit leaves a mark on the face that a
+        // still taken a moment later still shows (eval18: "none of that lands in the frames"). Noise hairlines round
+        // the rim were tried and dropped: wherever bites clustered they netted the ground in dark veins. A pale lip at
+        // the rim was tried twice and dropped: recent rims stacked into "ring smears" (eval12/13, pass 83).
         public const int ScarCount = 12;
-        public const float ScarLife = 30f;
+        public const float ScarLife = 3.5f, ScarHot = 1.1f;
         static readonly int DigScarId = Shader.PropertyToID("_DigScar"), DigScarSId = Shader.PropertyToID("_DigScarS");
         // the strongest new-bite flare (0 = none): the Toon shader skips its 12-scar loop on every terrain pixel when 0
         static readonly int DigFlareOnId = Shader.PropertyToID("_DigFlareOn");
+        // a sphere round every live scar: terrain pixels outside it skip the loop
+        static readonly int DigScarBoundId = Shader.PropertyToID("_DigScarBound");
         readonly Vector4[] _scar = new Vector4[ScarCount], _scarS = new Vector4[ScarCount];
         readonly float[] _scarT = new float[ScarCount];
         bool _scarsLive;
@@ -331,21 +379,25 @@ namespace Shatterday.Visual
             if (!_scarsLive) return;
             bool any = false;
             float flare = 0f;
+            Vector3 lo = Vector3.positiveInfinity, hi = Vector3.negativeInfinity;
             for (int k = 0; k < ScarCount; k++)
             {
                 if (_scar[k].w <= 0f) { _scarS[k].x = 0f; continue; }
                 float age = Time.time - _scarT[k];
-                float st = Mathf.Clamp01((ScarLife - age) / (ScarLife * 0.6f));
-                if (st <= 0f) { _scar[k] = Vector4.zero; _scarS[k].x = 0f; continue; }
-                // a fresh bite flares bright for a beat, then settles to the paler inside rock
+                float st = Mathf.Clamp01((ScarLife - age) / (ScarLife * 0.7f));
+                if (st <= 0f) { _scar[k] = Vector4.zero; _scarS[k].x = 0f; _scarS[k].y = 0f; continue; }
+                // fresh: holds, then eases out over the last 70% of its life; hot: a flare for the first beat
                 _scarS[k].x = st * st * (3f - 2f * st);
-                _scarS[k].y = Mathf.Clamp01(1f - age / 0.5f);
-                flare = Mathf.Max(flare, _scarS[k].y);
+                _scarS[k].y = Mathf.Clamp01(1f - age / ScarHot);
+                flare = Mathf.Max(flare, _scarS[k].x);
                 any = true;
+                var c = (Vector3)_scar[k]; float r = _scar[k].w + 0.3f;   // (the shader reads a scar out to w + 0.3)
+                lo = Vector3.Min(lo, c - new Vector3(r, r, r)); hi = Vector3.Max(hi, c + new Vector3(r, r, r));
             }
             Shader.SetGlobalVectorArray(DigScarId, _scar);
             Shader.SetGlobalVectorArray(DigScarSId, _scarS);
             Shader.SetGlobalFloat(DigFlareOnId, flare);
+            if (any) { var mid = (lo + hi) * 0.5f; Shader.SetGlobalVector(DigScarBoundId, new Vector4(mid.x, mid.y, mid.z, (hi - mid).magnitude)); }
             _scarsLive = any;
         }
 
@@ -372,9 +424,102 @@ namespace Shatterday.Visual
                 ep.velocity = dir * Random.Range(2.2f, 4.6f);
                 ep.startSize = size * Random.Range(0.7f, 1.25f);
                 ep.startLifetime = Random.Range(0.75f, 1.1f);
-                var c = color; float shade = Random.Range(0.62f, 0.9f);
-                c.r = (byte)(c.r * shade); c.g = (byte)(c.g * shade); c.b = (byte)(c.b * shade);
-                ep.startColor = c;
+                ep.startColor = Shade(color, Random.Range(0.86f, 1.06f));
+                ps.Emit(ep, 1);
+            }
+        }
+
+        /// <summary>A chip's colour: the rock's own, a touch lighter or darker per stone.</summary>
+        static Color32 Shade(Color32 c, float k)
+            => new Color32((byte)Mathf.Clamp(c.r * k, 0, 255), (byte)Mathf.Clamp(c.g * k, 0, 255), (byte)Mathf.Clamp(c.b * k, 0, 255), 0);
+
+        /// <summary>
+        /// The rock's colour as the mesher painted it at <paramref name="p"/> (its province tint and wear included), from
+        /// the nearest surface cell of the latest remesh; <paramref name="fallback"/> where there is none. Chips took the
+        /// bare palette colour, a shade or two darker than the face they flew from.
+        /// </summary>
+        public static Color32 RockTint(VoxelWorld w, Vector3 p, Color32 fallback) => RockTint(w, p, fallback, out _);
+
+        /// <param name="ao">that cell's baked openness, as the terrain shader lights it (open ground about 1, a crease
+        /// 0.6, a tunnel 0.2); 1 where there is no cell</param>
+        public static Color32 RockTint(VoxelWorld w, Vector3 p, Color32 fallback, out float ao)
+        {
+            ao = 1f;
+            if (w == null || !w.IsReady || w.Chunks == null) return fallback;
+            var v = w.WorldToVoxel(p);
+            int bx = Mathf.FloorToInt(v.x), by = Mathf.FloorToInt(v.y), bz = Mathf.FloorToInt(v.z);
+            int cpa = w.chunksPerAxis, size = w.Size;
+            const int CS = VoxelWorld.ChunkSize, CN = SurfaceNetsJob.CN;
+            float best = float.MaxValue; var col = fallback; bool found = false;
+            var chunks = w.Chunks;
+            for (int dz = -1; dz <= 1; dz++)
+            for (int dy = -1; dy <= 1; dy++)
+            for (int dx = -1; dx <= 1; dx++)
+            {
+                int x = bx + dx, y = by + dy, z = bz + dz;     // the cell's cube starts at this voxel
+                if (x < 0 || y < 0 || z < 0 || x >= size || y >= size || z >= size) continue;
+                int ccx = x / CS, ccy = y / CS, ccz = z / CS;
+                int chi = (ccz * cpa + ccy) * cpa + ccx;
+                if (chi < 0 || chi >= chunks.Count) continue;
+                var ch = chunks[chi];
+                if (!ch || !ch.CellValid.IsCreated || !ch.CellColors.IsCreated) continue;
+                int ci = ((z - ccz * CS + 1) * CN + (y - ccy * CS + 1)) * CN + (x - ccx * CS + 1);
+                if (ci < 0 || ci >= ch.CellValid.Length || ch.CellValid[ci] == 0) continue;
+                float d = (new Vector3(x + 0.5f, y + 0.5f, z + 0.5f) - v).sqrMagnitude;
+                if (d < best) { best = d; col = ch.CellColors[ci]; found = true; ao = ch.CellAO.IsCreated ? ch.CellAO[ci] : 1f; }
+            }
+            if (found) col.a = 0;
+            return col;
+        }
+
+        /// <summary>Rock dust that billows out of a hit, slows and hangs a moment (alpha-blended, unlit, rock-tinted).</summary>
+        public static void Dust(Vector3 pos, Vector3 normal, Color color, int count, float size, float life, float speed = 1.2f)
+        {
+            Telemetry.Count("fx");
+            var ps = I._dust;
+            count = Mathf.Max(1, Mathf.RoundToInt(count * Core.GraphicsTier.ParticleScale));
+            var cam = I.Cam;
+            // a cloud between the lens and Pip turns the hero into a ghost: thinner and smaller close to the lens
+            float near = cam ? Mathf.InverseLerp(4.5f, 1.8f, Vector3.Distance(cam.transform.position, pos)) : 0f;
+            color.a *= Mathf.Lerp(1f, 0.35f, near);
+            size *= Mathf.Lerp(1f, 0.6f, near);
+            // the soft-particle shader decodes vertex colours from sRGB a second time (they arrive linear), which squares
+            // them: a tan dust came out a saturated orange-brown. Hand it the colour pre-encoded so it shows as given.
+            var shown = color.gamma;
+            var ep = new ParticleSystem.EmitParams();
+            for (int k = 0; k < count; k++)
+            {
+                var dir = (normal * 0.9f + Random.insideUnitSphere * 0.75f).normalized;
+                ep.position = pos + dir * Random.Range(0.05f, 0.3f);
+                ep.velocity = dir * speed * Random.Range(0.5f, 1.2f);
+                ep.startSize = size * Random.Range(0.75f, 1.25f);
+                ep.startLifetime = life * Random.Range(0.8f, 1.2f);
+                ep.startColor = shown;
+                ep.rotation = Random.Range(0f, 360f);
+                ps.Emit(ep, 1);
+            }
+        }
+
+        /// <summary>Glowing crystal splinters thrown out of a breaking vein (or a geode) in its own colour.</summary>
+        public static void Shards(Vector3 pos, Vector3 normal, Color32 color, int count, float speed, float size, float spread = 0.8f)
+        {
+            Telemetry.Count("fx");
+            var ps = I._shards;
+            count = Mathf.Max(1, Mathf.RoundToInt(count * Core.GraphicsTier.ParticleScale));
+            var cam = I.Cam;
+            Vector3 camPos = cam ? cam.transform.position : pos + normal * 1000f;
+            var ep = new ParticleSystem.EmitParams();
+            color.a = (byte)Mathf.Max((int)color.a, 150);
+            for (int k = 0; k < count; k++)
+            {
+                var dir = (normal + Random.insideUnitSphere * spread).normalized;
+                var p = pos + dir * 0.15f;
+                if ((camPos - p).sqrMagnitude < 1.6f * 1.6f) continue;
+                ep.position = p;
+                ep.velocity = dir * speed * Random.Range(0.5f, 1.15f);
+                ep.startSize = size * Random.Range(0.7f, 1.3f);
+                ep.startLifetime = Random.Range(0.7f, 1.15f);
+                ep.startColor = color;
                 ps.Emit(ep, 1);
             }
         }
@@ -579,9 +724,9 @@ namespace Shatterday.Visual
                 ep.velocity = dir * speed * Random.Range(0.4f, 1.1f);
                 ep.startSize = size * Random.Range(0.55f, 1.2f);
                 ep.startLifetime = Random.Range(0.6f, 1.1f);
-                var c = color; float shade = Random.Range(0.5f, 0.82f);    // stone, not paper: pale ores' chips were flat white
-                c.r = (byte)Mathf.Clamp(c.r * shade, 0, 255); c.g = (byte)Mathf.Clamp(c.g * shade, 0, 255); c.b = (byte)Mathf.Clamp(c.b * shade, 0, 255);
-                ep.startColor = c;
+                // the rock's own colour, a stone lighter or darker. (0.5-0.82 on top of an already dark palette colour,
+                // lit by a third of the lamp, made near-black chips: eval18. Pale chips are lit now, not flat white.)
+                ep.startColor = Shade(color, Random.Range(0.84f, 1.08f));
                 ps.Emit(ep, 1);
             }
         }
@@ -675,6 +820,35 @@ namespace Shatterday.Visual
             }
         }
 
+        /// <summary>
+        /// Fine grit sprayed off a turning bit: small lit chips thrown out of the face in a cone and swept round the axis,
+        /// so a drill's bite reads as a grinding spiral (the pick's chips burst straight out; the hammer's are big).
+        /// </summary>
+        public static void Grit(Vector3 pos, Vector3 axis, Color32 color, int count, float speed, float swirl, float size)
+        {
+            Telemetry.Count("fx");
+            var ps = I._debris;
+            count = Mathf.Max(1, Mathf.RoundToInt(count * Core.GraphicsTier.ParticleScale));
+            var cam = I.Cam;
+            Vector3 camPos = cam ? cam.transform.position : pos + axis * 1000f;
+            var t = Vector3.Cross(axis, Mathf.Abs(axis.y) < 0.9f ? Vector3.up : Vector3.right).normalized;
+            var b = Vector3.Cross(axis, t);
+            var ep = new ParticleSystem.EmitParams();
+            for (int k = 0; k < count; k++)
+            {
+                float a = Random.value * Mathf.PI * 2f;
+                var radial = t * Mathf.Cos(a) + b * Mathf.Sin(a);
+                var p = pos + radial * 0.18f;
+                if ((camPos - p).sqrMagnitude < 1.6f * 1.6f) continue;
+                ep.position = p;
+                ep.velocity = axis * speed * Random.Range(0.45f, 0.9f) + radial * speed * Random.Range(0.3f, 0.7f) + Vector3.Cross(axis, radial) * swirl;
+                ep.startSize = size * Random.Range(0.6f, 1.3f);
+                ep.startLifetime = Random.Range(0.5f, 0.9f);
+                ep.startColor = Shade(color, Random.Range(0.84f, 1.08f));
+                ps.Emit(ep, 1);
+            }
+        }
+
         /// <summary>Soft round puffs: blasts, landing dust, jetpack.</summary>
         public static void Puff(Vector3 pos, Color color, int count, float radius, float speed, float size = 0.8f, float life = 0.9f)
         {
@@ -694,64 +868,152 @@ namespace Shatterday.Visual
             }
         }
 
-        /// <summary>Big blast: debris + puff ring + optional flash.</summary>
+        /// <summary>
+        /// A layered blast (pass 83): a white-hot flash, a crisp shock ring racing out, a short fireball with dark smoke
+        /// rolling up behind it, chunky lit rock in the ground's colour (chips and bouncing boulders), a rock-dust
+        /// cloud that hangs, and the shockwave light sweeping the ground. Each layer has its own colour and timing, so
+        /// a still shows a blast and not "a soft orange glow blob" (eval18 07a_popper_blast).
+        /// </summary>
         public static void Blast(Vector3 pos, Vector3 up, float radius, Color32 rock)
         {
             var cam = I.Cam;
             float camDist = cam ? Vector3.Distance(cam.transform.position, pos) : 100f;
             // close to the lens a blast is mostly dust in your face: thin the dust and the glare, keep the rocks
             float near = Mathf.InverseLerp(radius * 5f, radius * 1.5f, camDist);
-            EmitChips(pos, up, rock, Mathf.Clamp((int)(radius * 10), 10, 90), radius * 2.2f, Mathf.Min(0.25f + radius * 0.03f, MaxBlastChip));
-            Boulders(pos, up, rock, Mathf.Clamp(Mathf.RoundToInt(radius * 2.2f), 4, 14), radius);
+            EmitChips(pos, up, rock, Mathf.Clamp((int)(radius * 12), 12, 100), radius * 2.4f, Mathf.Min(0.27f + radius * 0.035f, MaxBlastChip));
+            Boulders(pos, up, rock, Mathf.Clamp(Mathf.RoundToInt(radius * 2.6f), 5, 16), radius);
             Color rc = rock;
-            var dust = Color.Lerp(rc, new Color(0.96f, 0.92f, 0.86f), 0.6f); dust.a = Mathf.Lerp(0.62f, 0.2f, near);
-            Puff(pos + up * radius * 0.3f, dust, Mathf.RoundToInt(Mathf.Clamp(radius * 4f, 6f, 40f) * Mathf.Lerp(1f, 0.3f, near)), radius, radius * Mathf.Lerp(1.4f, 0.75f, near), radius * 0.45f, 1.1f);
-            Ring(pos, up, radius * 2.2f, new Color(dust.r, dust.g, dust.b, Mathf.Lerp(0.7f, 0.35f, near)), Mathf.Clamp((int)(radius * 8), 12, 36));
-            // the shockwave: a hot bright band that punches out across the ground
+            // rock dust: the ground's own colour a touch paler, billowing out and hanging a second and a half (Dust shows
+            // it as given; the ring below goes through the old squaring path, so it keeps its own pale lift)
+            var dust = Color.Lerp(rc, new Color(0.93f, 0.89f, 0.84f), 0.15f); dust.a = Mathf.Lerp(0.7f, 0.25f, near);
+            Dust(pos + up * radius * 0.25f, up, dust, Mathf.RoundToInt(Mathf.Clamp(radius * 3f, 6f, 30f) * Mathf.Lerp(1f, 0.35f, near)), radius * 0.75f, 1.6f, radius * 1.3f);
+            var rd = Color.Lerp(rc, new Color(0.93f, 0.89f, 0.84f), 0.45f);
+            Ring(pos, up, radius * 2.2f, new Color(rd.r, rd.g, rd.b, Mathf.Lerp(0.6f, 0.3f, near)), Mathf.Clamp((int)(radius * 8), 12, 36));
             if (!Reduced)
             {
-                Wave(pos, up, radius * 3.8f, new Color(1f, 0.62f, 0.32f, Mathf.Lerp(0.6f, 0.25f, near)), 0.75f, Mathf.Max(1.4f, radius * 0.65f));
-                BlastPulse(pos, radius * 4.5f, new Color(1f, 0.5f, 0.2f), 0.8f);   // (strength set in BlastPulse)
+                // the shock: a crisp white ring racing out across the ground, and the hot light sweeping the rock
+                ShockRing(pos + up * 0.25f, up, radius * 0.6f, radius * 4.2f, new Color(1f, 0.93f, 0.8f, Mathf.Lerp(1f, 0.5f, near)), 0.5f);
+                ShockRing(pos + up * 0.4f, up, radius * 0.4f, radius * 2.6f, new Color(1f, 0.6f, 0.3f, Mathf.Lerp(0.8f, 0.4f, near)), 0.75f);
+                // (a faint band now: at full strength its glow was most of the "soft orange blob", eval18)
+                Wave(pos, up, radius * 3.8f, new Color(1f, 0.78f, 0.55f, Mathf.Lerp(0.2f, 0.08f, near)), 0.6f, Mathf.Max(0.9f, radius * 0.35f));
+                BlastPulse(pos, radius * 4.5f, new Color(1f, 0.55f, 0.25f), 0.8f);   // (strength set in BlastPulse)
+                // a white-hot core, over in a tenth of a second, inside a wider warm flash
+                Flash(pos + up * radius * 0.4f, new Color(1f, 0.97f, 0.9f, Mathf.Lerp(1f, 0.5f, near)), radius * Mathf.Lerp(0.9f, 0.6f, near), 0.1f);
+                Flash(pos + up * radius * 0.4f, new Color(1f, 0.62f, 0.25f, Mathf.Lerp(0.8f, 0.35f, near)), radius * Mathf.Lerp(1.6f, 0.9f, near), 0.2f);
+                Fireball(pos, up, radius, near);
             }
-            if (!Reduced) Flash(pos + up * radius * 0.4f, new Color(1f, 0.62f, 0.25f, Mathf.Lerp(1f, 0.45f, near)), radius * Mathf.Lerp(1.5f, 0.9f, near), 0.16f);
-            if (!Reduced) Fireball(pos, up, radius, near);
-            DigScar(pos, radius * 0.9f);       // a blast crater keeps its fresh, cracked rim too
+            DigScar(pos, radius * 0.9f);       // a blast crater gets the fresh mark too
             Blasted?.Invoke(pos, radius);
         }
 
         /// <summary>
-        /// A blast's fireball and a spray of hot sparks. The flash is over in a sixth of a second; these hang around
-        /// for half a second or more, so a blast reads as fire and not just dust (and still reads in a still).
+        /// A blast's fireball, the dark smoke rolling up behind it and a spray of hot sparks. The flash is over in a tenth
+        /// of a second; these hang around for half a second or more, so a blast reads as fire and smoke in a still.
         /// </summary>
         static void Fireball(Vector3 pos, Vector3 up, float radius, float near)
         {
             var ps = I._glow;
             var ep = new ParticleSystem.EmitParams();
             float a = Mathf.Lerp(1f, 0.5f, near);
-            // a billowing fireball a good deal bigger than the crater (one crater-wide puff read as a glow)
-            for (int k = 0; k < 6; k++)
+            // a tight, hot fireball (six crater-wide glow puffs piled into one soft orange blob, eval18)
+            for (int k = 0; k < 4; k++)
             {
-                float t = k / 5f;
-                ep.position = pos + up * radius * (0.35f + 0.45f * t) + Random.insideUnitSphere * radius * 0.4f;
-                ep.velocity = (up * 1.0f + Random.insideUnitSphere * 0.45f) * radius * 0.8f;
-                ep.startSize = radius * Random.Range(1.1f, 1.6f) * Mathf.Lerp(1f, 0.6f, near);
-                ep.startLifetime = Random.Range(0.6f, 0.95f);
-                ep.startColor = Color.Lerp(new Color(1f, 0.8f, 0.42f, 0.8f * a), new Color(1f, 0.36f, 0.12f, 0.65f * a), t);
+                float t = k / 3f;
+                ep.position = pos + up * radius * (0.3f + 0.4f * t) + Random.insideUnitSphere * radius * 0.3f;
+                ep.velocity = (up * 1.0f + Random.insideUnitSphere * 0.45f) * radius * 0.9f;
+                ep.startSize = radius * Random.Range(0.7f, 1.0f) * Mathf.Lerp(1f, 0.6f, near);
+                ep.startLifetime = Random.Range(0.4f, 0.6f);
+                ep.startColor = Color.Lerp(new Color(1f, 0.85f, 0.5f, 0.85f * a), new Color(1f, 0.38f, 0.1f, 0.7f * a), t);
+                ps.Emit(ep, 1);
+            }
+            // dark smoke billowing up behind the fire: a dark mass gives the bright layers something to stand against
+            ps = I._smoke;
+            int puffs = Mathf.RoundToInt(Mathf.Clamp(radius * 2.2f, 5f, 16f) * Mathf.Lerp(1f, 0.4f, near) * Core.GraphicsTier.ParticleScale);
+            for (int k = 0; k < puffs; k++)
+            {
+                var dir = (up * 1.2f + Random.insideUnitSphere).normalized;
+                ep.position = pos + up * radius * 0.4f + dir * radius * Random.Range(0.1f, 0.5f);
+                ep.velocity = dir * radius * Random.Range(0.9f, 1.8f) + up * radius * 0.4f;
+                ep.startSize = radius * Random.Range(0.7f, 1.1f) * Mathf.Lerp(1f, 0.6f, near);
+                ep.startLifetime = Random.Range(1.4f, 2.1f);
+                float g = Random.Range(0.2f, 0.32f);
+                // (.gamma: the FX shader linearises a particle colour Unity already made linear, so a dark grey
+                // would come out black; this lands it on the grey meant)
+                var sc = new Color(g * 1.05f, g * 0.95f, g * 1.1f).gamma; sc.a = Mathf.Lerp(0.75f, 0.3f, near);
+                ep.startColor = sc;
                 ps.Emit(ep, 1);
             }
             // hot shards fanning out: stretched streaks, so the burst has direction and speed in a still
             ps = I._streakSparks;
-            int sparks = Mathf.RoundToInt(Mathf.Clamp(radius * 9f, 16f, 40f) * Core.GraphicsTier.ParticleScale * Mathf.Lerp(1f, 0.4f, near));
+            int sparks = Mathf.RoundToInt(Mathf.Clamp(radius * 10f, 18f, 44f) * Core.GraphicsTier.ParticleScale * Mathf.Lerp(1f, 0.4f, near));
             for (int k = 0; k < sparks; k++)
             {
                 var dir = (up * 0.9f + Random.insideUnitSphere).normalized;
                 ep.position = pos + up * radius * 0.3f;
                 ep.velocity = dir * Random.Range(9f, 20f) * Mathf.Sqrt(Mathf.Max(0.5f, radius / 2.5f));
-                ep.startSize = Random.Range(0.12f, 0.2f);
-                ep.startLifetime = Random.Range(0.4f, 0.75f);
+                ep.startSize = Random.Range(0.12f, 0.22f);
+                ep.startLifetime = Random.Range(0.45f, 0.85f);
                 ep.startColor = new Color(1f, Random.Range(0.7f, 0.92f), 0.45f, 1f);
                 ps.Emit(ep, 1);
             }
+        }
+
+        // ── shock rings: a crisp bright band (the target ring's mesh) racing outward, flat on the ground ──
+        class ShockFx { public GameObject go; public MeshRenderer mr; public float t, dur, r0, r1; public Color c; public bool active; }
+        readonly List<ShockFx> _shocks = new List<ShockFx>();
+
+        /// <summary>A crisp ring that races out from r0 to r1 metres over dur seconds, flat across <paramref name="up"/>.</summary>
+        public static void ShockRing(Vector3 pos, Vector3 up, float r0, float r1, Color color, float dur)
+        {
+            Telemetry.Count("fx");
+            var i = I;
+            ShockFx f = null;
+            foreach (var x in i._shocks) if (!x.active) { f = x; break; }
+            if (f == null)
+            {
+                i.EnsureRingMesh();
+                var go = new GameObject("Shock");
+                go.transform.SetParent(i.transform, false);
+                go.AddComponent<MeshFilter>().sharedMesh = _ringMesh;
+                var mr = go.AddComponent<MeshRenderer>();
+                mr.sharedMaterial = i._markerMat;
+                mr.shadowCastingMode = ShadowCastingMode.Off;
+                mr.receiveShadows = false;
+                f = new ShockFx { go = go, mr = mr };
+                i._shocks.Add(f);
+            }
+            f.go.transform.SetPositionAndRotation(pos, Quaternion.LookRotation(up.normalized));
+            f.t = 0f; f.dur = Mathf.Max(0.05f, dur); f.r0 = r0; f.r1 = r1; f.c = color; f.active = true;
+            f.go.SetActive(true);
+            i.StepShock(f, 0f);
+        }
+
+        void StepShock(ShockFx f, float dt)
+        {
+            f.t += dt;
+            float k = Mathf.Clamp01(f.t / f.dur);
+            if (k >= 1f) { f.active = false; f.go.SetActive(false); return; }
+            float ease = 1f - (1f - k) * (1f - k) * (1f - k);
+            // (the mesh's bright band sits at 0.8 of its radius)
+            f.go.transform.localScale = Vector3.one * Mathf.Lerp(f.r0, f.r1, ease) / 0.8f;
+            _waveMpb ??= new MaterialPropertyBlock();
+            var c = f.c; c.a *= (1f - k) * (1f - k) * Mathf.Clamp01(f.t * 30f);
+            _waveMpb.SetColor("_Tint", c);
+            _waveMpb.SetFloat("_Boost", 2.6f);
+            f.mr.SetPropertyBlock(_waveMpb);
+        }
+
+        // ── light pillars: a beam of light standing over a jackpot for a few seconds ──
+        /// <summary>A soft column of light from a to b that holds, then fades over dur seconds.</summary>
+        public static void Pillar(Vector3 a, Vector3 b, Color c, float width, float dur)
+        {
+            Telemetry.Count("fx");
+            var s = I.GetStreak();
+            s.a = a; s.b = b; s.t = 0; s.dur = Mathf.Max(0.05f, dur); s.done = null; s.c = c; s.hold = true;
+            s.lr.startWidth = width; s.lr.endWidth = width * 0.35f;
+            s.lr.startColor = c; s.lr.endColor = new Color(c.r, c.g, c.b, 0f);
+            s.lr.enabled = true;
+            s.lr.SetPosition(0, a); s.lr.SetPosition(1, b);
         }
 
         /// <summary>A strike's spray of white-hot shards, thrown off the face along <paramref name="normal"/>.</summary>
@@ -806,9 +1068,7 @@ namespace Shatterday.Visual
                 ep.velocity = dir * Random.Range(5f, 9f) * Mathf.Sqrt(radius / 2.5f);
                 ep.startSize = Random.Range(0.45f, 0.95f) * Mathf.Clamp(radius / 2.5f, 0.8f, 1.6f);
                 ep.startLifetime = Random.Range(1.8f, 2.6f);
-                var c = color; float shade = Random.Range(0.75f, 1f);
-                c.r = (byte)(c.r * shade); c.g = (byte)(c.g * shade); c.b = (byte)(c.b * shade);
-                ep.startColor = c;
+                ep.startColor = Shade(color, Random.Range(0.84f, 1.05f));
                 ps.Emit(ep, 1);
             }
         }
@@ -852,7 +1112,7 @@ namespace Shatterday.Visual
         {
             Telemetry.Count("fx");
             var s = I.GetStreak();
-            s.a = a; s.b = b; s.t = 0; s.dur = Mathf.Max(0.02f, dur); s.done = done; s.c = c;
+            s.a = a; s.b = b; s.t = 0; s.dur = Mathf.Max(0.02f, dur); s.done = done; s.c = c; s.hold = false;
             s.lr.startWidth = width; s.lr.endWidth = width * 0.4f;
             s.lr.startColor = c; s.lr.endColor = new Color(c.r, c.g, c.b, 0f);
             s.lr.enabled = true;
@@ -954,6 +1214,21 @@ namespace Shatterday.Visual
         MarkerFx GetMarker()
         {
             foreach (var m in _markers) if (!m.active) return m;
+            EnsureRingMesh();
+            var go = new GameObject("Marker");
+            go.transform.SetParent(transform, false);
+            go.AddComponent<MeshFilter>().sharedMesh = _ringMesh;
+            var mr = go.AddComponent<MeshRenderer>();
+            mr.sharedMaterial = _markerMat;
+            mr.shadowCastingMode = ShadowCastingMode.Off;
+            mr.receiveShadows = false;
+            var f = new MarkerFx { go = go, mr = mr };
+            _markers.Add(f);
+            return f;
+        }
+
+        void EnsureRingMesh()
+        {
             if (_ringMesh == null)
             {
                 var radii = new[] { 0.5f, 0.62f, 0.7f, 0.76f, 0.8f, 0.84f, 0.88f, 0.94f, 1f };
@@ -966,16 +1241,6 @@ namespace Shatterday.Visual
                 });
             }
             if (_markerMat == null) { _markerMat = SunBillboard.Additive(null); _markerMat.renderQueue = 3004; }
-            var go = new GameObject("Marker");
-            go.transform.SetParent(transform, false);
-            go.AddComponent<MeshFilter>().sharedMesh = _ringMesh;
-            var mr = go.AddComponent<MeshRenderer>();
-            mr.sharedMaterial = _markerMat;
-            mr.shadowCastingMode = ShadowCastingMode.Off;
-            mr.receiveShadows = false;
-            var f = new MarkerFx { go = go, mr = mr };
-            _markers.Add(f);
-            return f;
         }
 
         void StepMarker(MarkerFx f, float dt)
@@ -998,6 +1263,7 @@ namespace Shatterday.Visual
             float dt = Time.deltaTime;
             for (int i = 0; i < _waves.Count; i++) if (_waves[i].active) StepWave(_waves[i], Time.unscaledDeltaTime);
             for (int i = 0; i < _markers.Count; i++) if (_markers[i].active) StepMarker(_markers[i], dt);
+            for (int i = 0; i < _shocks.Count; i++) if (_shocks[i].active) StepShock(_shocks[i], dt);
             StepPulses(Time.unscaledDeltaTime);
             StepScars();
             foreach (var s in _streaks)
@@ -1005,6 +1271,15 @@ namespace Shatterday.Visual
                 if (!s.lr.enabled) continue;
                 s.t += dt;
                 float k = Mathf.Clamp01(s.t / s.dur);
+                if (s.hold)
+                {
+                    // a standing beam: swells in, holds, fades out
+                    float al = Mathf.Clamp01(s.t * 6f) * (1f - k * k);
+                    var hc = s.c; hc.a *= al;
+                    s.lr.startColor = hc; hc.a = 0f; s.lr.endColor = hc;
+                    if (k >= 1f) { s.lr.enabled = false; s.hold = false; }
+                    continue;
+                }
                 var head = Vector3.Lerp(s.a, s.b, k);
                 var tail = Vector3.Lerp(s.a, s.b, Mathf.Max(0, k - 0.35f));
                 // a falling rock trails a short fiery tail, not a beam from the top of the sky (a 20 m line read as
