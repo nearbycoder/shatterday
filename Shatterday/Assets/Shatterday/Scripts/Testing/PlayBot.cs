@@ -184,6 +184,7 @@ namespace Shatterday.Testing
             long sold = S.SellAll();
             hub["sold"] = sold;
             if (sold > 0) Reward("sale");
+            hub["offers"] = S.S.offeredRequests.Select(r => r.text).ToList();   // (pass 94: the day-3 dive offer)
             if (S.S.offeredRequests.Count > 0) S.ChooseRequest(0);
             // a morning boost: tea on day 1, then whatever sits first on the board
             var boosts = S.RitualOffer();
@@ -203,13 +204,16 @@ namespace Shatterday.Testing
 
             // the morning fitting (pass 94): three on Clover's bench, the bot fits one
             hub["bench"] = S.FittingOffer().Select(u => $"{u.id}{S.Lv(u.id) + 1}:${S.Price(u)}").ToList();
+            long purse = S.S.money;
+            var passed = S.FittingOffer().Where(u => purse >= S.Price(u)).Select(u => u.id).ToList();
             var fit = ChooseFitting(S);
             hub["fitting"] = fit ?? "";
+            // the fittings the purse allowed when the bot chose, and that it left on the bench
+            hub["leftOnBench"] = passed.Where(id => id != fit).ToList();
             var bought = Shop(S);
             if (fit != null) bought.Insert(0, "fit:" + fit);
             hub["bought"] = bought;
             hub["affordableAfter"] = AffordableChoices(S);
-            hub["leftOnBench"] = S.FittingOffer().Where(u => u.id != S.S.fittedId && S.S.money >= S.Price(u)).Select(u => u.id).ToList();
             if (bought.Count > 0) Reward("purchase");
             game.Hub.Refresh();
             yield return WaitReal(0.5f);

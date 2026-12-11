@@ -237,8 +237,11 @@ namespace Shatterday.UI
             // pass 94: where the player's pace lands them (GameSession.ProjectedFinishDay), so the deadline has teeth
             int finish = S.ProjectedFinishDay();
             bool late = S.Diff.deadline && finish > S.Data.days;
-            string pace = finish <= 0 || s.won ? "" : late ? $" · at this pace: day {finish}, too late!" : S.Diff.deadline ? $" · at this pace: day {finish}" : $" · at this pace: done by day {finish}";
-            _daySub.text = S.Diff.deadline ? $"{Mathf.Max(0, S.DaysLeft)} days left{pace}" : $"no deadline{pace}";
+            // (one short line: pass 93's day chip ellipsizes a long one; "Day 12 of 90" above already says what's left)
+            _daySub.text = finish <= 0 || s.won
+                ? (S.Diff.deadline ? $"{Mathf.Max(0, S.DaysLeft)} days until Shatterday" : "no deadline · dig at your own pace")
+                : late ? $"Late! At this pace: day {finish}"
+                : S.Diff.deadline ? $"At this pace: day {finish} of {S.Data.days}" : $"At this pace: done by day {finish}";
             _daySub.EnableInClassList("bad", S.Diff.deadline && (S.DaysLeft <= 10 || late));
             var th = Shatterday.Visual.GrumbleCracks.Thresholds;
             float dd = S.Destroyed01;
@@ -848,6 +851,8 @@ namespace Shatterday.UI
             }
         }
 
+        static string Num(float v) => v < 10f ? v.ToString("0.00") : v.ToString("0.#");
+
         /// <summary>What the next level of a fitting does, before → after, in numbers a shift feels.</summary>
         string FitEffect(UpgradeDef u)
         {
@@ -855,7 +860,8 @@ namespace Shatterday.UI
             var tool = S.CurrentTool;
             switch (u.id)
             {
-                case "oomph": case "swoosh": case "zip": return $"digs {Rate(tool):0.#} → {Rate(tool, u.id):0.#} m³/s";
+                // (two decimals under 10 m³/s: +8% Zip on the pick read "digs 0.7 → 0.7", bot_f1 d2_workbench)
+                case "oomph": case "swoosh": case "zip": return $"digs {Num(Rate(tool))} → {Num(Rate(tool, u.id))} m³/s";
                 case "lucky": return $"triple hits {S.CritChance:P0} → {S.CritChance + per:P0}";
                 case "tanks": return $"air {S.AirSeconds:0} → {S.AirSeconds + per * S.Diff.airMul:0} s a shift";
                 case "puffpack": return $"jetpack {S.JetFuel:0.#} → {S.JetFuel + per * (1 + S.SetBonus("jetpack")):0.#} s";
