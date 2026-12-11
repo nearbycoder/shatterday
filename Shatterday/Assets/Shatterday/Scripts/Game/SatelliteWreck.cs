@@ -250,7 +250,8 @@ namespace Shatterday.Game
                 _smokeT = 0.06f;
                 var back = travel.sqrMagnitude > 0.01f ? -travel.normalized : Vector3.up;
                 FX.PuffBalls(pos + back * 1.6f * scale, back, new Color(0.62f, 0.58f, 0.6f), 1, 2.2f * scale, 0.6f, 1.4f, 0.3f);
-                FX.Flash(pos, new Color(1f, 0.62f, 0.28f, 0.75f), 4.2f * scale, 0.1f);
+                // it burns as it comes in: drawn flame licking off its back, burning down into the smoke trail (pass 101)
+                FX.ToonFire(pos + back * 0.9f * scale, back, 1.7f * scale, 1, 1.2f * scale, 0.55f, new Color(0.5f, 0.46f, 0.5f));
                 FX.Flash(pos - back * 0.4f, new Color(1f, 0.92f, 0.7f, 0.8f), 1.8f * scale, 0.1f);
             }
         }
@@ -338,15 +339,18 @@ namespace Shatterday.Game
                 FX.Star(at.position + outward * 0.15f, new Color(0.7f, 0.88f, 1f, 0.9f), 0.65f, 0.07f);
                 if (Random.value < 0.35f) FX.Sparks(at.position, _up, 4, 4f, 0.07f, new Color(1f, 0.78f, 0.45f, 1f));
             }
-            // a dark column of smoke billows from the split hull: cartoon smoke is a stack of puffs
+            // a dark column of smoke billows up out of the split hull: drawn puffs born at the crack rise, swell and break
+            // up, so a still shows young round puffs low down and ragged old ones high up (pass 101: puffs dropped at
+            // random heights in the column read as "stacked grey balls", eval20 d3_s058-060)
             _smokeT -= Time.deltaTime;
             if (_smokeT <= 0f)
             {
-                _smokeT = 0.12f + calm * 0.2f;
-                float h = Random.Range(0f, 4.5f);
-                var sp = _smokeAt.position + _up * h + Random.insideUnitSphere * 0.35f;
-                float g = Random.Range(0.3f, 0.4f);
-                FX.PuffBalls(sp, _up, new Color(g, g * 0.94f, g * 1.04f), 1, Mathf.Lerp(0.9f, 2.1f, h / 4.5f), 0.7f, Random.Range(1.6f, 2.4f), 0.2f);
+                _smokeT = 0.16f + calm * 0.22f;
+                var sp = _smokeAt.position + _up * 0.3f + Random.insideUnitSphere * 0.3f;
+                float g = Random.Range(0.3f, 0.38f);
+                var drift = Vector3.ProjectOnPlane(Random.insideUnitSphere, _up) * 0.25f;
+                FX.ToonPuffs(sp, (_up + drift).normalized, new Color(g, g * 0.94f, g * 1.04f), 1, Random.Range(1.3f, 1.7f), Random.Range(2.8f, 3.4f),
+                    Random.Range(2.4f, 3.0f), 0.12f, false, true, true);
             }
             // fire licking out of the crack for the first seconds
             if (since < 16f)
@@ -356,7 +360,10 @@ namespace Shatterday.Game
                 {
                     _fireT = 0.1f;
                     float k = 1f - since / 16f;
-                    FX.Flash(_fireAt.position + Random.insideUnitSphere * 0.3f, new Color(1f, Random.Range(0.45f, 0.7f), 0.2f, 0.8f * k), Random.Range(1f, 1.6f), 0.14f);
+                    // drawn flame licking out of the crack, burning down into the smoke (pass 101)
+                    if (Random.value < 0.35f + 0.65f * k)
+                        FX.ToonFire(_fireAt.position + Random.insideUnitSphere * 0.25f, _up, Random.Range(0.8f, 1.2f) * (0.6f + 0.4f * k), 1, 1.3f, 0.6f,
+                            new Color(0.36f, 0.33f, 0.36f));
                 }
             }
         }

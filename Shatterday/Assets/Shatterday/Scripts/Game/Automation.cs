@@ -55,7 +55,7 @@ namespace Shatterday.Game
         public void Begin()
         {
             _rng = new System.Random(session.S.seed * 31 + session.S.day);
-            _showAt = Time.time + 4f; _shells.Clear();
+            _showAt = Time.time + 4f;
             _sweepAxis = Random.onUnitSphere;
             _sweepDir = Vector3.Cross(_sweepAxis, Random.onUnitSphere).normalized;
             SpawnBuddies();
@@ -75,7 +75,7 @@ namespace Shatterday.Game
         void Update()
         {
             using var __probe = Shatterday.Core.Telemetry.Watch("Automation.Update");
-            if (!headless) { Tick(Time.deltaTime); StepShells(); }
+            if (!headless) Tick(Time.deltaTime);
         }
 
         // ─────────────── shells you can see ───────────────
@@ -84,8 +84,6 @@ namespace Shatterday.Game
         // Every second or two, one shot is steered onto ground the camera can see, 10–26 m out: a glowing shell
         // streaks down along the line from the Turnip, a ring in the cannon's colour marks where it will land, and it
         // lands with a flash, a ring of dust and a puff of smoke. Same shot, same dig: only where it lands changes.
-        struct Shell { public Vector3 a, b; public float t, dur; public Color c; public float size; }
-        readonly List<Shell> _shells = new List<Shell>(8);
         float _showAt;
         /// <summary>Shells steered into view since the game started (the play bot reports it per shift).</summary>
         public static int ShellsInView;
@@ -118,23 +116,6 @@ namespace Shatterday.Game
                 return true;
             }
             return false;
-        }
-
-        void StepShells()
-        {
-            float dt = Time.deltaTime;
-            for (int i = _shells.Count - 1; i >= 0; i--)
-            {
-                var s = _shells[i];
-                s.t += dt;
-                float k = Mathf.Clamp01(s.t / s.dur);
-                var head = Vector3.Lerp(s.a, s.b, k);   // (in step with FX.Shot's streak, which moves linearly)
-                // a glowing shell: a hard bright core in a halo of the cannon's colour, redrawn every frame
-                FX.Flash(head, new Color(s.c.r, s.c.g, s.c.b, 0.9f), s.size * 2.4f, 0.09f);
-                FX.Flash(head, new Color(1f, 1f, 0.9f, 1f), s.size, 0.06f);
-                if (k >= 1f) { _shells.RemoveAt(i); continue; }
-                _shells[i] = s;
-            }
         }
 
         public void Tick(float dt)
@@ -285,7 +266,6 @@ namespace Shatterday.Game
                 // the shell streaks in along the line from the Turnip, starting where the camera can follow it
                 var line = from - target;
                 from = target + (line.sqrMagnitude > 1f ? line.normalized : normal) * 42f;
-                _shells.Add(new Shell { a = from, b = target, t = 0f, dur = flight, c = col, size = Mathf.Clamp(rad * 0.45f, 0.7f, 1.6f) });
                 FX.Marker(target, normal, Mathf.Max(1.6f, rad * 1.1f), new Color(col.r, col.g, col.b, 1f), flight);
             }
             bool nearCam = shown || Camera.main && (target - Camera.main.transform.position).sqrMagnitude < 70f * 70f;
@@ -305,10 +285,10 @@ namespace Shatterday.Game
                 }
                 if (shown)
                 {
-                    // a landing you can see in a still: a flash in the cannon's colour, a dust ring, a smoke plume
-                    FX.Flash(target + normal * 0.4f, new Color(col.r, col.g, col.b, 1f), rad * 2.6f, 0.3f);
-                    FX.Ring(target, normal, rad * 1.3f, new Color(0.95f, 0.88f, 0.8f, 0.6f), 14);
-                    FX.Smoke(target + normal * 0.5f, normal, new Color(0.88f, 0.82f, 0.78f, 0.55f), rad * 0.9f, 2.4f, 1.8f);
+                    // a landing you can see in a still: a flash in the cannon's colour, a drawn fireball burning down to
+                    // smoke, a dust ring, sparks and a scorch with cracks (pass 101)
+                    byte gm = world.DominantMaterialNear(target, rad);
+                    FX.ShellBurst(target, normal, rad, col, VoxelMaterials.Get(gm == 0 ? VoxelMaterials.Grumblestone : gm).color);
                 }
                 if ((sound || shown) && pip)
                 {
@@ -317,7 +297,12 @@ namespace Shatterday.Game
                     if (dist < 25f && (rad > 3f || shown)) CameraShake(Mathf.Lerp(rad > 3f ? 0.6f : 0.22f, 0.06f, dist / 25f));
                 }
             };
-            if (nearCam) FX.Shot(from, target, col, flight, c.pattern == "sweep" ? 0.5f : 0.22f, impact);
+            if (nearCam)
+            {
+                // a sweep is a beam; every other cannon throws a shell you can follow (pass 101)
+                if (c.pattern == "sweep") FX.Shot(from, target, col, flight, 0.5f, impact);
+                else FX.Shell(from, target, col, flight, shown ? Mathf.Clamp(rad * 0.5f, 0.9f, 1.7f) : 0.8f, impact);
+            }
             else impact();
         }
 
@@ -551,7 +536,7 @@ namespace Shatterday.Game
                     return;
                 }
                 var from = b.go.transform.position;
-                FX.Shot(from, hit, new Color(0.8f, 0.6f, 1f), 0.6f, 0.15f, () =>
+                FX.Shell(from, hit, new Color(0.8f, 0.6f, 1f), 0.6f, 0.75f, () =>
                 {
                     if (!running || session.Shift == null) return;
                     _r.Clear();

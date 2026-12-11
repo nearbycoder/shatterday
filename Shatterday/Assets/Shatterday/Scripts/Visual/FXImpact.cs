@@ -207,7 +207,15 @@ namespace Shatterday.Visual
         /// </summary>
         public static void PuffBalls(Vector3 pos, Vector3 dir, Color color, int count, float size, float speed, float life, float spread = 0.8f, bool cluster = true)
         {
-            var i = I; if (!i || !i._puffBalls) return;
+            var i = I; if (!i) return;
+            if (i.ToonReady)
+            {
+                // a drawn cloud as wide as the old three-ball billow, lit by the spot (pass 101: the balls read as
+                // "untextured cotton-ball spheres", eval20 d2_s040)
+                ToonPuffs(pos, dir, color, count, size * (cluster ? 1.45f : 1.15f), speed, life * 1.25f, spread);
+                return;
+            }
+            if (!i._puffBalls) return;
             Telemetry.Count("fx");
             count = Mathf.Max(1, Mathf.RoundToInt(count * Core.GraphicsTier.ParticleScale));
             var cam = i.Cam;
@@ -260,7 +268,9 @@ namespace Shatterday.Visual
         /// <summary>A ring of dust billows rolling out across a face from a slam (flat on <paramref name="face"/>).</summary>
         public static void PuffRing(Vector3 pos, Vector3 face, Color color, int count, float size, float speed, float life)
         {
-            var i = I; if (!i || !i._puffBalls) return;
+            var i = I; if (!i) return;
+            if (i.ToonReady) { ToonRing(pos, face, color, count, size * 1.35f, speed, life * 1.2f); return; }
+            if (!i._puffBalls) return;
             Telemetry.Count("fx");
             count = Mathf.Max(3, Mathf.RoundToInt(count * Core.GraphicsTier.ParticleScale));
             var cam = i.Cam;
@@ -491,6 +501,7 @@ namespace Shatterday.Visual
             // (a metre-wide pebble glowing at 0.7 read as an orange crystal: bot film d2_s033)
             Embed(at + n * 0.3f, -n, ember, Mathf.Clamp(rockSize * 0.32f, 0.35f, 0.6f), 0.4f, 3.6f);
             DigScar(at, 1.4f);
+            ImpactMark(at, n, Mathf.Clamp(rockSize * 1.1f, 0.9f, 1.6f), 3.5f);
         }
 
         /// <summary>
@@ -539,11 +550,9 @@ namespace Shatterday.Visual
 
         void StepImpact(float dt)
         {
-            long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
             for (int k = 0; k < _stars.Count; k++) if (_stars[k].active) StepStar(_stars[k], dt);
             for (int k = 0; k < _shadows.Count; k++) if (_shadows[k].active) StepShadow(_shadows[k], dt);
             StepRubble(dt);
-            Cost.Add(ref StepCost, t0);
         }
 
         // ─────────────────────────── what it costs (the play bot reports it) ───────────────────────────
@@ -558,7 +567,8 @@ namespace Shatterday.Visual
                 c.n++; c.sumMs += ms; if (ms > c.maxMs) c.maxMs = ms;
             }
         }
-        /// <summary>The impact layer's step per frame (rubble, stars, shadows), and one tool hit's effects (HitFx.Play).</summary>
+        /// <summary>The impact layer's step per frame (rubble, stars, shadows, and from pass 101 the scorch marks and the
+        /// pebbles' and shells' trails), and one tool hit's effects (HitFx.Play).</summary>
         public static Cost StepCost, HitCost;
     }
 }

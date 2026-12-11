@@ -576,10 +576,9 @@ namespace Shatterday.Game
         {
             _scanCooldown = 2.5f;
             Sfx.Play("scanner_ping");
-            FX.Ring(Pip.transform.position + Pip.Up * 0.2f, Pip.Up, Mathf.Min(session.ScannerRange, 30f), new Color(0.3f, 0.95f, 0.85f, 0.45f), 30);
-            // the sweep you can see: a cyan band racing out over the ground to the scanner's range
-            FX.Wave(Pip.transform.position, Pip.Up, session.ScannerRange, new Color(0.35f, 1f, 0.9f, 0.45f), 1.5f, 1.8f);
-            FX.ScanPulse(Pip.transform.position, session.ScannerRange, new Color(0.3f, 1f, 0.88f), 1.6f);
+            // the sweep you can see: a sonar wave drawn on the ground itself, racing out to the scanner's range over
+            // every bump it crosses (pass 101: a ring of dust puffs and a floating band, "a loop of the same puffs")
+            FX.ScanSweep(Pip.transform.position, Pip.Up, session.ScannerRange);
             Scanner.Scan(world, Pip.transform.position, session.ScannerRange, 2, Blips);
             var here = Pip.transform.position;
             Scanner.SortByDistance(Blips, here);

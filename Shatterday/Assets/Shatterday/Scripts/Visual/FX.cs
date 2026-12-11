@@ -31,7 +31,12 @@ namespace Shatterday.Visual
         ParticleSystemForceField _pull;
         Camera _cam;
 
-        class Streak { public LineRenderer lr; public Vector3 a, b; public float t, dur, smoke; public System.Action done; public Color c; public Transform head; public bool hold; }
+        class Streak
+        {
+            public LineRenderer lr; public Vector3 a, b; public float t, dur, smoke; public System.Action done; public Color c; public Transform head; public bool hold;
+            // pass 101: 0 a falling pebble, 1 a cannon shell; where the trail last left a puff
+            public int kind; public Vector3 trailAt; public bool trailFire;
+        }
         readonly List<Transform> _rocks = new List<Transform>();
 
         void Awake()
@@ -40,6 +45,7 @@ namespace Shatterday.Visual
             for (int k = 0; k < ScarCount; k++) _scarT[k] = -999f;
             Shader.SetGlobalVectorArray(DigScarId, _scar);      // fixes the arrays' size for the shader
             Shader.SetGlobalVectorArray(DigScarSId, _scarS);
+            ClearMarks();                                        // (fixes the scorch arrays' size too)
             _chips = new[] { RockChip(11), RockChip(23), RockChip(37) };
             // chips flying at the lens shrink into their own centre before they turn into frame-filling slabs (they
             // used to dissolve in a screen-door dither, which read as "checker quads" and "dark dithered blocks",
@@ -160,6 +166,8 @@ namespace Shatterday.Visual
             shext.AddInfluence(_pull);
             // rubble that bounces and settles, toon dust puffs, impact stars, landing shadows (pass 95, FXImpact.cs)
             AwakeImpact(chipMat);
+            // drawn cartoon smoke, dust and fire, crisp sparks (pass 101, FXToon.cs)
+            AwakeToon();
         }
 
         // Mesh particles are baked in world space, so the Toon shader's near-shrink (mode 1) needs each particle's
@@ -376,6 +384,7 @@ namespace Shatterday.Visual
             Shader.SetGlobalVectorArray(DigScarId, i._scar);
             Shader.SetGlobalVectorArray(DigScarSId, i._scarS);
             Shader.SetGlobalFloat(DigFlareOnId, 0f);
+            i.ClearMarks();
         }
 
         void StepScars()
@@ -479,6 +488,13 @@ namespace Shatterday.Visual
         /// <summary>Rock dust that billows out of a hit, slows and hangs a moment (alpha-blended, unlit, rock-tinted).</summary>
         public static void Dust(Vector3 pos, Vector3 normal, Color color, int count, float size, float life, float speed = 1.2f)
         {
+            if (I.ToonReady)
+            {
+                // drawn dust (pass 101): the soft haze was a blur behind the billows. The colour arrives lit.
+                var dc = color; dc.a = 1f;
+                ToonPuffs(pos, normal, dc, Mathf.Max(1, Mathf.CeilToInt(count * 0.6f)), size * 1.25f, speed, life * 0.9f, 0.75f, false, false);
+                return;
+            }
             Telemetry.Count("fx");
             var ps = I._dust;
             count = Mathf.Max(1, Mathf.RoundToInt(count * Core.GraphicsTier.ParticleScale));
@@ -571,6 +587,7 @@ namespace Shatterday.Visual
             Shader.SetGlobalVectorArray(DigScarSId, _scarS);
             Shader.SetGlobalFloat(DigFlareOnId, 0f);
             _scarsLive = false;
+            ClearMarks();
         }
 
         // ─────────────────────────── waves ───────────────────────────
@@ -856,6 +873,16 @@ namespace Shatterday.Visual
         /// <summary>Soft round puffs: blasts, landing dust, jetpack.</summary>
         public static void Puff(Vector3 pos, Color color, int count, float radius, float speed, float size = 0.8f, float life = 0.9f)
         {
+            if (I.ToonReady && I._hasCenter && size < 2.8f)
+            {
+                // drawn puffs in a shift (pass 101); the hub's and the ending's big ones stay soft. A warm colour is a
+                // thruster's or a fuse's flame, the rest dust (they were drawn squared: keep that tone)
+                bool fire = IsFire(color);
+                var pc = Squared(color); pc.a = 1f;
+                if (fire) ToonFire(pos, Random.onUnitSphere, size * 1.2f, count, speed * 0.6f, life * 1.1f, Lit(new Color(0.42f, 0.38f, 0.42f), SpotLight(pos)));
+                else ToonPuffs(pos, Random.onUnitSphere, pc, count, size * 1.2f, speed * 0.6f, life * 1.15f, 1.6f);
+                return;
+            }
             Telemetry.Count("fx");
             var ps = I._puffs;
             count = Mathf.Max(1, Mathf.RoundToInt(count * Core.GraphicsTier.ParticleScale));
@@ -890,6 +917,7 @@ namespace Shatterday.Visual
             // rock dust: the ground's own colour a touch paler, billowing out and hanging a second and a half (Dust shows
             // it as given; the ring below goes through the old squaring path, so it keeps its own pale lift)
             var dust = Color.Lerp(rc, new Color(0.93f, 0.89f, 0.84f), 0.15f); dust.a = Mathf.Lerp(0.7f, 0.25f, near);
+            if (I.ToonReady) { var dl = SpotLight(pos + up * radius * 0.5f); dust = new Color(dust.r * dl.r, dust.g * dl.g, dust.b * dl.b, dust.a); }
             Dust(pos + up * radius * 0.25f, up, dust, Mathf.RoundToInt(Mathf.Clamp(radius * 3f, 6f, 30f) * Mathf.Lerp(1f, 0.35f, near)), radius * 0.75f, 1.6f, radius * 1.3f);
             var rd = Color.Lerp(rc, new Color(0.93f, 0.89f, 0.84f), 0.45f);
             Ring(pos, up, radius * 2.2f, new Color(rd.r, rd.g, rd.b, Mathf.Lerp(0.6f, 0.3f, near)), Mathf.Clamp((int)(radius * 8), 12, 36));
@@ -907,6 +935,7 @@ namespace Shatterday.Visual
                 Fireball(pos, up, radius, near);
             }
             DigScar(pos, radius * 0.9f);       // a blast crater gets the fresh mark too
+            ImpactMark(pos, up, radius * 1.05f, 5f);   // and a scorch with cracks running out of it (pass 101)
             Blasted?.Invoke(pos, radius);
         }
 
@@ -918,6 +947,24 @@ namespace Shatterday.Visual
         {
             var ps = I._glow;
             var ep = new ParticleSystem.EmitParams();
+            if (I.ToonReady)
+            {
+                // drawn fire (pass 101): flame puffs that burn down to glowing hearts in dark smoke as they roll up, and
+                // a dark drawn cloud behind them, so a blast is a cartoon explosion and not "a soft orange glow blob"
+                var sl = SpotLight(pos + up * radius * 0.6f);
+                var smoke = new Color(0.4f * sl.r, 0.36f * sl.g, 0.4f * sl.b, 1f);
+                ToonFire(pos + up * radius * 0.3f, up, radius * 1.05f, Mathf.RoundToInt(Mathf.Clamp(radius * 2.4f, 4f, 11f)), radius * 1.3f, 1.6f, smoke);
+                ToonPuffs(pos + up * radius * 0.7f, up, smoke, Mathf.RoundToInt(Mathf.Clamp(radius * 1.6f, 3f, 10f) * Mathf.Lerp(1f, 0.5f, near)),
+                    radius * 1.1f, radius * 0.7f, 2.2f, 0.9f, false, false, true);
+                // one white-hot core flash under it all, over in a tenth of a second
+                ep.position = pos + up * radius * 0.4f; ep.velocity = Vector3.zero;
+                ep.startSize = radius * 1.2f * Mathf.Lerp(1f, 0.6f, near); ep.startLifetime = 0.12f;
+                ep.startColor = new Color(1f, 0.9f, 0.7f, 0.8f * Mathf.Lerp(1f, 0.5f, near));
+                ps.Emit(ep, 1);
+                HotStreaks(pos + up * radius * 0.3f, up, Mathf.RoundToInt(Mathf.Clamp(radius * 9f, 16f, 40f) * Mathf.Lerp(1f, 0.4f, near)),
+                    14f * Mathf.Sqrt(Mathf.Max(0.5f, radius / 2.5f)), 0.16f);
+                return;
+            }
             float a = Mathf.Lerp(1f, 0.5f, near);
             // a tight, hot fireball (six crater-wide glow puffs piled into one soft orange blob, eval18)
             for (int k = 0; k < 4; k++)
@@ -1042,6 +1089,21 @@ namespace Shatterday.Visual
         /// <summary>A rising smoke puff (a crash site's plume): drifts up along <paramref name="up"/>.</summary>
         public static void Smoke(Vector3 pos, Vector3 up, Color color, float size, float life, float rise)
         {
+            var i = I;
+            if (i.ToonReady && i._hasCenter)
+            {
+                // a drawn puff that rises, billows and breaks up (pass 101). Warm colours are flame turning to smoke.
+                var p = pos + Random.insideUnitSphere * 0.3f;
+                var v = up * rise * Random.Range(0.75f, 1.2f) + Random.insideUnitSphere * 0.35f;
+                if (IsFire(color))
+                    i.EmitToon(i._toonFire, p, v, size * Random.Range(1.0f, 1.4f), life * Random.Range(0.9f, 1.25f), Lit(new Color(0.42f, 0.38f, 0.42f), SpotLight(pos)));
+                else
+                {
+                    var c = Lit(Squared(color), SpotLight(pos)); c.a = 1f;
+                    i.EmitToon(i._toonRise, p, v, size * Random.Range(1.05f, 1.45f), life * Random.Range(0.9f, 1.25f), c);
+                }
+                return;
+            }
             var ps = I._puffs;
             var ep = new ParticleSystem.EmitParams
             {
@@ -1080,6 +1142,13 @@ namespace Shatterday.Visual
         /// <summary>A flat ring of dust racing outward along the ground (shockwaves, scanner pulses).</summary>
         public static void Ring(Vector3 pos, Vector3 up, float radius, Color color, int count)
         {
+            if (I.ToonReady && I._hasCenter && radius < 30f)
+            {
+                // a drawn dust ring rolling out over the ground (pass 101); the ending's 60-90 m rings stay soft
+                var rc = Squared(color); rc.a = 1f;
+                ToonRing(pos + up * 0.2f, up, rc, Mathf.Clamp(Mathf.RoundToInt(count * 0.6f), 6, 20), Mathf.Clamp(radius * 0.34f, 0.6f, 2.6f), radius / 0.7f, 0.7f);
+                return;
+            }
             Telemetry.Count("fx");
             var ps = I._puffs;
             count = Mathf.Max(6, Mathf.RoundToInt(count * Core.GraphicsTier.ParticleScale));
@@ -1127,7 +1196,8 @@ namespace Shatterday.Visual
         public static void Meteor(Vector3 a, Vector3 b, Color c, float dur, float size, System.Action done)
         {
             // the streak stays slim however big the rock (a 1.8 m wide line passing the lens was "a yellow smear")
-            Shot(a, b, c, dur, Mathf.Min(size * 0.55f, 0.6f), done);
+            // (thinner again under a drawn contrail, which carries the fall now: pass 101)
+            Shot(a, b, c, dur, I.ToonReady ? Mathf.Min(size * 0.32f, 0.36f) : Mathf.Min(size * 0.55f, 0.6f), done);
             var s = I._streaks[I._lastStreak];
             s.head = I.GetRock(c);
             s.head.localScale = Vector3.one * size;
@@ -1135,6 +1205,7 @@ namespace Shatterday.Visual
             s.head.rotation = Random.rotationUniform;
             s.head.gameObject.SetActive(true);
             s.smoke = 0f;
+            s.trailAt = a;
         }
 
         Transform GetRock(Color c)
@@ -1179,7 +1250,7 @@ namespace Shatterday.Visual
 
         Streak GetStreak()
         {
-            for (int i = 0; i < _streaks.Count; i++) if (!_streaks[i].lr.enabled) { _lastStreak = i; _streaks[i].head = null; return _streaks[i]; }
+            for (int i = 0; i < _streaks.Count; i++) if (!_streaks[i].lr.enabled) { _lastStreak = i; _streaks[i].head = null; _streaks[i].kind = 0; return _streaks[i]; }
             _lastStreak = _streaks.Count;
             var go = new GameObject("Streak");
             go.transform.SetParent(transform, false);
@@ -1272,7 +1343,9 @@ namespace Shatterday.Visual
             for (int i = 0; i < _shocks.Count; i++) if (_shocks[i].active) StepShock(_shocks[i], dt);
             StepPulses(Time.unscaledDeltaTime);
             StepScars();
+            long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
             StepImpact(dt);
+            StepMarks(dt);
             foreach (var s in _streaks)
             {
                 if (!s.lr.enabled) continue;
@@ -1293,7 +1366,7 @@ namespace Shatterday.Visual
                 // "yellow laser columns" and the rock at its foot went unnoticed: "no pebbles in frame", eval14)
                 if (s.head)
                 {
-                    var back = tail - head; float bl = back.magnitude, cap = s.head.localScale.x * 5f + 2f;
+                    var back = tail - head; float bl = back.magnitude, cap = s.kind == 1 ? s.head.localScale.x * 3f + 1f : s.head.localScale.x * 5f + 2f;
                     if (bl > cap) tail = head + back * (cap / bl);
                 }
                 s.lr.SetPosition(0, head);
@@ -1301,24 +1374,28 @@ namespace Shatterday.Visual
                 if (s.head)
                 {
                     s.head.position = head;
-                    s.head.Rotate(220f * dt, 140f * dt, 0f, Space.Self);
-                    s.smoke -= dt;
-                    if (s.smoke <= 0f)
+                    if (s.kind == 1)
                     {
-                        s.smoke = 0.045f;
-                        // a trail of cel-shaded smoke billows that hang a second behind the rock, so its path across the
-                        // frame still reads after it has landed (a soft streak and orange rings were all eval19 saw:
-                        // "no readable pebbles", d2_s032, 12b_pebble_shower)
-                        float rs = s.head.localScale.x;
-                        var back = (s.a - s.b).normalized;
-                        // beads on a string, never boulders: the aimed pebble's trail 10 m from the lens was a stack of
-                        // metre-wide balls (bot_s4saw/film/d2_s028), so a billow is at most ~1.6 degrees across
-                        float bead = rs * 0.45f;
-                        var lens = Cam;
-                        if (lens) bead = Mathf.Min(bead, (head - lens.transform.position).magnitude * 0.028f);
-                        PuffBalls(head + back * rs * 0.6f, back, new Color(0.8f, 0.74f, 0.72f), 1, bead, 0.5f, 0.75f, 0.25f, false);
-                        // the rock burns as it falls: a hot halo round the head, small enough that the rock reads
-                        Flash(head - back * rs * 0.1f, new Color(1f, 0.62f, 0.3f, 0.55f), rs * 1.35f, 0.1f);
+                        // a shell flies nose first, spinning on its axis
+                        var fl = s.b - s.a;
+                        if (fl.sqrMagnitude > 1e-4f) s.head.rotation = Quaternion.LookRotation(fl) * Quaternion.Euler(0f, 0f, s.t * 900f);
+                    }
+                    else s.head.Rotate(220f * dt, 140f * dt, 0f, Space.Self);
+                    if (ToonReady) Contrail(s, head);
+                    else
+                    {
+                        s.smoke -= dt;
+                        if (s.smoke <= 0f)
+                        {
+                            s.smoke = 0.045f;
+                            float rs = s.head.localScale.x;
+                            var bk = (s.a - s.b).normalized;
+                            float bead = rs * 0.45f;
+                            var lens = Cam;
+                            if (lens) bead = Mathf.Min(bead, (head - lens.transform.position).magnitude * 0.028f);
+                            PuffBalls(head + bk * rs * 0.6f, bk, new Color(0.8f, 0.74f, 0.72f), 1, bead, 0.5f, 0.75f, 0.25f, false);
+                            Flash(head - bk * rs * 0.1f, new Color(1f, 0.62f, 0.3f, 0.55f), rs * 1.35f, 0.1f);
+                        }
                     }
                 }
                 if (k >= 1f)
@@ -1329,6 +1406,7 @@ namespace Shatterday.Visual
                     d?.Invoke();
                 }
             }
+            Cost.Add(ref StepCost, t0);
         }
     }
 }

@@ -53,7 +53,8 @@ namespace Shatterday.Testing
         readonly HashSet<string> _eventsSeen = new HashSet<string>();
         float _playClock;            // seconds spent in shift Playing
         int _hits, _hitsWithFx, _hitsWithSfx, _hitsWithShakeOrFx;
-        static readonly string[] ImpactKeys = { "breakCavity", "breakChunk", "rubble", "pebbleInFrame", "satInSky", "wreck", "wreckInView" };
+        static readonly string[] ImpactKeys = { "breakCavity", "breakChunk", "rubble", "pebbleInFrame", "satInSky", "wreck", "wreckInView",
+            "toonPuff", "toonFire", "shell", "scorch", "scanSweep" };   // (pass 101: the drawn effects, per shift)
         int _stuck, _blocked, _camInRockFrames, _camFrames, _blackouts, _banks;
         int _pipHidden, _pipOff, _beatFrames, _beatLost;   // frames where Pip is not in the picture (and during camera beats)
         float _firstHitAfterLaunch = -1f, _landingSeconds = -1f;

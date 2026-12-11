@@ -139,6 +139,12 @@ Shader "Shatterday/Toon"
         float4 _DigScarS[12];
         half _DigFlareOn;           // strongest live flare (FX); 0 skips the scar loop
         float4 _DigScarBound;       // a sphere round every live scar (FX): pixels outside it skip the loop
+        // scorch marks (FX.ImpactMark, pass 101): xyz centre, w radius; N.xyz ground normal, N.w seed; S = strengths
+        float4 _Impact[4];
+        float4 _ImpactN[4];
+        half4 _ImpactS;
+        float4 _ImpactBound;
+        half _ImpactOn;
 
         half Ring(float3 p, float4 pulse, half width, half trail, half trailWeight)
         {
@@ -148,11 +154,53 @@ Shader "Shatterday/Toon"
             return front + behind * trailWeight;
         }
 
+        // ── the scan wave (pass 101) ──
+        // A sonar sweep drawn on the ground itself, so it hugs every bump and wall it crosses: a crisp white-cyan front
+        // with an ink line just ahead of it, three ripples chasing it, and a cyan wash over the ground it has swept
+        // (eval20: "the scan ring is a loop of the same puffs", 06_scan). Ore it crosses flares.
+        half ScanWave(float3 p)
+        {
+            float x = _Pulse0.w - distance(p, _Pulse0.xyz);      // metres behind the front (negative: ahead of it)
+            if (x < -0.3 || x > 7.0) return 0.0h;
+            half hx = (half)x;
+            half front = smoothstep(-0.05h, 0.03h, hx) * (1.0h - smoothstep(0.4h, 0.5h, hx));
+            half hot = smoothstep(-0.05h, 0.03h, hx) * (1.0h - smoothstep(0.1h, 0.16h, hx));
+            half rip = 0.0h;
+            UNITY_UNROLL for (int k = 1; k <= 3; k++)
+            {
+                half c = (half)k * 1.5h;
+                rip += (1.0h - smoothstep(0.07h, 0.13h, abs(hx - c))) * (0.62h - 0.15h * (half)k);
+            }
+            half wash = (1.0h - smoothstep(0.0h, 6.5h, hx)) * step(0.0h, hx) * 0.16h;
+            return front * 1.5h + hot * 1.2h + rip + wash;
+        }
+
+        /// The ink line running just ahead of the scan front and the cyan the wave lays on the rock (a multiplier on
+        /// the lit colour).
+        half3 ScanInk(float3 p)
+        {
+            if (_PulseCol0.a <= 0.001h) return half3(1.0h, 1.0h, 1.0h);
+            half x = (half)(_Pulse0.w - distance(p, _Pulse0.xyz));
+            half inkLine = smoothstep(-0.3h, -0.22h, x) * (1.0h - smoothstep(-0.07h, -0.02h, x));
+            half a = saturate(_PulseCol0.a * 1.6h);
+            // the rock under the wave takes its colour before the glow is added, so on pale rock the wave reads
+            // cyan and not as a white smear (smoke_t2/06)
+            half w = saturate(ScanWave(p) * 0.55h) * a;
+            half3 tint = lerp(half3(1.0h, 1.0h, 1.0h), half3(0.42h, 0.9h, 1.0h), w);
+            return tint * (1.0h - inkLine * 0.55h * a);
+        }
+
         half3 Pulses(float3 p, half oreMask)
         {
             half3 e = 0;
             // ore lights up as the scan passes over it
-            if (_PulseCol0.a > 0.001h) e += _PulseCol0.rgb * _PulseCol0.a * Ring(p, _Pulse0, 0.7h, 4.0h, 0.1h) * (1.0h + oreMask * 7.0h);
+            if (_PulseCol0.a > 0.001h)
+            {
+                half w = ScanWave(p);
+                // (white-hot at the front, cyan behind it)
+                half3 sc = lerp(_PulseCol0.rgb, half3(0.85h, 1.0h, 0.98h), saturate(w - 1.4h));
+                e += sc * _PulseCol0.a * w * (1.0h + oreMask * 7.0h);
+            }
             if (_PulseCol1.a > 0.001h) e += _PulseCol1.rgb * _PulseCol1.a * Ring(p, _Pulse1, 0.7h, 2.5h, 0.22h);
             if (_DigGlowCol.a > 0.001h)
             {
@@ -194,6 +242,46 @@ Shader "Shatterday/Toon"
             // threshold: on top of the dig glow and the lamp, a wider, brighter one bloomed into a peach blob in tunnels
             emit = lerp(half3(0.55h, 0.1h, 0.04h), half3(1.0h, 0.62h, 0.3h), hot) * hot * 0.45h;
             return albedo;
+        }
+
+        // ── scorch marks (FX.ImpactMark, pass 101) ──
+        // A blast, a shell or a pebble leaves a sooty disc with a wobbly crisp edge and a few jagged cracks running out
+        // of it for a few seconds (eval20: "impact flashes and decals"). Big impacts only, never a dig: noise cracks
+        // under every bite netted the ground in dark veins (pass 83). Pixels outside the marks' bound skip it.
+        half3 ImpactMarks(float3 pw, half3 albedo)
+        {
+            if (_ImpactOn <= 0.001h) return albedo;
+            float3 bd = pw - _ImpactBound.xyz;
+            if (dot(bd, bd) > _ImpactBound.w * _ImpactBound.w) return albedo;
+            half dark = 0.0h;
+            UNITY_UNROLL for (int k = 0; k < 4; k++)
+            {
+                half st = _ImpactS[k];
+                float4 c = _Impact[k];
+                if (st <= 0.001h || c.w <= 0.0) continue;
+                float3 nn = _ImpactN[k].xyz;
+                float seed = _ImpactN[k].w;
+                float3 v = pw - c.xyz;
+                float r = length(v) / c.w;
+                if (r > 1.9) continue;
+                float3 t1 = normalize(cross(nn, abs(nn.y) < 0.9 ? float3(0, 1, 0) : float3(1, 0, 0)));
+                float3 t2 = cross(nn, t1);
+                float ang = atan2(dot(v, t2), dot(v, t1));
+                // the soot: a disc whose rim wobbles, cut crisp, a shade darker toward its heart
+                half wob = (half)(0.9 + 0.09 * sin(ang * 5.0 + seed * 7.0) + 0.05 * sin(ang * 11.0 + seed * 3.0));
+                half hr = (half)r;
+                half disc = 1.0h - smoothstep(wob - 0.035h, wob + 0.035h, hr);
+                half soot = disc * lerp(0.62h, 0.4h, saturate(hr / wob));
+                // cracks: jagged lines out of the rim, some sectors left whole, thinning to a point
+                float sec = ang * (7.0 / 6.2831853) + seed * 5.0 + 0.16 * sin(r * 9.0 + seed * 11.0);
+                float cell = floor(sec);
+                half keep = step(0.35h, (half)frac(sin(cell * 12.9898 + seed * 78.233) * 43758.5453));
+                half f = (half)abs(frac(sec) - 0.5) * 2.0h;          // 0 on the crack's centre line
+                half wdt = 0.16h * saturate((1.75h - hr) / 1.0h);
+                half crack = (1.0h - smoothstep(wdt * 0.6h, wdt, f)) * step(0.7h, hr) * keep;
+                dark = max(dark, max(soot, crack * 0.7h) * st);
+            }
+            return albedo * (1.0h - dark);
         }
 
         // cheap value noise for procedural rock detail (no textures)
@@ -803,6 +891,7 @@ Shader "Shatterday/Toon"
                         // the walls, and a dozen of them stacked into ghost rings over everything: eval12/13 "ring
                         // smears". The wear field marks broken rock after that.)
                         albedo = DigScars(pw, albedo, digEmit);       // a fresh bite's hollow and hot heart (FX)
+                        albedo = ImpactMarks(pw, albedo);             // a blast's or a shell's scorch (FX, pass 101)
                         // the landing pad (material 6): deck plates on top, a built plinth down its sides
                         if (isPad > 0.5h) albedo = PadPlinth(albedo, pw, top, depth, camD, orbit);
                         // sun-kissed tops: faces that look "up" off the asteroid are a touch warmer and lighter
@@ -975,6 +1064,7 @@ Shader "Shatterday/Toon"
                 col += digEmit;
                 // (rock and crystals only: a ring of light washing over Pip reads as a glitch)
                 half oreMask = fieldsOn > 0.5h ? saturate(oreGlow * 4.0h) * oreK : saturate(i.color.a * 4.0h);
+                col *= lerp(half3(1.0h, 1.0h, 1.0h), ScanInk(i.positionWS), saturate(_RockDetail + oreMask));
                 col += Pulses(i.positionWS, oreMask) * saturate(_RockDetail + oreMask);
 
                 // where the tunnel cut-away opens the rock: a cut section a shade darker than the walls round it, so it

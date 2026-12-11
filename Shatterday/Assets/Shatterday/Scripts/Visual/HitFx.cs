@@ -77,10 +77,11 @@ namespace Shatterday.Visual
             // The toon billows and the stones are lit by the shader itself.
             bool sun = !world.RaycastVoxels(point + face * 0.6f, -SceneDressing.SunDir, 40f, out _, out _);
             float open = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.2f, 0.85f, ao));
-            var shade = new Color(0.52f, 0.5f, 0.72f) * Mathf.Lerp(0.55f, 1f, open);
-            var light = Color.Lerp(shade, new Color(0.84f, 0.8f, 0.76f), sun ? open : 0f);
-            var dust = new Color(rcol.r * light.r, rcol.g * light.g, rcol.b * light.b, 1f);
+            // (pass 101: the drawn dust takes the same light as the billows, handed on so they cost no second ray)
+            var light = FX.LightOf(ao, sun);
+            FX.PrimeLight(point, light);
             var billow = FX.DustOf(rcol);
+            var dust = new Color(billow.r * light.r, billow.g * light.g, billow.b * light.b, 1f);
             var dn = (face + n).normalized;
             // the blade's sweep: across the face, toward the lens's right (a sheet of sparks seen edge-on is a line)
             var across = Vector3.ProjectOnPlane(cam ? cam.right : Vector3.Cross(up, n), face);
