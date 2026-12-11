@@ -539,6 +539,22 @@ A first run of this eval was thrown away. Pass 60's first squeezed-text audit me
 | eval9 | 70.2 | 64.2 | 4.5 | 5.4 |
 | eval10 | 71.0 | 64.0 | 4.1 | 6.0 |
 
+## Plan for 89–97 (from eval19)
+
+Nine passes, run in parallel, sharing three Unity slots (at most three editors or players at once) instead of one GPU lock. The target is now an eval of 80.
+
+| Pass | Theme |
+|---|---|
+| 89 | A clean image: anti-aliasing that reaches the player and the captures, no straight shadow seams across rock, no milky haze on near rock, a sun with unclipped rays |
+| 90 | Light in the deep: a warm lamp on Pip, cooler and darker ambient with depth, ore that lights the rock round it, a rim on Pip, the sun sneeze flooding into tunnels |
+| 91 | Rock and ore that read: colour that follows the form (crease shade, ridge light, fine detail), strata every ~5 m, contrasting dug faces with crisp rims, fewer facets, ore as embedded crystal clusters |
+| 92 | Camera and framing: a 25–40° pitch clamp while digging, no circular cutaway, a safe zone that keeps Pip clear of the HUD and bottom prompts, a slightly wider dig view |
+| 93 | A calm HUD and honest numbers: air, pouch and one goal strip by default, one toast at a time, first-time callouts for multipliers, one live price everywhere, a tidy shift report |
+| 94 | Stakes and choices: novice and casual finish close to the deadline, a projected finish day in the hub, mornings with a real choice, tool tiers that change how you dig, risky deep dives |
+| 95 | Dig impact and events: debris and signatures scaled by tool, breakthrough kicks, visible falling pebbles with shadows, a satellite wreck worth racing to, no event repeats |
+| 96 | The Grumble shrinks and shatters: a carved face with glowing eyes, a visible chunk every 1–2 days, one crack-and-chunk story, a real fracture ending and a happy final portrait |
+| 97 | The hub room: crafted props, earned curios in colour, a room that changes with progress, Pip larger in hub shots, crisp signs |
+
 ## Plan for 82–88 (from eval18)
 
 Seven passes, run in parallel as in block Q.
