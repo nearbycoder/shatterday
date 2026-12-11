@@ -168,7 +168,7 @@ namespace Shatterday.Voxel
                 float rr = math.length(pc);
                 float3 dirc = pc / math.max(rr, 1e-3f);
                 // (exact, per cell: an 8 m lattice was a metre out in places, and spires' ice showed on plain ground)
-                float depth = R > 0f ? AsteroidShape.Depth(pc, rr, R * (1f + AsteroidShape.Lump(dirc, seedOff)), shape) * voxelSize : 0f;
+                float depth = R > 0f ? AsteroidShape.FaceCarved(AsteroidShape.Depth(pc, rr, R * (1f + AsteroidShape.Lump(dirc, seedOff)), shape) * voxelSize, dirc) : 0f;
                 cellColors[ci] = CellColor(bx, by, bz, mask, g, depth, out var oreW);
                 cellOre[ci] = oreW;
                 cellField[ci] = new float4(noise.snoise(dirc * 1.25f + 3.1f), noise.snoise(dirc * 1.4f + 11.7f), 0f, depth);

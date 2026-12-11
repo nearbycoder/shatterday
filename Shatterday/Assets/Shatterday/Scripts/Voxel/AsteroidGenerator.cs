@@ -231,6 +231,39 @@ namespace Shatterday.Voxel
             }
             return math.min(rs + rim - r, bowl);
         }
+
+        /// <summary>
+        /// Depth (m) with the face that <c>GrumbleSculpt</c> carves after this first surface is laid down counted as
+        /// crust. Its brows and cheeks stand up to about 5 m proud and its sockets and scowl sink up to about 6 m, so
+        /// they coloured as spires and as dug rock: lilac and slate patches round the eyes and mouth from the hub
+        /// (passes 84 and 85 merged). Only the carved features are masked; the nose ridge between them, where a
+        /// landing pad sits, keeps its depth bands. Face-local degrees, as <c>GrumbleSculpt.Dir</c> (1° ≈ 1 m).
+        /// </summary>
+        public static float FaceCarved(float depth, float3 dir)
+        {
+            float3 f = math.normalize(new float3(0f, 0.25f, 1f));   // GrumbleFace.FaceDir
+            float3 right = new float3(1f, 0f, 0f);
+            float3 up = math.cross(f, right);
+            float fz = math.dot(dir, f);
+            if (fz < 0.6f) return depth;
+            float ax = math.degrees(math.atan2(math.dot(dir, right), fz));
+            float ay = math.degrees(math.asin(math.clamp(math.dot(dir, up), -1f, 1f)));
+            float x = math.abs(ax);
+            // sockets (GrumbleSculpt.EyeX/EyeY, radius 7.4)
+            float m = 1f - math.smoothstep(8f, 11f, math.length(new float2(x - 15f, ay - 18f)));
+            // brow ridges: from 4.5° to 26° across, 23-30° up, logs up to 4.4 m thick
+            float bx = math.max(3f - x, x - 29f), by = math.max(19f - ay, ay - 33f);
+            m = math.max(m, 1f - math.smoothstep(0f, 3f, math.max(bx, by)));
+            // the scowl and its lips (GrumbleSculpt.MouthLine across ±15°)
+            float mx = math.clamp(ax / 15f, -1f, 1f);
+            float mouthY = -20.5f + 3.4f * (1f - mx * mx) + 0.7f * mx;
+            m = math.max(m, (1f - math.smoothstep(16f, 20f, x)) * (1f - math.smoothstep(6f, 9f, math.abs(ay - mouthY))));
+            // cheeks: capsules from (13.5°, 4°) to (22.5°, 7.5°)
+            float2 a = new float2(13.5f, 4f), b = new float2(22.5f, 7.5f), q = new float2(x, ay);
+            float h = math.saturate(math.dot(q - a, b - a) / math.dot(b - a, b - a));
+            m = math.max(m, 1f - math.smoothstep(7f, 10f, math.length(q - a - (b - a) * h)));
+            return depth > 0f ? math.max(0f, depth - 7f * m) : math.min(0f, depth + 6f * m);
+        }
     }
 
     public static class AsteroidGenerator
