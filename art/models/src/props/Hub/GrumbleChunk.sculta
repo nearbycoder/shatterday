@@ -1,0 +1,10 @@
+#@ {"budget": 1300, "kind": "ground", "require": ["Plinth", "Chunk", "Plaque"],
+#@  "notes": "A trophy: a chunk knocked off the Big Grumble (peach crust over violet rock, a crystal poking out) on a dark wood plinth with a brass plaque. One stands on the trophy shelf for every crack. 0.3 m tall."}
+# Grumble chunk trophy. Front = +Y, up = +Z.
+Plinth = m_brown(box(0.2, 0.16, 0.05, at=(0, 0, 0.025)) | bevel(all, 0.01) | add(box(0.17, 0.13, 0.025, at=(0, 0, 0.0625)) | bevel(top_rim, 0.006)))
+Plaque = m_brass(box(0.1, 0.01, 0.025, at=(0, 0.085, 0.03)) | bevel(all, 0.003))
+_rock = sphere(1.0, segs=7, rings=5) | scale(0.09, 0.075, 0.08) | rot(12, -18, 25) | move(0, 0, 0.14)
+_bump = sphere(1.0, segs=6, rings=4) | scale(0.05, 0.05, 0.045) | rot(0, 30, 40) | move(0.05, -0.01, 0.17)
+Chunk = mat(union([_rock, _bump]), "GrumbleCrust", color=(0.86, 0.66, 0.58), roughness=0.9)
+Under = m_rockdark(sphere(1.0, segs=7, rings=4) | scale(0.075, 0.06, 0.04) | move(-0.01, 0.01, 0.09))
+Gem = ore(crystal(0.02, 0.06, 0.03, 0.02, 0.18, -25, 20), "Ore_ChunkGem", 0.55, 0.35, 0.95, 1.6)

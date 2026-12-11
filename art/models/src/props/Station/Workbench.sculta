@@ -1,6 +1,6 @@
 #@ {"budget": 3600, "kind": "ground", "require": ["Bench", "BenchTop", "Pegboard", "Vice"],
-#@  "locators": {"UserSpot": {"at": [0, 0.9, 0], "yaw": 180}, "ToolDisplay": {"at": [0.15, -0.05, 1.02]}},
-#@  "notes": "Upgrade workbench: chunky bevelled teal frame, wood top with a dark lip, tangerine pegboard in a wood frame with hanging tools, a little shelf of cans and a blueprint, steel vice on the right corner, a clamp lamp, a bolt jar and a mug on the top, a toolbox, paint can and cable coil on the lower shelf. The equipped tool turns on the glowing power core (ToolDisplay). User stands at +Z. Parts are grouped by material."}
+#@  "locators": {"UserSpot": {"at": [0, 0.9, 0], "yaw": 180}, "ToolDisplay": {"at": [0.15, -0.05, 1.02]}, "BlueprintFace": {"at": [0.55, -0.319, 1.68], "yaw": 0}},
+#@  "notes": "Upgrade workbench: chunky bevelled teal frame, wood top with a dark lip, tangerine shadow-board pegboard in a wood frame (painted tool outlines, one tool missing) with hanging tools (wrench, hammer, screwdriver, hand saw, pliers, tape, spirit level), a little shelf of cans and a pinned blueprint (picture at BlueprintFace), steel vice on the right corner, a clamp lamp, a bolt jar and a mug on the top, a toolbox, paint can and cable coil on the lower shelf. The equipped tool turns on the glowing power core (ToolDisplay). User stands at +Z. Parts are grouped by material."}
 # Workbench. Front = +Y, up = +Z.
 _legs = [box(0.11, 0.11, 0.92, at=(0.85 * (2 * (i % 2) - 1), 0.3 * (2 * floor(i / 2) - 1), 0.46)) | bevel(vertical, 0.03) for i in range(4)]
 _rails = [box(1.6, 0.06, 0.08, at=(0, 0.3 * (2 * i - 1), 0.84)) | bevel(all, 0.015) for i in range(2)]
@@ -43,3 +43,16 @@ PaintCan = m_teal(cyl(0.08, 0.16, segs=8, at=(0.42, -0.12, 0.33)) | add(arc_tube
 BoltJar = m_glass(cyl(0.06, 0.14, segs=8, at=(-0.62, 0.22, 1.08)))
 LampBulb = m_glowwarm(sphere(0.045, segs=6, rings=4, at=(-0.45, 0.02, 1.52)))
 PowerCore = m_glowteal(cyl(0.08, 0.22, segs=6, axis=x, at=(0.1, -0.05, 1.12)))
+# pass 97: a shadow board. Painted outlines behind each hanging tool (and one empty: the mallet is out), plus a saw,
+# pliers, a tape measure and a spirit level, so the board reads as a tool wall instead of a flat orange square
+_sh = [box(0.075, 0.004, 0.36, at=(-0.55, -0.338, 1.56)), box(0.2, 0.004, 0.09, at=(-0.2, -0.338, 1.68)), box(0.065, 0.004, 0.36, at=(-0.2, -0.338, 1.5)),
+       box(0.11, 0.004, 0.4, at=(-0.8, -0.338, 1.5)), cyl(0.065, 0.004, segs=10, axis=y, at=(0.28, -0.338, 1.5)), box(0.44, 0.004, 0.08, at=(-0.35, -0.338, 1.95)),
+       box(0.18, 0.004, 0.08, at=(0.12, -0.338, 1.24)), box(0.05, 0.004, 0.26, at=(0.12, -0.338, 1.36)), box(0.13, 0.004, 0.2, at=(-0.42, -0.338, 1.22))]
+ShadowBoard = mat(union(_sh), "PegShadow", color=(0.62, 0.27, 0.12), roughness=0.85)
+_saw = union([box(0.08, 0.012, 0.32, at=(-0.8, -0.325, 1.46)) | cut(box(0.05, 0.05, 0.12, at=(-0.835, -0.325, 1.34)) | rot(0, 18, 0)), cyl(0.008, 0.02, segs=4, axis=y, at=(-0.8, -0.325, 1.66))])
+_level = box(0.4, 0.024, 0.05, at=(-0.35, -0.325, 1.95)) | bevel(all, 0.006)
+_tape = cyl(0.05, 0.04, segs=12, axis=y, at=(0.28, -0.32, 1.5)) | bevel(all, 0.01)
+_pl = [tube([(-0.42, -0.325, 1.32), (-0.42 + 0.04 * (2 * i - 1), -0.325, 1.2), (-0.42 + 0.03 * (2 * i - 1), -0.325, 1.13)], r=0.01) for i in range(2)]
+SawBlade = m_steel(union([_saw]) | add(_pl))
+Level = m_hazard(union([_level, _tape]))
+LevelBits = m_teal(union([box(0.07, 0.03, 0.028, at=(-0.35, -0.325, 1.95)), box(0.11, 0.035, 0.1, at=(-0.8, -0.325, 1.7)) | bevel(all, 0.015), cyl(0.02, 0.046, segs=8, axis=y, at=(0.28, -0.32, 1.5))]))

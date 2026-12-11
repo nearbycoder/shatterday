@@ -1,0 +1,5 @@
+#@ {"budget": 900, "kind": "wall", "require": ["Frame", "Fillet"],
+#@  "notes": "A plain painted-wood picture frame (dark plum-brown with a cream inner fillet) round a 1 x 1 m opening, for photos and Pip's drawings. Scaled per picture. Face +Y, wall at y=0."}
+# Wood frame. Front = +Y, up = +Z, opening 1 x 1 centred on the origin.
+Frame = m_brown(box(1.16, 0.045, 1.16, at=(0, 0.0225, 0)) | bevel(all, 0.012) | cut(box(1.0, 0.2, 1.0, at=(0, 0, 0))))
+Fillet = m_cream(box(1.03, 0.02, 1.03, at=(0, 0.05, 0)) | cut(box(0.995, 0.2, 0.995, at=(0, 0, 0))))

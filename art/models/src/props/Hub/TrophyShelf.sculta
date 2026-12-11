@@ -1,0 +1,11 @@
+#@ {"budget": 2400, "kind": "wall", "require": ["Boards", "Brackets"],
+#@  "locators": {"Top": {"at": [0, 0.14, 0.32]}, "Low": {"at": [0, 0.14, 0.0]}, "SignFace": {"at": [0, 0.025, 0.56]}},
+#@  "notes": "Two-tier wall shelf for the run's trophies: wood boards with a dark front lip on curly brass brackets, and a little tangerine sign board above (its lettering is SDF text at SignFace). Top and Low mark the board tops. 1.7 m long. Face +Y, wall at y=0."}
+# Trophy shelf. Front = +Y, up = +Z, wall at y = 0. Board tops at z = 0 and 0.32.
+_boards = [box(1.7, 0.26, 0.04, at=(0, 0.13, -0.02 + 0.32 * i)) | bevel(all, 0.01) for i in range(2)]
+Boards = m_wood(union(_boards))
+Lips = m_brown(union([box(1.72, 0.025, 0.05, at=(0, 0.265, -0.025 + 0.32 * i)) | bevel(all, 0.006) for i in range(2)]))
+_br = [arc_tube(center=(0.7 * (2 * (i % 2) - 1), 0.02, -0.04 + 0.32 * floor(i / 2)), rx=0.2, rz=0.14, start=-90, end=0, r=0.012) for i in range(4)]
+Brackets = m_brass(union(_br) | add([sphere(0.018, segs=6, rings=3, at=(0.7 * (2 * (i % 2) - 1), 0.02, -0.18 + 0.32 * floor(i / 2))) for i in range(4)]))
+Sign = m_tangerine(box(0.62, 0.03, 0.16, at=(0, 0.015, 0.56)) | bevel(all, 0.012))
+SignCord = m_dark(union([tube([(-0.25, 0.012, 0.64), (0, 0.012, 0.7), (0.25, 0.012, 0.64)], r=0.006), sphere(0.015, segs=6, rings=3, at=(0, 0.015, 0.71))]))

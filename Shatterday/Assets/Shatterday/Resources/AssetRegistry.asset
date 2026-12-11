@@ -125,6 +125,20 @@ MonoBehaviour:
     prefab: {fileID: 4767921637884447254, guid: dde43c92a48ce3f83b1611a88d38b430, type: 3}
   - name: YoYo
     prefab: {fileID: 1578024770723435911, guid: ac09dc0310278c942ba91d843758bd71, type: 3}
+  - name: FrameGilt
+    prefab: {fileID: -3312518448111216473, guid: 84d039bf175842c7993a664a599191ec, type: 3}
+  - name: FrameWood
+    prefab: {fileID: -3704935877561351250, guid: a305cf67d96244399a09a0063d75683d, type: 3}
+  - name: GrumbleChunk
+    prefab: {fileID: 1347866333818417261, guid: 388e2e57b35349db896da6599f6202a7, type: 3}
+  - name: OreJar
+    prefab: {fileID: -1511793174054564925, guid: 5fe10718d0b34bd7b54fec777cce8681, type: 3}
+  - name: SunSprout
+    prefab: {fileID: 1811695619466552923, guid: 3a5109d8dd4440aa972599fd7a100e83, type: 3}
+  - name: TrophyShelf
+    prefab: {fileID: -5997230140724218903, guid: f80aa8ee7e6546078ee3a5e897356b21, type: 3}
+  - name: WallSconce
+    prefab: {fileID: -4906387206109168472, guid: 438d2bea85b0481ea12daecdfd8dffd8, type: 3}
   - name: Ore_Frostcandy
     prefab: {fileID: -5343068148760715828, guid: 5cf78e35044ba62708a7835609eff6b0, type: 3}
   - name: Ore_Glowmoss

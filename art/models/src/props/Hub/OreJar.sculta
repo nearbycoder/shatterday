@@ -1,0 +1,10 @@
+#@ {"budget": 1400, "kind": "ground", "require": ["Glass", "Lid", "Label", "Fill"],
+#@  "notes": "A specimen jar of ore on Clover's shelves: a round-shouldered glass jar, a wooden lid with a knob, a cream label band, and a cluster of glowing crystals on a bed of pebbles inside (Fill is recoloured per ore at runtime). 0.26 m tall."}
+# Ore jar. Up = +Z.
+Glass = m_glass(revolve([(0, 0), (0.085, 0), (0.095, 0.02), (0.095, 0.17), (0.07, 0.205), (0.06, 0.215), (0, 0.215)], segs=16))
+Lid = m_wood(cyl(0.068, 0.035, segs=16, z0=0.21) | bevel(all, 0.008) | add(sphere(0.025, segs=8, rings=4, at=(0, 0, 0.255))))
+Label = m_cream(pipe(0.097, 0.093, 0.06, segs=16) | move(0, 0, 0.1))
+_peb = [sphere(0.03, segs=6, rings=3) | scale(1.2, 1, 0.6) | move(0.04 * cos(2.1 * i), 0.04 * sin(2.1 * i), 0.02) for i in range(4)]
+Pebbles = m_rockdark(union(_peb))
+_cr = [crystal(0.026, 0.07 + 0.025 * (i % 2), 0.03 * cos(2.4 * i + 0.4), 0.03 * sin(2.4 * i + 0.4), 0.02, 16 - 12 * (i % 3), 14 * (i - 1)) for i in range(4)]
+Fill = ore(union(_cr), "Ore_JarFill", 0.6, 0.85, 1.0, 1.4)
