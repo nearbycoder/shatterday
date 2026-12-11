@@ -31,6 +31,7 @@ namespace Shatterday.Testing
 
         string _out;
         int _days = 4, _seed = 4242;
+        string _startTool;
         RenderTexture _camRT, _uiRT;
         Texture2D _px;
         GameRoot game;
@@ -82,6 +83,9 @@ namespace Shatterday.Testing
             if (d >= 0 && d + 1 < args.Length) int.TryParse(args[d + 1], out b._days);
             int s = Array.IndexOf(args, "-playbot-seed");
             if (s >= 0 && s + 1 < args.Length) int.TryParse(args[s + 1], out b._seed);
+            // -playbot-tool <id>: start with that tool (and the ones before it) in hand, to film a later tool (pass 87)
+            int tl = Array.IndexOf(args, "-playbot-tool");
+            if (tl >= 0 && tl + 1 < args.Length) b._startTool = args[tl + 1];
             Application.logMessageReceived += b.OnLog;
         }
 
@@ -117,6 +121,13 @@ namespace Shatterday.Testing
             game.NewGame("classic", _seed);
             _newGameSeconds = Time.realtimeSinceStartup - g0;
             Log($"new game in {_newGameSeconds:0.00}s");
+            if (_startTool != null && game.Session.Data.Tool(_startTool) != null)
+            {
+                var S0 = game.Session.S;
+                foreach (var t in game.Session.Data.tools) { if (!S0.toolsOwned.Contains(t.id)) S0.toolsOwned.Add(t.id); if (t.id == _startTool) break; }
+                S0.currentTool = _startTool;
+                Log("starting with " + _startTool);
+            }
             game.Shift.Popup += (p, text, c) => { if (text.StartsWith("+") || text.Contains("+$")) Reward("popup"); };
             game.Shift.Haul += (ore, units) => Reward("haul");
             game.Session.Toast += (title, body) => { if (title != "EMERGENCY PUFF") Reward("toast:" + title); };
@@ -271,6 +282,7 @@ namespace Shatterday.Testing
             _hasTarget = false; _lastPos = sc.Pip.transform.position; _stillTime = 0;
             float nextScan = 0, nextAudit = 2f, nextPopper = 15f;
             bool goingHome = false, banking = false;
+            string homeWhy = null;
             float bankSince = 0f;
             int banks0 = _banks;
             float firstHitClock = -1;
@@ -337,6 +349,13 @@ namespace Shatterday.Testing
                     else if (t - bankSince > 25f || sh.air < eta) { banking = false; _hasTarget = false; if (!reqBusy || sh.air < eta) goingHome = true; else _bankPauseUntil = t + 20f; }
                 }
                 if (!goingHome && ((full && !banking && !reqBusy) || sh.air < eta || t > 240f)) goingHome = true;
+                // what sent Pip home, for telemetry (pass 87: air, not the pouch, should end most shifts)
+                if (goingHome && homeWhy == null)
+                {
+                    homeWhy = sh.air < eta ? "air" : full ? "pouch" : t > 240f ? "time" : "bank";
+                    rec["airLeftAtHome"] = Mathf.Round(sh.air); rec["airMax"] = Mathf.Round(sh.airMax);
+                    rec["pouchAtHome"] = $"{S.CargoUsed():0}/{S.CargoCapacity:0}";
+                }
                 if (goingHome)
                 {
                     inp.bungee = true; inp.move = Vector2.zero; inp.mine = false;
@@ -444,6 +463,7 @@ namespace Shatterday.Testing
             rec["destroyedPct"] = S.Destroyed01 * 100f;
             rec["maxDepth"] = S.S.history.Count > 0 ? S.S.history[S.S.history.Count - 1].maxDepth : 0f;
             rec["events"] = shiftEvents;
+            rec["homeWhy"] = homeWhy ?? (blackout ? "blackout" : "other");
             // what the trouble cost or paid (pass 88), and the cannon shells that landed in view
             if (shiftState != null)
             {

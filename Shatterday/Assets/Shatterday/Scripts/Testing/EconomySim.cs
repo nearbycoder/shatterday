@@ -646,7 +646,15 @@ namespace Shatterday.Testing
                     bool stillOre = targetIsOre && IsSolidOre(target.Value);
                     if (targetIsOre && !stillOre) target = null;
                     else if (_reqTarget && req != null && req.complete) { target = null; _reqTarget = false; }
-                    else if (!targetIsOre && (target.Value - pos).sqrMagnitude < 0.5f && !IsSolid(target.Value)) target = null;
+                    else if (!targetIsOre && (target.Value - pos).sqrMagnitude < 0.5f && !IsSolid(target.Value))
+                    {
+                        // a geode whose lining the cannons have already eaten can't crack: give its top up for the
+                        // shift. Otherwise the request re-picked the same empty spot every scan and the sim stood
+                        // there all shift (classic_balanced: every 6th day from day 46 once pass 88 rotated geode
+                        // requests into the late game, pass 87)
+                        if (_reqTarget) _blocked.Add(target.Value);
+                        target = null;
+                    }
                 }
                 if (!target.HasValue && scanCd <= 0)
                 {
@@ -825,11 +833,23 @@ namespace Shatterday.Testing
                 }
                 if (best > 0)
                 {
-                    if (NearestOreVoxel(bp, pos, 3, out var vox)) { isOre = true; return vox; }
+                    if (NearestOreVoxel(bp, pos, 3, out var vox))
+                    {
+                        // the cluster's nearest voxel can sit behind rock the tool can't cut (a landing pad): the swing
+                        // then blocks only that voxel's cell, the next scan picks the same cluster, and the sim stood
+                        // still for whole shifts (classic_novice idled 12 late days on the Chin Hollow pad, pass 87)
+                        float dv = Vector3.Distance(vox, pos);
+                        if (dv > 1.2f && w.RaycastVoxels(pos, (vox - pos) / dv, dv - 0.6f, out _, out var wallMat) && VoxelMaterials.Get(wallMat).hardness > s.ToolTier)
+                        { _blocked.Add(bp); _blocked.Add(vox); return null; }
+                        isOre = true; return vox;
+                    }
                     _blocked.Add(bp);
                     return null; // try again next tick without this cluster
                 }
-                return Explore(up);
+                // with nine-tenths of the Grumble gone there's little ore left to find: dig whatever rock is left
+                // rather than roam the surface. The sim used to walk whole shifts without a swing from about 95%
+                // and let the cannons crawl through the last few percent (classic_casual: 10 days, pass 87)
+                if (s.Destroyed01 < 0.9f) return Explore(up);
             }
             // nothing worth grabbing in range: dig down and outward for rubble/requests
             var lateral = Vector3.ProjectOnPlane(UnityEngine.Random.onUnitSphere, up).normalized;

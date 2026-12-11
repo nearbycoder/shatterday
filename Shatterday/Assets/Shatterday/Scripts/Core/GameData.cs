@@ -4,7 +4,9 @@ using UnityEngine;
 
 namespace Shatterday.Core
 {
-    [Serializable] public class DifficultyDef { public string id, name, desc; public float priceMul = 1; public bool deadline = true; }
+    /// <summary>A difficulty. priceMul scales what Mossby pays; digMul scales how much rock each of Pip's hits takes
+    /// (Tough's harder rock); airMul scales the suit's tanks (base air plus Bubble Tanks).</summary>
+    [Serializable] public class DifficultyDef { public string id, name, desc; public float priceMul = 1, digMul = 1, airMul = 1; public bool deadline = true; }
     [Serializable] public class OreDef { public string id, name, desc; public float usual; public float demand; public int squishGroup; }
     [Serializable] public class RockDef { public string id, name; public float price; }
     [Serializable] public class ToolDef { public string id, name, kind, desc; public long price; public int tier; public float damage, radius, rate, reach; }

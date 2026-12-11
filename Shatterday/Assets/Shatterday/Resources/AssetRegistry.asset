@@ -183,6 +183,8 @@ MonoBehaviour:
     prefab: {fileID: 7039086323490120973, guid: 0f4e207643599c786b06219f6b458b21, type: 3}
   - name: BumblebeeSwarm
     prefab: {fileID: 4211454420900257536, guid: 6e69aa91cf4a6028fb8c1cd987a2d7d3, type: 3}
+  - name: BuzzySaw
+    prefab: {fileID: 7229054480927145218, guid: a338735f4a827d3bea613bf181ad1acc, type: 3}
   - name: PebblePick
     prefab: {fileID: 6042812395379217487, guid: 7969d207a2dfbb7c2975aa4559990508, type: 3}
   - name: PlasmaWhisk

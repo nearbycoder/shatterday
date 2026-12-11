@@ -1,0 +1,22 @@
+#@ {"budget": 2000, "kind": "tool", "require": ["Body", "Grip", "Blade", "Guard", "Muzzle"],
+#@  "pivots": {"Blade": [0, 0.50, 0.14]},
+#@  "locators": {"Muzzle": {"at": [0, 0.68, 0.14]}},
+#@  "rig": {"root": "Body",
+#@    "joints": [{"name": "j_blade", "parent": "Body", "child": "Blade", "type": "hinge", "anchor": [0, 0.50, 0.14], "axis": [1, 0, 0]}],
+#@    "clip": {"name": "Spin", "duration": 0.4, "fps": 30, "loop": true,
+#@             "actuate": [{"joint": "j_blade", "from": 0, "to": 360, "ease": "linear", "continuous": true}]}},
+#@  "notes": "Tier-2 step between the Twirly Drill and the Sunbeam Laser. A big round toothed rock-saw blade standing upright in a fork at the front (spins about local X), its top half under a hazard-yellow guard. Includes a bonedry 'Spin' clip."}
+# BuzzySaw — toy rock saw: a round toothed blade standing upright at the front. Front = +Y, up = +Z.
+Body = m_cream(box(0.15, 0.36, 0.15, at=(0, 0.08, 0.14)) | bevel(all, 0.035))
+Grip = m_plum(box(0.07, 0.085, 0.19, at=(0, 0, -0.01)) | bevel(all, 0.02) | rot(-14, 0, 0))
+RearCap = m_hazard(cyl(0.085, 0.05, segs=8, axis=y, at=(0, -0.12, 0.14)) | bevel(sharp, 0.012))
+Fork = m_plum([box(0.02, 0.27, 0.05, at=((2 * i - 1) * 0.04, 0.37, 0.14)) | bevel(all, 0.008) for i in range(2)])
+Axle = m_dark(cyl(0.024, 0.12, segs=8, axis=x, at=(0, 0.50, 0.14)))
+Hubcaps = m_hazard([cyl(0.04, 0.02, segs=8, axis=x, at=((2 * i - 1) * 0.06, 0.50, 0.14)) for i in range(2)])
+_star = [((0.17 - 0.035 * (i % 2)) * cos(2 * pi * i / 32), (0.17 - 0.035 * (i % 2)) * sin(2 * pi * i / 32)) for i in range(32)]
+_axis = [(-0.011 + 0.011 * i, 0.50, 0.14) for i in range(3)]
+Blade = m_steel(sweep(_star, _axis))
+BladeRing = m_glowtan(torus(0.08, 0.02, segs=12, rings=4) | rot(0, 90, 0) | move(0, 0.50, 0.14))
+Guard = m_hazard(torus(0.19, 0.022, segs=16, rings=4) | rot(0, 90, 0) | scale(1.6, 1, 1) | move(0, 0.50, 0.14) | cut(box(0.3, 0.6, 0.3, at=(0, 0.50, -0.01))))
+Sight = m_hazard(box(0.03, 0.12, 0.04, at=(0, 0.04, 0.23)) | bevel(all, 0.01))
+Trigger = m_dark(box(0.025, 0.03, 0.05, at=(0, 0.06, 0.05)))

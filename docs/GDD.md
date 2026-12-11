@@ -33,7 +33,7 @@ Morning on the Turnip ─► rituals (tea, cookie tin, water the leaf) ─► sh
 
 - **One shift = one day.** The shift timer is Pip's **air**. Get back into the Teacup before it runs out.
 - **Win**: reduce the Grumble's volume to zero before impact. **Lose** (Classic): impact day arrives → bittersweet ending + "Try again with your upgrades?" (New Game+ keeps museum).
-- **Difficulty**: *Cozy* (Grumble drifts slower, no impact — play forever), *Classic* (90 days, recommended), *Tough* (ore worth 25% less).
+- **Difficulty**: *Cozy* (Grumble drifts slower, no impact — play forever), *Classic* (90 days, recommended), *Tough* (harder rock and thinner air: hits dig 20% less, 15% less air, ore pays 15% less).
 
 ## 3. Controls
 
@@ -98,12 +98,13 @@ Rubble sells from day 1, never takes cargo space (fixes "my digging doesn't matt
 
 | # | Tool | Price | Tier | Damage | Radius | Rate/s | Reach |
 |---|---|---|---|---|---|---|---|
-| 1 | Pebble Pick | start | 1 | 0.6 | 1.1 m | 2.0 | 3.5 m |
-| 2 | Thumper Hammer | $500 | 1 | 0.9 | 1.5 m | 2.0 | 4 m |
-| 3 | Twirly Drill | $1,000 | 2 | 1.3 | 1.8 m | 4.0 | 5 m |
-| 4 | Sunbeam Laser | $15,000 | 3 | 2.0 | 2.1 m | 4.5 | 14 m |
-| 5 | Plasma Whisk | $200,000 | 4 | 4.3 | 2.7 m | 3.5 | 18 m |
-| 6 | Bumblebee Swarm | $850,000 | 4 | 5.6 | 2.4 m ×bees | 8.5 | 120 m |
+| 1 | Pebble Pick | start | 1 | 0.6 | 1.25 m | 2.0 | 3.5 m |
+| 2 | Thumper Hammer | $240 | 1 | 0.95 | 1.4 m | 2.4 | 4 m |
+| 3 | Twirly Drill | $1,000 | 2 | 1.0 | 1.6 m | 3.0 | 5 m |
+| 4 | Buzzy Saw | $4,000 | 2 | 1.1 | 1.7 m | 3.4 | 6 m |
+| 5 | Sunbeam Laser | $22,000 | 3 | 1.15 | 1.7 m | 3.8 | 14 m |
+| 6 | Plasma Whisk | $250,000 | 4 | 1.3 | 1.9 m | 3.8 | 18 m |
+| 7 | Bumblebee Swarm | $850,000 | 4 | 1.0 | 1.6 m | 3.2 | 120 m |
 
 Tool upgrades (global, 20 levels): **Oomph** +5% damage, **Zip** +2% rate, **Swoosh** +2% radius, **Lucky Clover** +1.25% triple‑hit chance. **Groove** combo: continuous mining ramps yield ×1.0 → ×1.5.
 

@@ -20,6 +20,7 @@ namespace Shatterday.Core
             A("in_the_groove", "In the Groove", "Push your Groove to x1.5."),
             A("tool_thumper_hammer", "Thump!", "Buy the Thumper Hammer."),
             A("tool_twirly_drill", "Twirly Whirly", "Buy the Twirly Drill."),
+            A("tool_buzzy_saw", "Bzzzzt!", "Buy the Buzzy Saw."),
             A("tool_sunbeam_laser", "Pew Pew", "Buy the Sunbeam Laser."),
             A("tool_plasma_whisk", "Whisk It", "Buy the Plasma Whisk."),
             A("tool_bumblebee_swarm", "Beehive", "Buy the Bumblebee Swarm."),
