@@ -4,9 +4,14 @@ using UnityEngine.Rendering;
 namespace Shatterday.Visual
 {
     /// <summary>
-    /// The sun as something you can see: a warm disc with a soft halo and slow-turning rays, hung far out in
-    /// the sky along the key light. During a Sun Sneeze it inhales (dims, flickers), then swells, flares
-    /// orange and spins its rays, so the event reads in the world instead of as a white-out.
+    /// The sun as something you can see, hung far out in the sky along the key light and drawn in layers, like a
+    /// storybook sun: a crisp toon disc (white-hot heart, yolk, an orange limb and a bright limb line), a wavy corona
+    /// in three cel bands that turns slowly, a soft outer glow, a fine shimmer of thin glints, and a dozen broad soft
+    /// shafts that stay faint until the Sun Sneeze. Then it inhales (shrinks, dims, flickers, the shafts draw in),
+    /// swells, flares orange, blazes its shafts out across the sky and pulses shock rings, so the event reads in
+    /// the world instead of as a white-out. Every layer sits on the far plane (<c>_SkyDepth</c>), so no ray is ever
+    /// clipped. (Pass 89: twenty hard-edged spikes and a crown of flame tongues read as "a clip-art spiky sprite",
+    /// and the sneeze's rays were cut along a straight line by the far plane, eval19 01b_sun, 13, 14.)
     /// </summary>
     public class SunBillboard : MonoBehaviour
     {
@@ -17,15 +22,13 @@ namespace Shatterday.Visual
         public float Burst;
 
         const float Distance = 2400f;
-        // The disc is 17% of the mesh radius. Until pass 75 a misused Mathf.SmoothStep (it interpolates between
-        // its first two arguments; it is not GLSL's edge-edge-x smoothstep) held the whole mesh at ~85% alpha, so
-        // the halo showed as one flat beige disc and the size kept being raised to compensate (230, 330, 500).
-        // With the halo falling off, the real disc needs the mesh this big to read: about 28 px at 900p.
+        // Mesh units: r = 1 is the edge of a unit quad (radius 0.5). The disc is r 0.17, so at this size it is about
+        // 28 px across at 900p.
         const float BaseSize = 1100f;
-        Transform _disc, _rays, _flames;
-        Material _discMat, _raysMat, _flameMat;
+        Transform _disc, _halo, _glow, _glints, _shafts, _ring;
+        Material _discMat, _haloMat, _glowMat, _glintMat, _shaftMat, _ringMat;
         static readonly int TintId = Shader.PropertyToID("_Tint");
-        float _spin;
+        float _spin, _haloSpin;
 
         public static SunBillboard Make(Transform parent)
         {
@@ -41,14 +44,26 @@ namespace Shatterday.Visual
         {
             // Vertex-coloured meshes with alpha falloff, no textures: they read the same under additive or
             // alpha blending, so the sun can never show up as a hard-edged square.
-            _discMat = Additive(null);
-            _raysMat = Additive(null);
-            _flameMat = Additive(null);
-            _rays = Quad("Rays", _raysMat, RaysMesh());
-            _flames = Quad("Flames", _flameMat, FlamesMesh());
+            _discMat = Sky(); _haloMat = Sky(); _glowMat = Sky(); _glintMat = Sky(); _shaftMat = Sky(); _ringMat = Sky();
+            _glow = Quad("Glow", _glowMat, GlowMesh());
+            _shafts = Quad("Shafts", _shaftMat, StreakMesh("SunShafts", 12, 5, 0.19f, new[] { 1f, 0.68f }, new[] { 0.05f, 0.038f }, 0.35f,
+                new[] { 0.5f, 0.36f }, new Color(1f, 0.76f, 0.38f), new Color(1f, 0.5f, 0.36f), 0.04f, 31));
+            _glints = Quad("Glints", _glintMat, StreakMesh("SunGlints", 32, 3, 0.2f, new[] { 0.78f, 0.46f, 0.62f, 0.34f }, new[] { 0.014f, 0.009f },
+                0.2f, new[] { 0.2f, 0.11f, 0.16f, 0.09f }, new Color(1f, 0.9f, 0.66f), new Color(1f, 0.72f, 0.46f), 0.35f, 7));
+            _halo = Quad("Corona", _haloMat, CoronaMesh());
+            _ring = Quad("ShockRing", _ringMat, RingMesh());
+            _ring.gameObject.SetActive(false);
             _disc = Quad("Disc", _discMat, DiscMesh());
             Debug.Log($"[SHATTERDAY] sun: shader={_discMat.shader.name} supported={_discMat.shader.isSupported} " +
                       $"blend={_discMat.GetFloat("_SrcBlend")}/{_discMat.GetFloat("_DstBlend")} queue={_discMat.renderQueue}");
+        }
+
+        /// <summary>The sun's own additive material: drawn on the far plane, behind everything, never clipped by it.</summary>
+        static Material Sky()
+        {
+            var m = Additive(null);
+            m.SetFloat("_SkyDepth", 1f);
+            return m;
         }
 
         Transform Quad(string name, Material m, Mesh mesh)
@@ -120,110 +135,155 @@ namespace Shatterday.Visual
 
         static Color Gamma(Color c) => new Color(c.r, c.g, c.b, Mathf.Pow(Mathf.Clamp01(c.a), 2.2f));
 
+        static Color Lin(Color c, float a) => new Color(c.r, c.g, c.b, a);
+
+        /// <summary>The disc: a crisp toon disc, white-hot at the heart, yolk, then a deep orange limb, ringed by a
+        /// thin bright limb line. Round and still: the corona round it does the moving.</summary>
         static Mesh DiscMesh()
         {
-            var radii = new[] { 0.05f, 0.1f, 0.13f, 0.15f, 0.16f, 0.17f, 0.18f, 0.19f, 0.2f, 0.22f, 0.25f, 0.3f, 0.36f, 0.44f, 0.54f, 0.66f, 0.8f, 0.9f, 1f };
+            var radii = new[] { 0.03f, 0.06f, 0.09f, 0.12f, 0.145f, 0.158f, 0.166f, 0.17f, 0.176f, 0.184f, 0.19f };
             return RadialMesh("SunDisc", radii, 72, r =>
             {
-                float core = 1f - Smooth(0.155f, 0.172f, r);                   // the crisp toon disc
-                // a corona: a bright warm ring hugging the disc, then a wide soft glow
-                float corona = Mathf.Exp(-Mathf.Max(0f, r - 0.17f) * 14f) * 0.85f * (1f - core);
-                float halo = Mathf.Exp(-r * 5f) * 0.8f + Mathf.Exp(-r * 2.1f) * 0.35f;
-                halo *= 1f - Smooth(0.8f, 1f, r);
-                // a white-hot centre shading to yolk yellow and a deep orange limb, inside a saturated corona
-                // (one flat pale colour across the disc read as "a flat beige disc", eval15)
-                var inner = r < 0.07f ? Color.Lerp(new Color(1f, 0.99f, 0.94f), new Color(1f, 0.88f, 0.45f), r / 0.07f)
-                                      : Color.Lerp(new Color(1f, 0.88f, 0.45f), new Color(1f, 0.56f, 0.16f), Mathf.Clamp01((r - 0.07f) / 0.095f));
-                var c = Color.Lerp(new Color(1f, 0.5f, 0.22f), inner, core);
-                halo += corona;
-                c.a = Mathf.Clamp01(core + halo);
-                return c;
+                var heart = new Color(1f, 0.99f, 0.94f);
+                var yolk = new Color(1f, 0.86f, 0.42f);
+                var limb = new Color(1f, 0.58f, 0.18f);
+                var c = r < 0.07f ? Color.Lerp(heart, yolk, r / 0.07f) : Color.Lerp(yolk, limb, Mathf.Clamp01((r - 0.07f) / 0.095f));
+                if (r <= 0.168f) return Lin(c, 1f);
+                // the limb line: a crisp pale-gold ring hugging the disc, gone by r 0.19
+                return Lin(new Color(1f, 0.84f, 0.52f), r <= 0.182f ? 0.95f : 0f);
             });
         }
 
-        /// <summary>A crown of 26 short flame tongues licking off the disc's rim, hot orange at the root, red at the tip.</summary>
-        static Mesh FlamesMesh()
+        /// <summary>
+        /// The corona: three cel bands stepping down from gold to coral, each edge crisp and gently wavy (two slow
+        /// wobbles, so it turns like a hand-cut paper sun rather than a bullseye), then a short soft tail.
+        /// </summary>
+        static Mesh CoronaMesh()
+        {
+            const float e = 0.004f;
+            var radii = new[] { 0.168f, 0.25f - e, 0.25f + e, 0.335f - e, 0.335f + e, 0.45f - e, 0.45f + e, 0.52f, 0.6f, 0.7f };
+            System.Func<float, Color> profile = r =>
+            {
+                if (r < 0.25f) return Lin(new Color(1f, 0.84f, 0.42f), 0.5f);
+                if (r < 0.335f) return Lin(new Color(1f, 0.68f, 0.36f), 0.26f);
+                if (r < 0.45f) return Lin(new Color(1f, 0.56f, 0.42f), 0.12f);
+                return Lin(new Color(1f, 0.54f, 0.44f), 0.06f * Mathf.Pow(1f - Mathf.InverseLerp(0.45f, 0.7f, r), 2f));
+            };
+            return RingsMesh("SunCorona", radii, 120, profile, a => 1f + 0.022f * Mathf.Sin(a * 9f) + 0.014f * Mathf.Sin(a * 14f + 1.3f));
+        }
+
+        /// <summary>A wide, faint warm glow the whole sun sits in, so it lights the sky round it.</summary>
+        static Mesh GlowMesh()
+        {
+            var radii = new[] { 0.2f, 0.3f, 0.42f, 0.56f, 0.7f, 0.85f, 1f };
+            System.Func<float, Color> profile = r => Lin(new Color(1f, 0.66f, 0.46f), 0.28f * Mathf.Exp(-r * 3.4f) * (1f - Smooth(0.75f, 1f, r)));
+            return RingsMesh("SunGlow", radii, 64, profile, null, 0f);
+        }
+
+        /// <summary>The sneeze's shock ring: a bright thin rim with a soft wash inside it.</summary>
+        static Mesh RingMesh()
+        {
+            var radii = new[] { 0.55f, 0.7f, 0.8f, 0.87f, 0.91f, 0.94f, 0.97f, 1f };
+            System.Func<float, Color> profile = r =>
+            {
+                float rim = Smooth(0.8f, 0.93f, r) * (1f - Smooth(0.94f, 1f, r));
+                float wash = Smooth(0.55f, 0.9f, r) * 0.25f;
+                return Lin(new Color(1f, 0.8f, 0.5f), Mathf.Max(rim, wash));
+            };
+            return RingsMesh("SunShockRing", radii, 96, profile, null, -1f);
+        }
+
+        /// <summary>
+        /// Concentric rings (r = 1 is the quad's edge) coloured by a radial profile, alpha linear. With a
+        /// <paramref name="wobble"/> every ring's radius is scaled by the same function of angle, so rings never cross.
+        /// <paramref name="centre"/> &gt;= 0 fills the middle with a centre vertex of that alpha; -1 leaves it open.
+        /// </summary>
+        static Mesh RingsMesh(string name, float[] radii, int segs, System.Func<float, Color> profile, System.Func<float, float> wobble, float centre = -1f)
         {
             var verts = new System.Collections.Generic.List<Vector3>();
             var cols = new System.Collections.Generic.List<Color>();
             var tris = new System.Collections.Generic.List<int>();
-            const int steps = 6, n = 26;
-            var rng = new System.Random(17);
-            for (int k = 0; k < n; k++)
+            bool fill = centre >= 0f;
+            if (fill) { verts.Add(Vector3.zero); var c0 = profile(0f); c0.a = centre; cols.Add(c0); }
+            int baseIdx = verts.Count;
+            for (int ri = 0; ri < radii.Length; ri++)
             {
-                float ang = (k + (float)rng.NextDouble() * 0.4f) * Mathf.PI * 2f / n;
-                float len = 0.05f + (float)rng.NextDouble() * 0.06f, w0 = 0.075f + (float)rng.NextDouble() * 0.03f;
-                float curl = ((float)rng.NextDouble() - 0.5f) * 0.5f;       // tongues lean a little, like they're flickering
-                int start = verts.Count;
-                for (int st = 0; st <= steps; st++)
+                float r = radii[ri];
+                var c = profile(r);
+                for (int i = 0; i < segs; i++)
                 {
-                    float t = st / (float)steps;
-                    float a = ang + curl * t * t;
-                    var dir = new Vector3(Mathf.Cos(a), Mathf.Sin(a));
-                    var side = new Vector3(-dir.y, dir.x);
-                    float r = 0.155f + len * t;
-                    float w = w0 * (1f - 0.85f * t);
-                    var hot = Color.Lerp(new Color(1f, 0.62f, 0.2f), new Color(1f, 0.28f, 0.14f), t);
-                    var c = hot; c.a = Mathf.Pow(0.95f * (1f - t * t), 1.2f);
-                    var edge = hot; edge.a = 0f;
-                    var centre = dir * (r * 0.5f);
-                    verts.Add(centre - side * (w * 0.5f)); cols.Add(edge);
-                    verts.Add(centre); cols.Add(c);
-                    verts.Add(centre + side * (w * 0.5f)); cols.Add(edge);
-                    if (st == 0) continue;
-                    int b = start + (st - 1) * 3, nn = start + st * 3;
-                    for (int e = 0; e < 2; e++)
+                    float a = i * Mathf.PI * 2f / segs;
+                    float w = wobble != null ? wobble(a) : 1f;
+                    verts.Add(new Vector3(Mathf.Cos(a), Mathf.Sin(a)) * (r * 0.5f * w));
+                    cols.Add(c);
+                }
+                int ring = baseIdx + ri * segs;
+                for (int i = 0; i < segs; i++)
+                {
+                    int j = (i + 1) % segs;
+                    if (ri == 0) { if (fill) { tris.Add(0); tris.Add(ring + j); tris.Add(ring + i); } }
+                    else
                     {
-                        tris.Add(b + e); tris.Add(nn + e); tris.Add(nn + e + 1);
-                        tris.Add(b + e); tris.Add(nn + e + 1); tris.Add(b + e + 1);
+                        int prev = ring - segs;
+                        tris.Add(prev + i); tris.Add(prev + j); tris.Add(ring + j);
+                        tris.Add(prev + i); tris.Add(ring + j); tris.Add(ring + i);
                     }
                 }
             }
-            var m = new Mesh { name = "SunFlames" };
+            var m = new Mesh { name = name };
             m.SetVertices(verts); m.SetColors(cols); m.SetTriangles(tris, 0);
             m.SetUVs(0, new Vector2[verts.Count]);
             m.bounds = new Bounds(Vector3.zero, Vector3.one * 2f);
             return m;
         }
 
-        /// <summary>10 chunky storybook rays, alternating long and short, as tapered soft-edged strips.</summary>
-        static Mesh RaysMesh()
+        /// <summary>
+        /// Soft rays fanning out from <paramref name="r0"/>: each a strip with a soft cross-section (<paramref name="across"/>
+        /// vertices, 0 at both edges), tapering to <paramref name="tipW"/> of its width, rising in over the first fifth and
+        /// fading out toward a rounded tip, coloured from <paramref name="root"/> to <paramref name="tip"/>. Lengths, widths
+        /// and peaks cycle through their arrays; <paramref name="jitter"/> scatters the angles (fraction of a step).
+        /// </summary>
+        static Mesh StreakMesh(string name, int count, int across, float r0, float[] lens, float[] widths, float tipW, float[] peaks,
+            Color root, Color tip, float jitter, int seed)
         {
             var verts = new System.Collections.Generic.List<Vector3>();
             var cols = new System.Collections.Generic.List<Color>();
             var tris = new System.Collections.Generic.List<int>();
-            const int steps = 8;
-            for (int k = 0; k < 20; k++)
+            const int steps = 10;
+            var rng = new System.Random(seed);
+            for (int k = 0; k < count; k++)
             {
-                bool longRay = k % 2 == 0;
-                float ang = k * Mathf.PI / 10f;
-                float len = longRay ? 1f : 0.62f, strength = longRay ? 1f : 0.7f, w0 = longRay ? 0.11f : 0.075f;
+                float ang = (k + ((float)rng.NextDouble() - 0.5f) * jitter) * Mathf.PI * 2f / count;
+                float len = lens[k % lens.Length] * (0.9f + 0.2f * (float)rng.NextDouble());
+                float w0 = widths[k % widths.Length], peak = peaks[k % peaks.Length];
                 var dir = new Vector3(Mathf.Cos(ang), Mathf.Sin(ang));
                 var side = new Vector3(-dir.y, dir.x);
                 int start = verts.Count;
                 for (int s = 0; s <= steps; s++)
                 {
                     float t = s / (float)steps;
-                    float r = Mathf.Lerp(0.14f, len, t);
-                    float w = w0 * (1f - 0.8f * t);
-                    float a = 0.6f * strength * (1f - t) * (1f - t) * Smooth(0f, 0.25f, t);
+                    float r = Mathf.Lerp(r0, len, t);
+                    float w = w0 * Mathf.Lerp(1f, tipW, t);
+                    float a = peak * Smooth(0f, 0.2f, t) * Mathf.Pow(1f - t, 1.4f);
+                    var c = Color.Lerp(root, tip, t);
                     var centre = dir * (r * 0.5f);
-                    // warm gold (a paler cream read as beige spikes over the purple sky)
-                    var c = new Color(1f, 0.66f, 0.28f, Mathf.Pow(a, 1.3f));
-                    var edge = new Color(1f, 0.66f, 0.28f, 0f);
-                    verts.Add(centre - side * (w * 0.5f)); cols.Add(edge);
-                    verts.Add(centre); cols.Add(c);
-                    verts.Add(centre + side * (w * 0.5f)); cols.Add(edge);
+                    for (int x = 0; x < across; x++)
+                    {
+                        float u = across == 1 ? 0f : x / (float)(across - 1) * 2f - 1f;     // -1..1 across the ray
+                        float prof = Mathf.Exp(-u * u * 2.6f) * (1f - u * u);              // soft, 0 at both edges
+                        verts.Add(centre + side * (u * w * 0.5f));
+                        cols.Add(Lin(c, a * prof));
+                    }
                     if (s == 0) continue;
-                    int b = start + (s - 1) * 3, n = start + s * 3;
-                    for (int e = 0; e < 2; e++)
+                    int b = start + (s - 1) * across, n = start + s * across;
+                    for (int e = 0; e < across - 1; e++)
                     {
                         tris.Add(b + e); tris.Add(n + e); tris.Add(n + e + 1);
                         tris.Add(b + e); tris.Add(n + e + 1); tris.Add(b + e + 1);
                     }
                 }
             }
-            var m = new Mesh { name = "SunRays" };
+            var m = new Mesh { name = name };
             m.SetVertices(verts); m.SetColors(cols); m.SetTriangles(tris, 0);
             m.SetUVs(0, new Vector2[verts.Count]);
             m.bounds = new Bounds(Vector3.zero, Vector3.one * 2f);
@@ -240,22 +300,36 @@ namespace Shatterday.Visual
             transform.position = pos;
             transform.rotation = Quaternion.LookRotation(pos - cam.transform.position, cam.transform.up);
 
-            float flicker = Inhale > 0f ? Mathf.Sin(Time.time * 23f) * 0.08f * Inhale : 0f;
+            float t = Time.time, dt = Time.deltaTime;
+            float flicker = Inhale > 0f ? Mathf.Sin(t * 23f) * 0.08f * Inhale : 0f;
             // the sneeze is the sun's to perform: it swells far bigger, so the event reads in the sky, not as a tint
             float size = BaseSize * (1f - 0.18f * Inhale + 1.4f * Burst + flicker);
             _disc.localScale = Vector3.one * size;
-            _rays.localScale = Vector3.one * size * (1.5f + 0.9f * Burst);
-            _spin += Time.deltaTime * (4f + 70f * Burst);
-            _rays.localRotation = Quaternion.Euler(0f, 0f, _spin);
-            // the flames sit on the rim, breathing and turning the other way so the rim never looks static
-            float breathe = 1f + 0.04f * Mathf.Sin(Time.time * 2.3f) + 0.25f * Burst;
-            _flames.localScale = Vector3.one * size * breathe;
-            _flames.localRotation = Quaternion.Euler(0f, 0f, -_spin * 0.6f);
+            // the corona breathes and turns slowly (faster in the burst), so its wavy bands never sit still
+            _haloSpin += dt * (2.5f + 40f * Burst);
+            float breathe = 1f + 0.03f * Mathf.Sin(t * 1.9f) + 0.2f * Burst;
+            _halo.localScale = Vector3.one * size * breathe;
+            _halo.localRotation = Quaternion.Euler(0f, 0f, _haloSpin);
+            _glow.localScale = Vector3.one * size * (1.25f + 0.5f * Burst);
+            // glints and shafts turn opposite ways; inhaling draws the shafts in, the burst flings them out
+            _spin += dt * (3f + 60f * Burst);
+            _glints.localScale = Vector3.one * size * (1.55f + 0.5f * Burst) * (1f - 0.25f * Inhale);
+            _glints.localRotation = Quaternion.Euler(0f, 0f, _spin);
+            _shafts.localScale = Vector3.one * size * (1.2f + 1.3f * Burst) * (1f - 0.4f * Inhale);
+            _shafts.localRotation = Quaternion.Euler(0f, 0f, -_spin * 0.55f);
+            // shock rings roll out every 0.9 s while it sneezes
+            bool ringOn = Burst > 0.01f;
+            if (_ring.gameObject.activeSelf != ringOn) _ring.gameObject.SetActive(ringOn);
+            float ph = Mathf.Repeat(t / 0.9f, 1f);
+            if (ringOn) _ring.localScale = Vector3.one * size * (0.45f + 2.1f * ph);
 
             var hot = Color.Lerp(Color.white, new Color(1f, 0.7f, 0.45f), Burst);
-            _discMat.SetColor(TintId, hot * (1f - 0.35f * Inhale + 0.5f * Burst));
-            _raysMat.SetColor(TintId, hot * (1.5f - 0.6f * Inhale + 1.3f * Burst));
-            _flameMat.SetColor(TintId, hot * (1.2f - 0.4f * Inhale + 0.8f * Burst));
+            _discMat.SetColor(TintId, hot * (1.2f - 0.35f * Inhale + 0.5f * Burst));
+            _haloMat.SetColor(TintId, hot * (1f - 0.4f * Inhale + 0.9f * Burst));
+            _glowMat.SetColor(TintId, hot * (1f + 1.4f * Burst));
+            _glintMat.SetColor(TintId, hot * (1f - 0.5f * Inhale + 0.8f * Burst + Mathf.Abs(flicker) * 3f));
+            _shaftMat.SetColor(TintId, hot * (0.55f + 0.25f * Inhale + 2.0f * Burst));
+            if (ringOn) _ringMat.SetColor(TintId, hot * (Burst * 1.4f * (1f - ph) * (1f - ph)));
         }
     }
 }

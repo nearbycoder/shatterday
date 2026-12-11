@@ -256,6 +256,66 @@ Shader "Shatterday/Toon"
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Lighting.hlsl"
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/AmbientOcclusion.hlsl"
 
+            // ── the sun's shadow (pass 89) ──
+            // _SDShadowDebug (diagnostics, Testing/ShotLab): 1 tints the sunlight by cascade (red, green, blue, yellow;
+            // magenta past the last one), 2 draws the sun's shadows and bands as pass 88 did
+            float _SDShadowDebug;
+
+            // the sun's shadow read from one cascade's tile of the atlas
+            half SunShadowFrom(float3 positionWS, int c)
+            {
+                return MainLightRealtimeShadow(float4(mul(_MainLightWorldToShadow[c], float4(positionWS, 1.0)).xyz, 0.0));
+            }
+
+            // URP reads each pixel's shadow from one cascade, with no blend. Where the cascades disagree (each has its
+            // own texel size, bias and filter width, so a lip or a crack shadows differently) the switch is a hard
+            // line across the rock. Over the outer quarter of each cascade's sphere, fade into the next one, so a
+            // switch is a gentle ramp instead.
+            // Past the last sphere there is no shadow at all, and URP stopped it dead there: on its outer stretch
+            // the shadow fades out instead. (Not URP's fade by distance from the lens: that ends at the shadow
+            // distance, inside the last sphere, and wiped the real shadows off the far half of a long shot.)
+            half SunShadowBlend(float3 positionWS, half atten)
+            {
+                #if defined(_MAIN_LIGHT_SHADOWS_CASCADE) && defined(MAIN_LIGHT_CALCULATE_SHADOWS)
+                    half ci = ComputeCascadeIndex(positionWS);
+                    UNITY_BRANCH if (ci > 3.5h) return atten;
+                    UNITY_BRANCH if (ci > 2.5h)
+                    {
+                        float3 dl = positionWS - _CascadeShadowSplitSpheres3.xyz;
+                        half kl = (half)sqrt(dot(dl, dl) / max(_CascadeShadowSplitSphereRadii.w, 1e-4));
+                        return lerp(atten, 1.0h, smoothstep(0.85h, 1.0h, kl));
+                    }
+                    int c = (int)ci;
+                    float3 here = c == 0 ? _CascadeShadowSplitSpheres0.xyz : c == 1 ? _CascadeShadowSplitSpheres1.xyz : _CascadeShadowSplitSpheres2.xyz;
+                    float3 next = c == 0 ? _CascadeShadowSplitSpheres1.xyz : c == 1 ? _CascadeShadowSplitSpheres2.xyz : _CascadeShadowSplitSpheres3.xyz;
+                    float r2 = c == 0 ? _CascadeShadowSplitSphereRadii.x : c == 1 ? _CascadeShadowSplitSphereRadii.y : _CascadeShadowSplitSphereRadii.z;
+                    float r2n = c == 0 ? _CascadeShadowSplitSphereRadii.y : c == 1 ? _CascadeShadowSplitSphereRadii.z : _CascadeShadowSplitSphereRadii.w;
+                    float3 d = positionWS - here, dn = positionWS - next;
+                    half k = (half)sqrt(dot(d, d) / max(r2, 1e-4));    // 0 at the sphere's centre, 1 on its edge
+                    // (only where the next cascade's sphere holds the point too: near the lens it may not)
+                    UNITY_BRANCH if (k < 0.75h || dot(dn, dn) >= r2n) return atten;
+                    return lerp(atten, SunShadowFrom(positionWS, c + 1), smoothstep(0.75h, 1.0h, k));
+                #else
+                    return atten;
+                #endif
+            }
+
+            Light SunLight(float3 positionWS, half3 n)
+            {
+                float4 shadowCoord = TransformWorldToShadowCoord(positionWS);
+                Light light = GetMainLight(shadowCoord);
+                // cascades blend into each other, and the shadow fades out before the last cascade's edge
+                if (_SDShadowDebug < 1.5) light.shadowAttenuation = SunShadowBlend(positionWS, light.shadowAttenuation);
+                if (_SDShadowDebug > 0.5 && _SDShadowDebug < 1.5)
+                {
+                    half ci = ComputeCascadeIndex(positionWS);
+                    half3 tint = ci < 0.5h ? half3(1.0h, 0.25h, 0.25h) : ci < 1.5h ? half3(0.25h, 1.0h, 0.25h)
+                               : ci < 2.5h ? half3(0.3h, 0.5h, 1.0h) : ci < 3.5h ? half3(1.0h, 1.0h, 0.25h) : half3(1.0h, 0.2h, 1.0h);
+                    light.color = tint * 2.0h;
+                }
+                return light;
+            }
+
             struct Attributes
             {
                 float4 positionOS : POSITION;
@@ -373,6 +433,12 @@ Shader "Shatterday/Toon"
                 // (0.42 smeared the far terminator into watercolour, eval16 "smeary"; 0.3 still read as soft dough on
                 // the hub's Grumble, eval18, where its facets are a dozen pixels wide)
                 gBandSoft = far * 0.2h;
+                // Near rock had razor band edges. Along a long, evenly curved ridge the sun's band edge runs straight
+                // with the ridge, so it cut the wall as a ruled line, facets flickering across it on one side (eval19
+                // d1_s019, d1_s020, d1_s022: "hard straight shading seams"; they stay with the shadows off). A fixed
+                // ramp in light terms is wide where the light turns slowly, so a big curve gets a soft terminator, and
+                // a pixel or two on a bump, where it turns fast, so the bands stay crisp there (pass 89).
+                gBandSoft = (_SDShadowDebug > 1.5 && _SDShadowDebug < 2.5) ? gBandSoft : max(gBandSoft, 0.11h * step(0.5h, _RockDetail));
                 gShadeNeutral = 0.0h;
                 half3 n = normalize(i.normalWS);
                 half3 albedo = _BaseColor.rgb * i.color.rgb;
@@ -595,8 +661,7 @@ Shader "Shatterday/Toon"
                         albedo = lerp(albedo, half3(0.58h, 0.52h, 0.82h) * (lum / 0.55h), dark * 0.7h);
                     }
                 }
-                float4 shadowCoord = TransformWorldToShadowCoord(i.positionWS);
-                Light mainLight = GetMainLight(shadowCoord);
+                Light mainLight = SunLight(i.positionWS, n);
                 AmbientOcclusionFactor ssao = (AmbientOcclusionFactor)0;
                 ssao.directAmbientOcclusion = 1; ssao.indirectAmbientOcclusion = 1;
                 #if defined(_SCREEN_SPACE_OCCLUSION)
