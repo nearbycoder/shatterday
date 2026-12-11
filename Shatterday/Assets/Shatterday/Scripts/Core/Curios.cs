@@ -29,7 +29,7 @@ namespace Shatterday.Core
             new CurioSet { id = "lost_luggage", name = "Lost Luggage", bonusText = "+10 s of air", bonusStat = "air", bonusValue = 10, items = new[] {
                 C("holey_sock", "Holey Sock", 25, "surface", "One sock. The other one is still in the dryer of the universe.", "Lying on the surface near Nose Ridge.", 0, 0),
                 C("rubber_chicken", "Rubber Chicken", 25, "buried", "Squeaks in a vacuum. Somehow.", "A few metres under Left Cheek.", 0.06f, 1),
-                C("space_lunchbox", "Space Lunchbox", 50, "buried", "Contains one (1) very old sandwich.", "Under Frown Crater, 10 m down.", 0.14f, 2),
+                C("space_lunchbox", "Space Lunchbox", 120, "buried", "Contains one (1) very old sandwich.", "Under Frown Crater, 15 m down.", 0.21f, 2),
                 C("helmet_gnome", "Helmet Gnome", 200, "floating", "Sends postcards from everywhere. Currently: here.", "Drifting high above Brow Peak.", 0, 3),
             }},
             new CurioSet { id = "hollyhock_history", name = "Hollyhock History", bonusText = "+15% jetpack fuel", bonusStat = "jetpack", bonusValue = 0.15f, items = new[] {

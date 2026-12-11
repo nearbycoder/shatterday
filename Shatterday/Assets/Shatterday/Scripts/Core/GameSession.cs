@@ -27,6 +27,7 @@ namespace Shatterday.Core
         public float autoCannon, autoBuddies;
         public float maxDepth, distance;
         public float groove = 1f, grooveTimer;
+        public float spin;             // 0..1: how far a spin-up tool (the Buzzy Saw) has wound up (pass 94)
         public int crits;
         public long milestoneBonus;
         public bool blackout;
@@ -43,7 +44,8 @@ namespace Shatterday.Core
         public long salvage;                 // the satellite's hot-salvage bounty, paid on the grab
     }
 
-    public enum BuyResult { Ok, TooPoor, Maxed, Locked, NoSlot }
+    /// <summary>NotToday: a fitting that isn't on Clover's bench this morning. Fitted: today's one fitting is done.</summary>
+    public enum BuyResult { Ok, TooPoor, Maxed, Locked, NoSlot, NotToday, Fitted }
 
     /// <summary>
     /// All game rules in plain C# so the economy simulator, the bots and the real game
@@ -88,6 +90,7 @@ namespace Shatterday.Core
             S.slots.Add("");             // slot 1 is free
             S.SetLevel("bungee", 1);     // everyone starts with a short bungee: never get stuck
             S.SetFlag(TiersFlag);        // a new game is on the new upgrade tiers from the start (see EnsureArrays)
+            S.SetFlag(Tiers94Flag);
             S.SetCount(S.popperStock, "popper", 0);
             S.milestone = 0;
             OfferRequests();
@@ -186,6 +189,14 @@ namespace Shatterday.Core
                 }
                 Conv("oomph", 0.04f); Conv("zip", 0.02f); Conv("swoosh", 0.015f); Conv("lucky", 0.01f);
             }
+            // pass 94 halved the long ladders (twice the step, one fitting a morning): an older save keeps what it had
+            if (!S.HasFlag(Tiers94Flag))
+            {
+                S.SetFlag(Tiers94Flag);
+                void Set(string id, int l) { var u = Data.Upgrade(id); if (u != null && S.Level(id) > 0) S.SetLevel(id, Mathf.Clamp(l, 1, u.maxLevel)); }
+                Set("tanks", Mathf.RoundToInt(S.Level("tanks") * 13f / 20f));
+                foreach (var id in new[] { "puffpack", "boots", "sniffer", "cargo", "squisher" }) Set(id, Mathf.CeilToInt(S.Level(id) / 2f));
+            }
             // pass 87 put the Buzzy Saw between the drill and the laser: a save that already owns a later tool gets it,
             // so the "next tool" never points back down the ladder
             for (int i = Data.tools.Length - 1; i > 0; i--)
@@ -196,7 +207,7 @@ namespace Shatterday.Core
             }
         }
 
-        const string TiersFlag = "tiers70";
+        const string TiersFlag = "tiers70", Tiers94Flag = "tiers94";
 
         // ───────────────────────── derived stats ─────────────────────────
         public int Lv(string id) => S.Level(id);
@@ -207,6 +218,10 @@ namespace Shatterday.Core
         /// <summary>Damage per hit. Tough's harder rock (DifficultyDef.digMul) takes a share off every tool.</summary>
         public float ToolDamage => CurrentTool.damage * (1 + Lv("oomph") * Per("oomph")) * (1 + SetBonus("damage")) * Diff.digMul;
         public float ToolRate => CurrentTool.rate * (1 + Lv("zip") * Per("zip"));
+        /// <summary>The Buzzy Saw winds up while it cuts (ShiftState.spin): its rate right now against its rate at rest.</summary>
+        public float SpinMul { get { var t = CurrentTool; return t.Spins ? Mathf.Lerp(t.spinFrom, t.spinTo, Shift?.spin ?? 0f) : 1f; } }
+        /// <summary>Hits a second right now (a spinning saw's rate climbs as it winds up).</summary>
+        public float ToolRateNow => ToolRate * SpinMul;
         public float ToolRadius => CurrentTool.radius * (1 + Lv("swoosh") * Per("swoosh"));
         public float ToolReach => CurrentTool.reach;
         public float CritChance => Lv("lucky") * Per("lucky") + SetBonus("crit") + (Ritual("leaf") ? RitualById("leaf")?.amount ?? 0f : 0f);
@@ -224,9 +239,26 @@ namespace Shatterday.Core
         public float JetFuel => (2f + Lv("puffpack") * Per("puffpack")) * (1 + SetBonus("jetpack"));
         public float MoveMul => 1f + Lv("boots") * Per("boots");
         public float ScannerRange => 25f + Lv("sniffer") * Per("sniffer") + SetBonus("scanner") + (Ritual("map") ? RitualById("map")?.amount ?? 0f : 0f);
-        public bool ScannerLabels => Lv("sniffer") >= 2 || Ritual("map");
-        public bool ScannerFinds => Lv("sniffer") >= 6;
-        public float BungeeSpeed => 6f + Lv("bungee") * Per("bungee");
+        public bool ScannerLabels => Lv("sniffer") >= 1 || Ritual("map");
+        public bool ScannerFinds => Lv("sniffer") >= 3;
+
+        // ── the bungee (pass 94): home was always 0-4 s away, so a dive was never a risk (eval19). The reel is slower,
+        // slower still from deep down, and Pip burns extra air being hauled up through the rock: from 15 m down on a
+        // day-1 bungee it's about 10 s of air instead of 2. Past 18-20 m it gets no worse (the late game digs 40 m
+        // shafts). Each Bungee level reels faster and lighter.
+        public const float BungeeHoldSeconds = 0.6f;   // holding the key before the reel starts (air ticks meanwhile)
+        public const float BungeeSlowDepth = 20f;      // the reel slows with depth, down to half speed at 20 m
+        public const float BungeeAirDepth = 12f;       // every 12 m down adds a second of air per second of reel...
+        public const float BungeeDeepCap = 18f;        // ...up to 18 m
+        int BungeeLv(int lv) => lv < 0 ? Lv("bungee") : lv;
+        /// <summary>Reel speed out in the open, m/s.</summary>
+        public float BungeeSpeed => 5f + Lv("bungee") * Per("bungee");
+        /// <summary>Reel speed for a reel that starts <paramref name="depth"/> metres below the pad (at Bungee level <paramref name="lv"/>, or the current one).</summary>
+        public float BungeeSpeedAt(float depth, int lv = -1) => (5f + BungeeLv(lv) * Per("bungee")) / (1f + Mathf.Clamp(depth, 0f, BungeeSlowDepth) / BungeeSlowDepth);
+        /// <summary>Extra air drain (on top of breathing) while reeling up from <paramref name="depth"/> metres.</summary>
+        public float BungeeDrainAt(float depth, int lv = -1) => Mathf.Clamp(depth, 0f, BungeeDeepCap) / BungeeAirDepth / (1f + 0.5f * Mathf.Max(0, BungeeLv(lv) - 1));
+        /// <summary>Seconds of air a bungee home costs from <paramref name="dist"/> metres away and <paramref name="depth"/> down.</summary>
+        public float BungeeAirCost(float dist, float depth, int lv = -1) => BungeeHoldSeconds + dist / Mathf.Max(0.5f, BungeeSpeedAt(depth, lv)) * (1f + BungeeDrainAt(depth, lv));
         public int HeadlampLevel => Lv("headlamp");
         public float CargoCapacity => Data.baseCargo * Mathf.Pow(Per("cargo"), Lv("cargo")) * (1 + SetBonus("cargo") + (Ritual("lunchbox") ? RitualById("lunchbox")?.amount ?? 0f : 0f));
         public float GrooveMax => Data.grooveMax + (Ritual("pep") ? RitualById("pep")?.amount ?? 0f : 0f);
@@ -301,6 +333,11 @@ namespace Shatterday.Core
         {
             if (Lv(u.id) >= u.maxLevel) return BuyResult.Maxed;
             if (!Requirement(u)) return BuyResult.Locked;
+            if (IsFitting(u))
+            {
+                if (FittedToday) return BuyResult.Fitted;
+                if (!FittingOffer().Contains(u)) return BuyResult.NotToday;
+            }
             if (u.group == "garden_systems" && FreeSlot() < 0) return BuyResult.NoSlot;
             return S.money >= Price(u) ? BuyResult.Ok : BuyResult.TooPoor;
         }
@@ -313,9 +350,68 @@ namespace Shatterday.Core
             if (r != BuyResult.Ok) return r;
             Spend(Price(u));
             S.SetLevel(u.id, Lv(u.id) + 1);
+            if (IsFitting(u)) { S.fittedDay = S.day; S.fittedId = u.id; }
             if (u.group == "garden_systems") S.slots[FreeSlot()] = u.id;
             CheckPurchaseAchievements(u.id);
             return BuyResult.Ok;
+        }
+
+        // ───────────────────────── the morning fitting (pass 94) ─────────────────────────
+        // Eval19: "Mornings aren't decisions. The bot could afford, and bought, nearly everything." The upgrades Clover
+        // fits to Pip's gear (the tools, the suit and the Teacup) come one a morning: three are on the bench, one from
+        // each, and Pip picks one. Market, garden and buddy buys, tools, cannons and poppers are not fittings.
+        static readonly string[] FitGroups = { "tools", "suit", "teacup" };
+        static readonly string[] FirstFittings = { "oomph", "tanks", "cargo" };
+        public static bool IsFitting(UpgradeDef u) => u != null && (u.group == "tools" || u.group == "suit" || u.group == "teacup");
+        public bool FittedToday => S != null && S.fittedDay == S.day && !string.IsNullOrEmpty(S.fittedId);
+        public bool OnBenchToday(UpgradeDef u) => IsFitting(u) && FittingOffer().Contains(u);
+
+        readonly List<UpgradeDef> _fitOffer = new List<UpgradeDef>(3);
+        int _fitDay = -1, _fitSeed; SaveState _fitFor;
+
+        /// <summary>
+        /// This morning's three fittings: one each from the tools, the suit and the Teacup, drawn with the day's seed: each
+        /// ladder's weight is its "bench" (the pouch, the tanks and Oomph come up most) over 1 + its level, so the ladders
+        /// furthest behind come round sooner. Day 1 always offers Oomph, Bubble
+        /// Tanks and the Cargo Pouch: air or a bigger pouch, with $60. A group with nothing left lends its place.
+        /// </summary>
+        public List<UpgradeDef> FittingOffer()
+        {
+            if (ReferenceEquals(_fitFor, S) && _fitDay == S.day && _fitSeed == S.seed) return _fitOffer;
+            _fitFor = S; _fitDay = S.day; _fitSeed = S.seed;
+            _fitOffer.Clear();
+            // a save reloaded after the fitting keeps it on the bench, so the station can say "fitted today"
+            if (FittedToday && Data.Upgrade(S.fittedId) is UpgradeDef done) _fitOffer.Add(done);
+            if (S.day <= 1 && S.ngPlus <= 0)
+                foreach (var id in FirstFittings) { var u = Data.Upgrade(id); if (OpenFitting(u) && !_fitOffer.Exists(o => o.group == u.group)) _fitOffer.Add(u); }
+            var rng = new System.Random(S.seed * 7151 + S.day * 3391 + S.ngPlus * 17);
+            foreach (var g in FitGroups)
+            {
+                if (_fitOffer.Exists(o => o.group == g)) continue;
+                var pick = DrawFitting(rng, g);
+                if (pick != null) _fitOffer.Add(pick);
+            }
+            while (_fitOffer.Count < 3) { var pick = DrawFitting(rng, null); if (pick == null) break; _fitOffer.Add(pick); }
+            return _fitOffer;
+        }
+
+        bool OpenFitting(UpgradeDef u) => u != null && Lv(u.id) < u.maxLevel && Requirement(u) && !_fitOffer.Contains(u);
+
+        UpgradeDef DrawFitting(System.Random rng, string group)
+        {
+            float total = 0f;
+            foreach (var u in Data.upgrades) if (IsFitting(u) && (group == null || u.group == group) && OpenFitting(u)) total += u.bench / (1 + Lv(u.id));
+            if (total <= 0f) return null;
+            float roll = (float)rng.NextDouble() * total;
+            UpgradeDef last = null;
+            foreach (var u in Data.upgrades)
+            {
+                if (!IsFitting(u) || (group != null && u.group != group) || !OpenFitting(u)) continue;
+                last = u;
+                roll -= u.bench / (1 + Lv(u.id));
+                if (roll <= 0f) return u;
+            }
+            return last;
         }
 
         public BuyResult BuyTool(string toolId)
@@ -373,7 +469,7 @@ namespace Shatterday.Core
                 var u = Data.Upgrade(sid);
                 if (u == null) continue;
                 var st = CanBuy(u);
-                if (st == BuyResult.Maxed || st == BuyResult.Locked) continue;
+                if (st == BuyResult.Maxed || st == BuyResult.Locked || st == BuyResult.NotToday || st == BuyResult.Fitted) continue;
                 long p = Price(u);
                 if (p < stepP) { stepP = p; stepU = u; }
             }
@@ -742,6 +838,9 @@ namespace Shatterday.Core
         public void UpdateGroove(bool mining, float dt)
         {
             var sh = Shift;
+            // a spin-up tool winds up while it cuts and runs down twice as fast when it stops
+            var tool = CurrentTool;
+            if (tool.Spins) sh.spin = mining ? Mathf.Min(1f, sh.spin + dt / tool.spinUp) : Mathf.Max(0f, sh.spin - dt * 2f / tool.spinUp);
             if (mining)
             {
                 sh.grooveTimer += dt;
@@ -899,6 +998,66 @@ namespace Shatterday.Core
         public const float WinFraction = 0.99f;
         public bool Won => Destroyed01 >= WinFraction;
 
+        // ───────────────────────── at this pace (pass 94) ─────────────────────────
+        /// <summary>
+        /// Clover's plan: % of the Grumble a steady player has dug away by the end of each day (the median of the economy
+        /// sim's Classic balanced, casual and novice runs on seeds 4242-4244, pass 94). The early game grows with every
+        /// tool, so a straight line from day 5's rate says "day 1,200": the projection reads the player's pace against
+        /// this curve instead.
+        /// </summary>
+        static readonly (float day, float pct)[] Par =
+        {
+            (1, 0.006f), (2, 0.018f), (3, 0.036f), (5, 0.08f), (8, 0.24f), (10, 0.43f), (15, 1.17f), (20, 2.34f), (25, 5.4f),
+            (30, 9.9f), (35, 16.1f), (40, 26.7f), (45, 38f), (50, 49.8f), (55, 61.2f), (60, 70.4f), (65, 79.6f), (70, 89.9f),
+            (75, 97.7f), (78, 99f),
+        };
+        static float ParFinish => Par[Par.Length - 1].day;
+
+        /// <summary>The (fractional) day Clover's plan reaches <paramref name="pct"/>% dug away.</summary>
+        static float ParDayAt(float pct)
+        {
+            if (pct <= Par[0].pct) return Par[0].day * Mathf.Max(0f, pct) / Par[0].pct;
+            for (int i = 1; i < Par.Length; i++)
+            {
+                if (pct > Par[i].pct) continue;
+                // the curve is near-exponential early on: interpolate the log of the percentage
+                float t = Mathf.InverseLerp(Mathf.Log(Par[i - 1].pct), Mathf.Log(Par[i].pct), Mathf.Log(pct));
+                return Mathf.Lerp(Par[i - 1].day, Par[i].day, t);
+            }
+            return ParFinish;
+        }
+
+        /// <summary>
+        /// The day the Grumble would crack at the player's pace (the hub's "at this pace: day 84"), or -1 before the first
+        /// shift. Against Clover's plan: a player N days behind it finishes N days late. From a third of the Grumble on,
+        /// the tools stop changing much, and the last three days' dent carried straight on takes over by 70%.
+        /// </summary>
+        public int ProjectedFinishDay()
+        {
+            if (S == null || S.initialVolume <= 0) return -1;
+            int done = S.day - 1;   // shifts played (the hub shows the morning of S.day)
+            if (S.won) return Mathf.Max(1, done);
+            if (done <= 0) return -1;
+            float pct = Destroyed01 * 100f;
+            float byPar = ParFinish + (done - ParDayAt(pct));
+            float w = Mathf.InverseLerp(30f, 70f, pct);
+            float day = byPar;
+            if (w > 0f)
+            {
+                double rate = 0; int n = 0;
+                for (int i = S.history.Count - 1; i >= 0 && n < 3; i--, n++)
+                {
+                    var h = S.history[i];
+                    double prev = i > 0 ? S.history[i - 1].remaining : S.initialVolume;
+                    rate += h.dent > 0 ? h.dent : Math.Max(0.0, prev - h.remaining);
+                }
+                double left = S.remainingVolume - S.initialVolume * (1.0 - WinFraction);
+                float byRate = n > 0 && rate > 1 ? done + (float)Math.Min(999.0, left / (rate / n)) : byPar;
+                day = Mathf.Lerp(byPar, byRate, w);
+            }
+            return Mathf.Clamp(Mathf.CeilToInt(day), done + 1, 999);
+        }
+
         void AdvanceDay()
         {
             if (Won) { S.won = true; Unlock("shattered"); }
@@ -974,7 +1133,10 @@ namespace Shatterday.Core
             string lure = FirstWeekLure(recent, evt);
             for (int k = 0; k < 3; k++)
             {
-                string kind = k == 0 && lure != null ? lure : PickKind(rng, used, recent, evt, k);
+                // days 3–5: the hard offer is a dive for a buried curio, about 15 m down (pass 94; eval19's bot topped
+                // out at 4.6 m by day 3 while the HUD advertised curios 12–24 m down)
+                bool dive = k == 2 && S.ngPlus == 0 && S.day >= 3 && S.day <= 5 && !used.Contains("curio") && HintedCurio(true) != null;
+                string kind = k == 0 && lure != null ? lure : dive ? "curio" : PickKind(rng, used, recent, evt, k);
                 used.Add(kind);
                 var r = new RequestState { kind = kind, difficulty = diffs[k] };
                 float m = mul[k];
@@ -1017,10 +1179,10 @@ namespace Shatterday.Core
                     {
                         // the Curio Cabinet's own hint, for a buried find at today's landing site: the cabinet says
                         // "??? — Under Frown Crater, 10 m down." and Clover sends Pip to dig it up
-                        var c = HintedCurio();
+                        var c = HintedCurio(dive);
                         r.amount = 1;
                         r.target = c.id;
-                        r.text = $"Dig up the curio: {c.hint.TrimEnd('.')}";
+                        r.text = dive ? $"Dive for the curio: {c.hint.TrimEnd('.')}" : $"Dig up the curio: {c.hint.TrimEnd('.')}";
                         break;
                     }
                     case "satellite":
@@ -1153,20 +1315,21 @@ namespace Shatterday.Core
 
         /// <summary>
         /// The shallowest buried curio still waiting at today's landing site that the tool in hand can reach (the
-        /// curio field puts it 3–10 m round from the pad at its hinted depth), or null.
+        /// curio field puts it 3–10 m round from the pad at its hinted depth), or null. A dive (pass 94) asks for the
+        /// deepest one down to 18 m at least: the drill bores 2.5 m a hit, and the bungee home costs air from there.
         /// </summary>
-        public CurioDef HintedCurio()
+        public CurioDef HintedCurio(bool dive = false)
         {
             int site = AutoSite();
             float padR = site >= 0 && site < S.pads.Count && S.pads[site].sqrMagnitude > 1f ? S.pads[site].magnitude : 56f;
             // Grumblestone (any tool) runs to about 40% of the way in; past it the drill's tier is needed
-            float reach = Mathf.Min(Mathf.Max(9f, S.maxDepthEver + 6f), ToolTier >= 2 ? 30f : 18f);
-            CurioDef best = null; float bestDepth = float.MaxValue;
+            float reach = Mathf.Min(Mathf.Max(dive ? 18f : 9f, S.maxDepthEver + 6f), ToolTier >= 2 ? 30f : 18f);
+            CurioDef best = null; float bestDepth = dive ? -1f : float.MaxValue;
             foreach (var c in Curios.All())
             {
                 if (c.source != "buried" || c.site != site || S.finds.Contains(c.id)) continue;
                 float depth = Mathf.Max(2.5f, c.depth01 * padR);
-                if (depth > reach || depth >= bestDepth) continue;
+                if (depth > reach || (dive ? depth <= bestDepth : depth >= bestDepth)) continue;
                 best = c; bestDepth = depth;
             }
             return best;

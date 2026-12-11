@@ -200,9 +200,15 @@ namespace Shatterday.Testing
                 yield return WaitReal(0.25f);
             }
 
+            // the morning fitting (pass 94): three on Clover's bench, the bot fits one
+            hub["bench"] = S.FittingOffer().Select(u => $"{u.id}{S.Lv(u.id) + 1}:${S.Price(u)}").ToList();
+            var fit = ChooseFitting(S);
+            hub["fitting"] = fit ?? "";
             var bought = Shop(S);
+            if (fit != null) bought.Insert(0, "fit:" + fit);
             hub["bought"] = bought;
             hub["affordableAfter"] = AffordableChoices(S);
+            hub["leftOnBench"] = S.FittingOffer().Where(u => u.id != S.S.fittedId && S.S.money >= S.Price(u)).Select(u => u.id).ToList();
             if (bought.Count > 0) Reward("purchase");
             game.Hub.Refresh();
             yield return WaitReal(0.5f);
@@ -216,10 +222,35 @@ namespace Shatterday.Testing
             int n = 0;
             var next = S.NextTool();
             if (next != null && S.S.money >= next.price) n++;
-            foreach (var u in S.Data.upgrades) if (S.CanBuy(u) == BuyResult.Ok) n++;
+            // (a fitting passed over this morning still counts: it was a choice the money allowed, pass 94)
+            foreach (var u in S.Data.upgrades)
+            {
+                var st = S.CanBuy(u);
+                if (st == BuyResult.Ok || st == BuyResult.Fitted && u.id != S.S.fittedId && S.OnBenchToday(u) && S.S.money >= S.Price(u)) n++;
+            }
             foreach (var c in S.Data.cannons) if (S.S.money >= c.price && S.FreeSlot() >= 0) { n++; break; }
             return n;
         }
+
+        /// <summary>
+        /// The morning fitting (pass 94): fit whatever sent Pip home yesterday (air → the suit, a full pouch → the Teacup),
+        /// otherwise the tool. Keeps half the next tool's price in hand once it's within three purses, like Shop.
+        /// </summary>
+        string ChooseFitting(GameSession S)
+        {
+            if (S.FittedToday) return null;
+            var next = S.NextTool();
+            long reserve = next != null && next.price < S.S.money * 3 ? next.price / 2 : 0;
+            string want = _lastHomeWhy == "air" ? "suit" : _lastHomeWhy == "pouch" ? "teacup" : "tools";
+            UpgradeDef pick = null;
+            foreach (var u in S.FittingOffer())
+            {
+                if (S.CanBuy(u) != BuyResult.Ok || S.S.money - S.Price(u) < reserve && S.Price(u) > 100) continue;
+                if (pick == null || (u.group == want) && pick.group != want || (u.group == want) == (pick.group == want) && S.Price(u) < S.Price(pick)) pick = u;
+            }
+            return pick != null && S.Buy(pick.id) == BuyResult.Ok ? pick.id : null;
+        }
+        string _lastHomeWhy;
 
         List<string> Shop(GameSession S)
         {
@@ -464,6 +495,7 @@ namespace Shatterday.Testing
             rec["maxDepth"] = S.S.history.Count > 0 ? S.S.history[S.S.history.Count - 1].maxDepth : 0f;
             rec["events"] = shiftEvents;
             rec["homeWhy"] = homeWhy ?? (blackout ? "blackout" : "other");
+            _lastHomeWhy = homeWhy;
             // what the trouble cost or paid (pass 88), and the cannon shells that landed in view
             if (shiftState != null)
             {

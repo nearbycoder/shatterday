@@ -130,7 +130,7 @@ namespace Shatterday.Testing
                         day, s.S.money, st?.earned ?? 0, st?.spent ?? 0, s.S.currentTool, F(DigMath.ToolRate(s, s.CurrentTool)), F(s.AirSeconds), F(s.CargoCapacity), F(shiftSec),
                         F(tMine), F(tMove), F(tIdle), F(tReturn),
                         F(sum.dugByHand), F(sum.dugByAuto), F(sum.cargoUnits + sum.holdUnits), F(sum.lostUnits), F(fullAt),
-                        sum.rubbleEarned, sales, reqKind, sum.requestDone ? 1 : 0, sum.requestReward, F(destroyed), sum.blackout ? 1 : 0,
+                        sum.rubbleEarned, sales, reqKind, sum.requestDone ? 1 : 0, sum.requestReward, destroyed.ToString("0.####", CultureInfo.InvariantCulture), sum.blackout ? 1 : 0,
                         string.Join(";", _todayBuys)));
                     MarkProgress(day, destroyed);
                 }
@@ -333,7 +333,7 @@ namespace Shatterday.Testing
             if (next != null)
             {
                 var cur = s.CurrentTool;
-                float pow(ToolDef t) => VolPerHit(t.damage * MiningTool.DamageToDensity, t.radius) * t.rate * (t.kind == "swarm" ? 3f : 1f);
+                float pow(ToolDef t) => DigMath.ToolRate(t);   // shape and spin-up included (pass 94)
                 float ratio = pow(next) / Mathf.Max(0.01f, pow(cur));
                 float gain = (handIncome + handGoal) * (ratio - 1f) + (next.tier > cur.tier ? 0.6f * (handOre + handRubble) : 0f);
                 list.Add(new Cand { label = "tool:" + next.id, price = next.price, gain = Mathf.Max(1, gain), buy = () => s.BuyTool(next.id) == BuyResult.Ok });
@@ -343,6 +343,9 @@ namespace Shatterday.Testing
             {
                 if (s.Lv(u.id) >= u.maxLevel || !s.Requirement(u)) continue;
                 if (u.group == "garden_systems" && s.FreeSlot() < 0) continue;
+                // one fitting a morning, from the three on Clover's bench (pass 94)
+                var bench = s.CanBuy(u);
+                if (bench == BuyResult.NotToday || bench == BuyResult.Fitted) continue;
                 int L = s.Lv(u.id);
                 float g = 0;
                 switch (u.id)
@@ -359,10 +362,11 @@ namespace Shatterday.Testing
                     case "squisher": g = cargoLimited ? handOre * 0.18f : 0; break;
                     case "polish": g = (mOreValue) * u.perLevel / (1 + L * u.perLevel); break;
                     case "word_of_mouth": g = mSatLoss * 0.18f; break;
-                    case "sniffer": g = L < 2 ? handOre * 0.04f : handOre * 0.01f; break;
+                    case "sniffer": g = L < 1 ? handOre * 0.06f : handOre * 0.015f; break;
                     case "boots": g = handIncome * 0.015f; break;
                     case "puffpack": g = handIncome * 0.008f; break;
-                    case "bungee": g = (mRubble + mOreValue) * 1.5f / T; break;
+                    // the air a level saves on a typical reel (20 m out, 12 m down: pass 94's reel costs air from deep down)
+                    case "bungee": g = (handRubble + autoRubble + handGoal + autoGoal + (cargoLimited ? 0 : handOre)) / T * (s.BungeeAirCost(20f, 12f) - s.BungeeAirCost(20f, 12f, L + 1)); break;
                     case "headlamp": g = 0; break;
                     case "site_picker": g = handIncome * 0.04f; break;
                     case "hop": g = handIncome * 0.04f; break;
@@ -576,7 +580,7 @@ namespace Shatterday.Testing
             bool targetIsOre = false;
             exploring = false;
             bool returning = false, bungee = false, banking = false;
-            float bungeeHold = 0;
+            float bungeeHold = 0, reelDepth = 0f, reelDrain = 0f;
             // the pouch-full callout tells everyone to walk it back; better players keep making round trips
             int bankBudget = cfg.skill < 0.65f ? 1 : 99;
             cargoFullAt = -1;
@@ -588,7 +592,7 @@ namespace Shatterday.Testing
             while (true)
             {
                 t += dt; _simTime += dt;
-                if (!s.TickAir(dt)) break; // blackout
+                if (!s.TickAir(dt, bungee ? reelDrain : 0f)) break; // blackout
                 Vector3 up = (pos - w.Center).normalized;
                 auto.simPipPos = pos; auto.simPipUp = up;
                 auto.simPipMining = false;
@@ -598,7 +602,7 @@ namespace Shatterday.Testing
                 float distHome = Vector3.Distance(pos, board);
                 if (!returning)
                 {
-                    float eta = distHome / Mathf.Max(1f, s.BungeeSpeed) + 0.6f;
+                    float eta = s.BungeeAirCost(distHome, Mathf.Max(0f, Vector3.Dot(padPos - pos, padUp)));
                     float air = sh.air + (sh.cookieAvailable && !sh.cookieUsed && cfg.skill < 0.5f ? 15f : 0f);
                     if (air <= eta + margin) returning = true;
                     bool full = s.CargoUsed() >= s.CargoCapacity - 0.5f;
@@ -627,11 +631,17 @@ namespace Shatterday.Testing
                     if (!bungee)
                     {
                         bungeeHold += dt;
-                        if (bungeeHold >= 0.6f) bungee = true;
+                        if (bungeeHold >= GameSession.BungeeHoldSeconds)
+                        {
+                            bungee = true;
+                            // the reel's speed and air drain are set by the depth it starts from (pass 94)
+                            reelDepth = Mathf.Max(0f, Vector3.Dot(padPos - pos, padUp));
+                            reelDrain = s.BungeeDrainAt(reelDepth);
+                        }
                     }
                     else
                     {
-                        float step = s.BungeeSpeed * dt;
+                        float step = s.BungeeSpeedAt(reelDepth) * dt;
                         if (distHome <= step + 0.3f) break; // boarded
                         pos += (board - pos).normalized * step;
                     }
@@ -707,7 +717,7 @@ namespace Shatterday.Testing
                         int g = 0;
                         while (hitCd <= 0 && g++ < 8)
                         {
-                            hitCd += 1f / Mathf.Max(0.1f, s.ToolRate);
+                            hitCd += 1f / Mathf.Max(0.1f, s.ToolRateNow);
                             if (rng.NextDouble() < cfg.skill) DoHit(hit + dir * 0.15f, dir);
                         }
                         // poppers on buried ore
@@ -972,11 +982,8 @@ namespace Shatterday.Testing
             bool crit = Random.value < s.CritChance;
             float dmg = s.ToolDamage * MiningTool.DamageToDensity * (crit ? 3f : 1f);
             float radius = s.ToolRadius;
-            var tool = s.CurrentTool;
-            if (tool.kind == "swarm")
-                for (int b = 0; b < 3; b++) w.DigSphere(point + Random.insideUnitSphere * radius * 1.6f, radius, dmg, s.ToolTier, _r, false);
-            else
-                w.DigSphere(point, radius, dmg, s.ToolTier, _r, false);
+            var up = (point - w.Center).normalized;
+            MiningTool.DigShape(w, s.CurrentTool, point, dir, -dir, up, radius, dmg, s.ToolTier, _r, false);
             if (_r.totalRemoved <= 0) return;
             if (crit) s.Shift.crits++;
             CurioDrops.Roll(s, _r);
