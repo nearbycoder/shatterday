@@ -84,6 +84,36 @@ namespace Shatterday.Audio
         /// thump of a new tool never stalls a frame on a disk read and decode.</summary>
         static readonly string[] Priority = { "toast_pop", "achievement_fanfare", "ui_click", "ui_hover", "ui_back", "upgrade_buy", "sell_coins_cascade" };
 
+        bool _warmDone;
+
+        /// <summary>
+        /// Loads at once whatever the warm-up below hasn't reached yet. GameRoot calls it as the hub opens, a loading
+        /// moment, so no hub frame later waits on a clip's decode or a portrait's read: a player who clicks straight
+        /// through the title reached the hub while the warm-up was still loading a few things a frame (pass 103:
+        /// eval20's one hitch was a 221 ms hub frame in the first seconds of the run).
+        /// </summary>
+        public void FinishWarm()
+        {
+            if (_warmDone || _manifest == null) return;
+            _warmDone = true;
+            float t0 = Time.realtimeSinceStartup;
+            int before = _clips.Count;
+            if (_manifest.sfx != null)
+                foreach (var e in _manifest.sfx) { Clip(e.file); if (e.variants != null) foreach (var v in e.variants) Clip(v); }
+            if (_manifest.vo != null)
+            {
+                foreach (var v in _manifest.vo) if (!string.IsNullOrEmpty(v.speaker)) Portrait(v.speaker);
+                foreach (var v in _manifest.vo) Clip(v.file);
+            }
+            Debug.Log($"[SHATTERDAY] audio warm-up finished at the hub: {_clips.Count - before} clips in {(Time.realtimeSinceStartup - t0) * 1000f:0} ms");
+        }
+
+        readonly HashSet<string> _portraits = new HashSet<string>();
+        void Portrait(string speaker)
+        {
+            if (_portraits.Add(speaker)) Resources.Load<Texture2D>("UI/portrait_" + speaker);
+        }
+
         System.Collections.IEnumerator WarmSfx()
         {
             if (_manifest?.sfx == null) yield break;
@@ -102,6 +132,7 @@ namespace Shatterday.Audio
             int n = 0;
             foreach (var e in _manifest.sfx)
             {
+                if (_warmDone) yield break;
                 Clip(e.file);
                 if (e.variants != null) foreach (var v in e.variants) Clip(v);
                 if (++n % 4 == 0) yield return null;
@@ -109,17 +140,18 @@ namespace Shatterday.Audio
             // speaker portraits (subtitles, hub bubble): decoding a portrait on first use cost ~40 ms in the hub
             if (_manifest.vo != null)
             {
-                var seen = new HashSet<string>();
                 foreach (var v in _manifest.vo)
-                    if (!string.IsNullOrEmpty(v.speaker) && seen.Add(v.speaker))
+                    if (!string.IsNullOrEmpty(v.speaker) && !_portraits.Contains(v.speaker))
                     {
-                        Resources.Load<Texture2D>("UI/portrait_" + v.speaker);
+                        if (_warmDone) yield break;
+                        Portrait(v.speaker);
                         yield return null;
                     }
             }
             // voice lines are compressed in memory: load them too, one a frame, so the first greeting never stalls
             if (_manifest.vo != null)
-                foreach (var v in _manifest.vo) { Clip(v.file); yield return null; }
+                foreach (var v in _manifest.vo) { if (_warmDone) yield break; Clip(v.file); yield return null; }
+            _warmDone = true;
         }
 
         AudioSource NewSource()

@@ -27,9 +27,8 @@ namespace Shatterday.UI
         VisualElement[] _crackPips, _crackFill;
         int _kStage = -1;
         // events + curios
-        VisualElement _eventBanner, _flare, _eventMarker, _coach, _stack, _callouts;
-        readonly List<(Label el, float born)> _liveCallouts = new List<(Label, float)>();
-        Label _coachText;
+        VisualElement _eventBanner, _flare, _eventMarker, _stack, _callouts;
+        readonly List<(Label el, float born, Color c, string style)> _liveCallouts = new List<(Label, float, Color, string)>();
         Label _eventTitle, _eventSub, _shelterChip, _eventMarkerText;
         VisualElement _eventRail; Label _railTitle, _railSub, _railChip;
         string _lastEvTitle; float _evTitleAt; bool _evTitleBeat;
@@ -41,10 +40,11 @@ namespace Shatterday.UI
              _kTarget = long.MinValue, _kGroove = long.MinValue, _kHome = long.MinValue, _kHomeMk = long.MinValue, _kGadget = long.MinValue,
              _kEventMk = long.MinValue, _kCargoList = long.MinValue;
         object _kRequest; bool _kRequestDone; string _kGadgetSel;
-        Label _homeDist, _msName, _gone;
-        long _kGone = long.MinValue;
-        VisualElement _msFill;
-        int _kMs = int.MinValue;
+        Label _homeDist;
+        VisualElement _jetRow, _pouchFoot, _homeRow;
+        float _jetAt = -10f, _jetA = 1f, _homeA = 0f;
+        // the minimap (pass 103: 150 px, was 210): its radius and centre in px
+        const float RadarR = 72f, RadarC = 75f;
         float _lastUsed, _pulseAt = -1f, _pouchPulse;
         readonly List<long> _curioKeys = new List<long>();
         static void SetText(TextElement l, string t) { if (!string.Equals(l.text, t)) l.text = t; }
@@ -66,6 +66,8 @@ namespace Shatterday.UI
             // and a geode jackpot, so the same news doesn't also arrive as a corner toast (eval16: "route all
             // messages through one queue"; 07_popper showed "★ FIRST DENT ★" and "MILESTONE! First Dent" at once)
             Toasts.Swallow = (title, body) => Visible && (title == "MILESTONE!" || title == "JACKPOT!");
+            // and the shift's toasts take their turn in the one lane under the strip, not a corner of their own
+            Toasts.Divert = DivertToast;
         }
 
         void Build()
@@ -107,14 +109,10 @@ namespace Shatterday.UI
                 _crackPips[i] = El("crack-pip", pips);
                 _crackFill[i] = El("crack-pip-fill", _crackPips[i]);
             }
-            // how much of the whole Grumble is gone (eval19 fun critic: "a destroyed-% bar beside the cracks")
-            _gone = Text("", "strip-gone", r1, true);
-            // the next crack, counted down in m³ (the hub uses the same number), and the day
-            var ms = El("row strip-row strip-sub", pill);
-            _msName = Text("", "milestone-name", ms, true);
-            var (msb, msf) = Bar("milestone-bar grow", "gold", ms);
-            _msFill = msf;
-            _day = Text("", "hud-day", ms, true);
+            // one progress metric, the cracks (pass 103): the current pip fills as you dig. "0.034% GONE" and "NEXT
+            // CRACK IN 337 m³" beside them were three numbers for one goal, and the tiny % read as "it never shrinks"
+            // (eval20 fun critic: "drop '% gone' ... and show cracks only"). The day and the days left are the stakes.
+            _day = Text("", "hud-day strip-day", r1, true);
             // Clover's request, the strip's last line (on day 1 it arrives with Clover's hello)
             _requestCard = El("strip-request col", pill);
             var rr = El("row strip-req-row", _requestCard);
@@ -126,10 +124,6 @@ namespace Shatterday.UI
             var (rb, rf) = Bar("strip-req-bar", "green", _requestCard);
             _requestFill = rf;
             UIKit.Show(_requestCard, false);
-
-            // top-left zone: Clover's lines (only while she talks)
-            var tl = El("hud-tl col", root);
-            tl.pickingMode = PickingMode.Ignore;
 
             // aim
             _crosshair = El("crosshair", root);
@@ -147,7 +141,7 @@ namespace Shatterday.UI
             _airText = Text("60", "air-text", bc, true);
             var (ab, af) = Bar("air-bar", null, bc); _airFill = af;
             // the thinner bar under it is the jetpack: say so (eval17: "two unlabeled stacked air bars")
-            var jrow = El("row jet-row", bc);
+            var jrow = _jetRow = El("row jet-row", bc);
             Text("JET", "jet-tag", jrow, true);
             var (jb, jf) = Bar("jet-bar", "orange", jrow); _jetFill = jf;
             var (bb, bf) = Bar("jet-bar", "green", bc); _bungeeBar = bb; _bungeeFill = bf;
@@ -171,44 +165,34 @@ namespace Shatterday.UI
             _cargoList = El("col", cargo);
             // depth from the pad (what the deep veins and the depth request count), with the Groove and deep-vein
             // multipliers as chips: they multiply the ore, so they live with the ore (Groove sat by the crosshair)
-            var foot = El("row pouch-foot", cargo);
+            var foot = _pouchFoot = El("row pouch-foot", cargo);
             _depth = Text("", "tiny grow", foot);
             _deepChip = Text("", "pouch-chip deep", foot, true);
             _groove = Text("", "pouch-chip groove", foot, true);
             UIKit.Show(_deepChip, false); UIKit.Show(_groove, false);
 
-            // bottom-left zone: the controls card (day 1), scanner news, then the minimap with its legend
+            // bottom-left zone: the controls (day 1, until Pip has walked and dug), then the minimap. Scanner news
+            // joined the one message lane under the strip, and the legend is gone (pass 103, eval20 visual critic:
+            // "one toast lane ... a smaller minimap with no legend"): the scan's own tags in the world name the veins
             var bl = El("hud-bl col", root);
             bl.pickingMode = PickingMode.Ignore;
             _hints = Text("", "hud-hints small", bl);
-            _radarNews = Text("", "radar-news", bl, true);
-            _radarNews.pickingMode = PickingMode.Ignore;
-            UIKit.Show(_radarNews, false);
             var rc = El("hud-radar col", bl);
             _radarBox = rc;
             _radar = El("radar", rc);
             var me = El(null, _radar);
-            me.style.position = Position.Absolute; me.style.width = 12; me.style.height = 12; me.style.left = 99; me.style.top = 99;
+            me.style.position = Position.Absolute; me.style.width = 10; me.style.height = 10; me.style.left = RadarC - 5; me.style.top = RadarC - 5;
             me.style.backgroundColor = new Color(0.96f, 0.94f, 0.89f);
             me.style.borderTopLeftRadius = me.style.borderTopRightRadius = me.style.borderBottomLeftRadius = me.style.borderBottomRightRadius = 3;
-            _radarHome = RadarDot(HomeInk, 16);
-            // the legend: what the dots on the minimap are right now (eval18: "an unlabeled cloud of coloured dots")
-            _legend = El("radar-legend", rc);
-            for (int i = 0; i < _legendDots.Length; i++)
-            {
-                var it = El("legend-item", _legend);
-                _legendItems[i] = it;
-                _legendDots[i] = El("legend-dot", it);
-                _legendText[i] = Text("", "legend-text", it);
-            }
-            UIKit.Show(_legend, false);
-            // HOME is the orange dot: say so beside the distance
-            var homeRow = El("home-row", rc);
+            _radarHome = RadarDot(HomeInk, 13);
+            // HOME is the orange dot: say so beside the distance (shown when it's time to head home, pass 103)
+            var homeRow = _homeRow = El("home-row", rc);
             var hd = El("legend-dot", homeRow);
             hd.style.backgroundColor = HomeInk;
             _homeLabel = Text("", "hud-label", homeRow);
             _gadget = Text("", "hud-label", rc);
-            _gadget.style.alignSelf = Align.Stretch;   // fixed width: no reflow as numbers tick
+            _gadget.style.alignSelf = Align.FlexStart;
+            _gadget.style.minWidth = 150;
 
             // home marker in the world
             _homeMarker = El("col", root);
@@ -224,9 +208,10 @@ namespace Shatterday.UI
             _prompt = Text("", "prompt", root, true);
             UIKit.Show(_prompt, false);
 
-            _subtitle = El("subtitle row", tl);
+            _subtitle = new VisualElement();
+            _subtitle.AddToClassList("subtitle"); _subtitle.AddToClassList("row");
             _subtitlePortrait = new Image { scaleMode = ScaleMode.ScaleToFit };
-            _subtitlePortrait.style.width = 56; _subtitlePortrait.style.height = 56; _subtitlePortrait.style.marginRight = 10;
+            _subtitlePortrait.style.width = 40; _subtitlePortrait.style.height = 40; _subtitlePortrait.style.marginRight = 10;
             _subtitlePortrait.style.flexShrink = 0;   // a long line squeezed Clover's face down to a dot
             _subtitle.Add(_subtitlePortrait);
             // (19 px, not the 24 px heading size: Clover's four-line hello was the biggest plate on screen)
@@ -264,18 +249,12 @@ namespace Shatterday.UI
             _railChip = Text("", "shelter-chip", _eventRail, true);
             UIKit.Show(_eventRail, false);
 
-            // short messages ("A curio is nearby!", "POUCH FULL!") that used to float in the world
+            // the one message lane (pass 103): Clover's lines, centre news, the shift's toasts and scanner news take
+            // turns here, one at a time (eval20: "Up to ten widgets compete at once ... Fix: one toast lane")
+            _stack.Add(_subtitle);
             _callouts = El("col", _stack);
             _callouts.style.alignItems = Align.Center;
             _callouts.pickingMode = PickingMode.Ignore;
-
-            // first-timer coaching card (events win)
-            _coach = El("coach-card row", _stack);
-            _coach.pickingMode = PickingMode.Ignore;
-            _coachChip = Text("TIP", "coach-chip", _coach, true);
-            _coachText = Text("", "coach-text", _coach);
-            _coachText.enableRichText = true;
-            UIKit.Show(_coach, false);
 
             // world marker for event finds (the fallen satellite)
             _eventMarker = El("col", root);
@@ -314,7 +293,7 @@ namespace Shatterday.UI
             _gainLastUse = -10f; _gainTextAt = -10f; _gainUnits = 0f; _gainValue = 0f; _gainOre = -1; _gainFrom = 0f;
             _pouchGain.style.opacity = 0f; _barGain.style.opacity = 0f; _kGain = long.MinValue;
             _kReqProg = long.MinValue; _kDeep = long.MinValue; _targetAt = -10f;
-            _newsUntil = -1f; UIKit.Show(_radarNews, false);
+            _newsUntil = -1f;
             _railTop = 14f;
             // day 1 brings things in one at a time: the controls card, then the minimap, then Clover and the request
             // once the first ore is in the pouch (eval18 d1_s011 had fourteen things up in the first dig frame)
@@ -323,24 +302,26 @@ namespace Shatterday.UI
             _liveCallouts.Clear();
             _pendingCallouts.Clear();
             _grooveAt = -10f;
-            _intros.Clear(); _introOn = -1; _introGrooveText = null;
-            _deepAt = _listAt = _legendAt = _gadgetAt = -10f; _radarShowA = 0f; _radarShown = false;
-            _kCargoKinds = _kLegend = long.MinValue; _radarBlips = _radarPings = 0;
+            _metGroove = S.S.HasFlag(MetGroove); _metDeep = S.S.HasFlag(MetDeep);
+            _deepAt = _listAt = _gadgetAt = -10f; _radarShowA = 0f; _radarShown = false; _jetAt = -10f; _jetA = 0f; _homeA = 0f;
+            _jetRow.style.opacity = 0f; _homeRow.style.opacity = 0f; UIKit.Show(_homeRow, false);
+            _kCargoKinds = long.MinValue; _radarBlips = _radarPings = 0;
             _blackout.style.opacity = 0;
             _kOdo = _kDay = _kAir = _kCargo = _kDepth = _kTarget = _kGroove = _kHome = _kHomeMk = _kGadget = _kEventMk = _kCargoList = long.MinValue;
             _kStage = -1;
-            _kRequest = null; _kGadgetSel = null; _kMs = int.MinValue;
+            _kRequest = null; _kGadgetSel = null;
             for (int i = 0; i < _curioKeys.Count; i++) _curioKeys[i] = long.MinValue;
             bool early = S.S.day <= 1;
             _hints.text = early
-                ? (InputReader.Instance.UsingTouch ? "" : "<b>WASD</b> move\n<b>Space</b> jump · hold for jetpack\n<b>Left mouse</b> mine\n<b>Hold R</b> bungee home\n<b>E</b> board the Teacup\n<b>C</b> scan for ore · <b>G</b> popper")
+                // two lines, and only on day 1: the full list lives in the pause menu's field notes and on the day-1
+                // plan (pass 103: a six-line card was the first thing on screen, eval20 "tutorial text in the shift")
+                ? (InputReader.Instance.UsingTouch ? "" : "<b>WASD</b> move · <b>Space</b> jump, hold to fly · <b>Mouse</b> dig\n<b>C</b> scan · <b>E</b> board the Teacup · <b>Hold R</b> bungee home")
                 : "";
             _hints.enableRichText = true;
             _hints.style.opacity = 1f;
             _hintsGoneAt = -1f;
             _flare.style.opacity = 0;
             Coach.BeginShift();
-            UIKit.Show(_coach, false);
             UIKit.Show(_eventBanner, false);
             UIKit.Show(_eventRail, false);
             _lastEvTitle = null;
@@ -383,7 +364,7 @@ namespace Shatterday.UI
                 float lo = stage == 0 ? 0f : th[stage - 1];
                 SetFill(_crackFill[stage], (_odoShown - lo) / Mathf.Max(1e-7f, th[stage] - lo));
             }
-            // the day, and how much of the whole Grumble is gone (the hub's top bar says the same)
+            // the day and the days left: the stakes
             bool deadline = S.Diff.deadline;
             long kd = S.S.day * 100000L + Mathf.Max(0, S.DaysLeft) + (deadline ? 1L << 40 : 0);
             if (kd != _kDay)
@@ -391,20 +372,6 @@ namespace Shatterday.UI
                 _kDay = kd;
                 _day.text = deadline ? $"DAY {S.S.day} · {Mathf.Max(0, S.DaysLeft)} LEFT" : $"DAY {S.S.day}";
             }
-            float gonePct = Mathf.Clamp(S.Destroyed01 * 100f, 0f, 100f);
-            long kgo = Mathf.RoundToInt(gonePct * 1000f);
-            if (kgo != _kGone) { _kGone = kgo; _gone.text = GonePct(gonePct) + " GONE"; }
-
-            // the next crack, counted down in the hub's own words ("next crack in 44 m³"); the old milestone
-            // ladder here ("NEXT First Dent 60 m³") counted a different total, so the two screens disagreed.
-            // Milestones still pay out with their toast; this bar only tracks the goal the pips show.
-            int toGo = stage < th.Length ? Mathf.Max(1, Mathf.CeilToInt((float)((th[stage] - S.Destroyed01) * S.S.initialVolume))) : -1;
-            if (toGo != _kMs)
-            {
-                _kMs = toGo;
-                _msName.text = toGo < 0 ? "EVERY CRACK OPEN" : $"NEXT CRACK IN {toGo:N0} m³";
-            }
-            SetFill(_msFill, stage < th.Length ? (_odoShown - (stage == 0 ? 0f : th[stage - 1])) / Mathf.Max(1e-7f, th[stage] - (stage == 0 ? 0f : th[stage - 1])) : 1f);
 
             // day 1, one thing at a time
             float padDepth = PadDepth(sc);
@@ -437,6 +404,11 @@ namespace Shatterday.UI
             _airText.style.color = air < 10f ? new Color(1f, 0.42f, 0.48f) : new Color(0.96f, 0.94f, 0.89f);
             var pip = sc.Pip;
             if (pip) SetFill(_jetFill, pip.Fuel / Mathf.Max(0.01f, pip.FuelMax));
+            // the jet bar is news only while the tank drains or refills: full, it steps back (its space stays, so the
+            // air gauge never jumps) (pass 103, eval20: "non-urgent widgets fade")
+            if (pip && pip.Fuel < pip.FuelMax - 0.01f) _jetAt = Time.time;
+            float jt = Time.time - _jetAt < 1.5f ? 1f : 0f;
+            if (_jetA != jt) { _jetA = Mathf.MoveTowards(_jetA, jt, Time.deltaTime * (jt > _jetA ? 6f : 2f)); _jetRow.style.opacity = _jetA; }
             UIKit.Show(_bungeeBar, sc.BungeeHold > 0.01f);
             SetFill(_bungeeFill, sc.BungeeHold);
             bool flash = !Settings.Current.reduceFlashing;
@@ -490,6 +462,10 @@ namespace Shatterday.UI
                 if (kdc > 0) _deepChip.text = $"DEEP ×{dm:0.##}";
             }
             UIKit.Show(_deepChip, kdc > 0 && Time.time - _deepAt < ChipSeconds);
+            // the depth line shows when depth pays or is asked for: a depth request, deep veins, or the next tier two
+            // metres off. The rest of the time the pouch is its header and bar
+            bool depthMatters = (rq != null && !rq.complete && rq.kind == "depth") || dm > 1f || dr >= Mathf.RoundToInt(GameSession.DeepAt) - 2;
+            UIKit.Show(_depth, depthMatters);
 
             // aim
             // the crosshair names ore (and rock a request asks for, or rock too hard to cut) for a moment when the aim
@@ -499,7 +475,11 @@ namespace Shatterday.UI
             {
                 var info = VoxelMaterials.Get(tool.TargetMaterial);
                 bool asked = rq != null && !rq.complete && rq.kind == "rock" && VoxelMaterials.FromKey(rq.target) == tool.TargetMaterial;
-                bool named = info.isOre || tool.TargetTooHard || asked;
+                // ore is named only where the rock shows it: the target material is the richest within a metre, so a
+                // vein two voxels under plain rock put "Pebblite · $3" over grey Fluffstone (pass 103, eval20 visual
+                // critic: "price tags over plain rock"). Rock too hard to cut is still named, if it's what you see
+                bool shows = info.isOre && OreShowing(tool.TargetPoint + tool.TargetNormal * 0.15f, tool.TargetNormal) >= 0.35f;
+                bool named = (info.isOre && shows) || (tool.TargetTooHard && (!info.isOre || shows)) || asked;
                 int oreIx = info.isOre ? S.OreIndexOf(tool.TargetMaterial) : -1;
                 float price = oreIx >= 0 ? S.NextUnitPrice(oreIx) : 0f;   // after what you hold, as it sells
                 long kt = ((long)tool.TargetMaterial << 40) | (tool.TargetTooHard ? 1L << 39 : 0) | (named ? 1L << 38 : 0) | (uint)Mathf.RoundToInt(price * 10f);
@@ -582,30 +562,11 @@ namespace Shatterday.UI
             UpdateEvents(sc);
             UpdateCurioPings(sc);
             UpdateRadarShow(sc, sh, air);
-            UpdateLegend(sc);
-            UpdateRadarNews();
             _auditFrame = Time.frameCount;
-            // day 1 says one thing at a time: no tip beside the controls card (the first dig frame had the card, a Groove
-            // tip, a toast and scanner news up together), and timed tips don't run down while they wait
-            bool holdTips = _d1 && !_d1Open;
-            var tip = Coach.ShiftTip(S, sc, holdTips ? 0f : Time.deltaTime);
-            // one voice at a time: a tip waits while an event, an alert or a callout has the floor
-            bool eventOn = sc.Events != null && (sc.Events.Phase == ShiftEvents.Stage.Warning || sc.Events.Phase == ShiftEvents.Stage.Active);
-            // (and while someone is talking: day 1 opened with Clover's greeting, a tip, the controls card and a
-            // toast all at once, eval13 d1_s010)
-            bool floor = !eventOn && !holdTips && _alert.resolvedStyle.display == DisplayStyle.None && _liveCallouts.Count == 0;
-            // a mechanic met for the first time explains itself once, before any other tip (eval19 fun critic:
-            // "Groove, 'x1.25 at 6 m', 'Close call bonus' and 'Ore that didn't fit' are never introduced")
-            CheckIntros(sc, sh);
-            string intro = floor ? NextIntro() : null;
-            bool showTip = intro == null && tip != null && floor
-                           && _subtitle.resolvedStyle.display == DisplayStyle.None
-                           // the controls card already says how to walk and dig: no tip repeating it beside the card
-                           && !((tip.id == "move" || tip.id == "dig") && _hints.resolvedStyle.display == DisplayStyle.Flex && _hints.resolvedStyle.opacity > 0.3f);
-            UIKit.Show(_coach, showTip || intro != null);
-            _coach.EnableInClassList("intro", intro != null);
-            if (intro != null) { SetText(_coachChip, "NEW"); SetText(_coachText, intro); }
-            else if (showTip) { SetText(_coachChip, "TIP"); SetText(_coachText, tip.text); }
+            // no tips or "NEW" cards over the dig any more: a mechanic met for the first time is noted here and
+            // explained in the night's report, and the controls live in the pause menu (pass 103, eval20 visual critic:
+            // "move tutorial text out of the shift")
+            NoteFirsts(sc, sh);
             UpdateCallouts();
 
             // gadget line
@@ -733,16 +694,16 @@ namespace Shatterday.UI
             if (fwd.sqrMagnitude < 0.01f) fwd = Vector3.ProjectOnPlane(cam.transform.up, up).normalized;
             var right = Vector3.Cross(up, fwd);
             float range = Mathf.Max(20f, S.ScannerRange);
-            const float R = 99f;
+            const float R = RadarR;
             Vector2 Map(Vector3 world)
             {
                 var d = world - pip.transform.position;
                 var v = new Vector2(Vector3.Dot(d, right), Vector3.Dot(d, fwd)) / range * R;
-                if (v.magnitude > R - 6) v = v.normalized * (R - 6);
-                return new Vector2(105 + v.x, 105 - v.y);
+                if (v.magnitude > R - 5) v = v.normalized * (R - 5);
+                return new Vector2(RadarC + v.x, RadarC - v.y);
             }
             var h = Map(sc.BoardPoint);
-            _radarHome.style.left = h.x - 8; _radarHome.style.top = h.y - 8;
+            _radarHome.style.left = h.x - 6.5f; _radarHome.style.top = h.y - 6.5f;
             float dist = Vector3.Distance(pip.transform.position, sc.BoardPoint);
             long kh = Mathf.RoundToInt(dist) * 100000L + Mathf.RoundToInt(sc.BungeeEta);
             if (kh != _kHome) { _kHome = kh; _homeLabel.text = $"HOME {dist:0} m · {sc.BungeeEta:0}s by bungee"; }
@@ -751,22 +712,20 @@ namespace Shatterday.UI
             // unlabeled cloud of coloured dots" (eval18). Cells of the same ore within a few pixels of a dot already
             // drawn fold into it; the nearest ten veins are shown, and the legend names their ores.
             int n = 0;
-            _legendOres.Clear(); _legendFlag = false;
             if (sc.BlipAge < 10f)
                 foreach (var b in sc.Blips)
                 {
                     if (n >= 10) break;
                     var p = Map(b.pos);
                     bool dup = false;
-                    for (int k = 0; k < n && !dup; k++) dup = _dotMat[k] == b.material && (_dotPos[k] - p).sqrMagnitude < 196f;
+                    for (int k = 0; k < n && !dup; k++) dup = _dotMat[k] == b.material && (_dotPos[k] - p).sqrMagnitude < 100f;
                     if (dup) continue;
                     var dot = n < _radarDots.Count ? _radarDots[n] : AddRadarDot();
-                    dot.style.left = p.x - 5; dot.style.top = p.y - 5;
+                    dot.style.left = p.x - 4; dot.style.top = p.y - 4;
                     dot.style.backgroundColor = VoxelMaterials.DisplayColor(b.material);
                     dot.style.opacity = Mathf.Clamp01((10f - sc.BlipAge) / 2f);
                     UIKit.Show(dot, true);
                     _dotMat[n] = b.material; _dotPos[n] = p;
-                    if (!_legendOres.Contains(b.material)) _legendOres.Add(b.material);
                     n++;
                 }
             _radarBlips = n;
@@ -775,11 +734,10 @@ namespace Shatterday.UI
                 if (n >= 18) break;
                 var dot = n < _radarDots.Count ? _radarDots[n] : AddRadarDot();
                 var p = Map(f);
-                dot.style.left = p.x - 5; dot.style.top = p.y - 5;
+                dot.style.left = p.x - 4; dot.style.top = p.y - 4;
                 dot.style.backgroundColor = Color.white; dot.style.opacity = 1;
                 UIKit.Show(dot, true);
                 _dotMat[n] = 0; _dotPos[n] = p;
-                _legendFlag = true;
                 n++;
             }
             for (int i = n; i < _radarDots.Count; i++) UIKit.Show(_radarDots[i], false);
@@ -787,7 +745,7 @@ namespace Shatterday.UI
 
         VisualElement AddRadarDot()
         {
-            var d = RadarDot(Color.white, 10);
+            var d = RadarDot(Color.white, 8);
             _radarDots.Add(d);
             return d;
         }
@@ -995,10 +953,10 @@ namespace Shatterday.UI
         {
             _panelRects.Clear();
             AddRect(_requestCard); AddRect(_radarBox); AddRect(_cargoBox); AddRect(_pill);
-            AddRect(_subtitle); AddRect(_prompt); AddRect(_radarNews);
+            AddRect(_subtitle); AddRect(_prompt); AddRect(_homeRow);
             // full-width rows: use their (centred) children, not the whole strip
             for (int i = 0; i < _bottomCenter.childCount; i++) AddRect(_bottomCenter[i]);
-            AddRect(_alert); AddRect(_eventBanner); AddRect(_eventRail); AddRect(_coach);
+            AddRect(_alert); AddRect(_eventBanner); AddRect(_eventRail);
             for (int i = 0; i < _callouts.childCount; i++) AddRect(_callouts[i]);
             if (_hints.resolvedStyle.opacity > 0.05f) AddRect(_hints);
             AddRect(_target); AddRect(_crosshair);
@@ -1082,10 +1040,8 @@ namespace Shatterday.UI
         Transform _rigModel;
 
         // ─────────── pass 86: zones, the pouch pulse, the minimap legend, day 1 one thing at a time ───────────
-        Label _reqProgress, _pouchGain, _deepChip, _radarNews;
-        VisualElement _barGain, _legend;
-        readonly VisualElement[] _legendItems = new VisualElement[5], _legendDots = new VisualElement[5];
-        readonly Label[] _legendText = new Label[5];
+        Label _reqProgress, _pouchGain, _deepChip;
+        VisualElement _barGain;
         static readonly Color HomeInk = new Color(1f, 0.48f, 0.18f);
         long _kReqProg = long.MinValue, _kGain = long.MinValue, _kDeep = long.MinValue;
         float _targetAt = -10f, _newsUntil = -1f, _railTop = 14f;
@@ -1099,12 +1055,10 @@ namespace Shatterday.UI
         // minimap: one dot per vein (blips within a few pixels of a same-ore dot fold into it), and which ores are shown
         readonly Vector2[] _dotPos = new Vector2[48];
         readonly byte[] _dotMat = new byte[48];
-        readonly List<byte> _legendOres = new List<byte>(4);
-        bool _legendGeode, _legendCurio, _legendFlag;
         // pass 93: the corners say things when they change, then step back
-        const float ChipSeconds = 3.5f, ListSeconds = 3.5f, LegendSeconds = 5f;
-        float _deepAt = -10f, _listAt = -10f, _legendAt = -10f, _gadgetAt = -10f, _radarShowA;
-        long _kCargoKinds = long.MinValue, _kLegend = long.MinValue;
+        const float ChipSeconds = 3.5f, ListSeconds = 3.5f;
+        float _deepAt = -10f, _listAt = -10f, _gadgetAt = -10f, _radarShowA;
+        long _kCargoKinds = long.MinValue;
         int _radarBlips, _radarPings;
         bool _radarShown;
 
@@ -1527,7 +1481,6 @@ namespace Shatterday.UI
         {
             var f = sc.Finds;
             int n = 0, m = 0;
-            _legendGeode = _legendCurio = false;
             if (sc.Pip)
             {
                 _pingTmp.Clear();
@@ -1567,14 +1520,13 @@ namespace Shatterday.UI
             var right = Vector3.Cross(up, fwd);
             float range = Mathf.Max(20f, S.ScannerRange);
             var d = w - pip.transform.position;
-            var v = new Vector2(Vector3.Dot(d, right), Vector3.Dot(d, fwd)) / range * 99f;
-            if (v.magnitude > 93f) v = v.normalized * 93f;
+            var v = new Vector2(Vector3.Dot(d, right), Vector3.Dot(d, fwd)) / range * RadarR;
+            if (v.magnitude > RadarR - 6f) v = v.normalized * (RadarR - 6f);
             var dot = n < _curioDots.Count ? _curioDots[n] : AddCurioDot();
-            dot.style.left = 105 + v.x - 7; dot.style.top = 105 - v.y - 7;
+            dot.style.left = RadarC + v.x - 5.5f; dot.style.top = RadarC - v.y - 5.5f;
             dot.style.opacity = alpha;
             dot.style.backgroundColor = geode ? GeodeInk : CurioInk;
             UIKit.Show(dot, true);
-            if (alpha > 0.05f) { if (geode) _legendGeode = true; else _legendCurio = true; }
             n++;
             // buried ones say how deep to dig
             var ctl = Vector2.zero;
@@ -1597,7 +1549,7 @@ namespace Shatterday.UI
 
         VisualElement AddCurioDot()
         {
-            var d = RadarDot(new Color(1f, 0.85f, 0.4f), 14);
+            var d = RadarDot(new Color(1f, 0.85f, 0.4f), 11);
             d.style.borderTopWidth = d.style.borderBottomWidth = d.style.borderLeftWidth = d.style.borderRightWidth = 2;
             d.style.borderTopColor = d.style.borderBottomColor = d.style.borderLeftColor = d.style.borderRightColor = new Color(1f, 1f, 1f, 0.9f);
             _curioDots.Add(d);
@@ -1722,7 +1674,6 @@ namespace Shatterday.UI
         }
 
         /// <summary>The share of the Grumble gone, as the hub's top bar writes it ("0.41%", "12%").</summary>
-        static string GonePct(float p) => (p < 0.0005f ? "0" : p >= 10f ? p.ToString("0") : p >= 1f ? p.ToString("0.0") : p >= 0.1f ? p.ToString("0.00") : p.ToString("0.000")) + "%";
 
         /// <summary>The whole metres the pouch shows (standing on the pad, a hair above it, reads "At pad level").</summary>
         static int ShownDepth(float padDepth) => Mathf.FloorToInt(padDepth + 0.25f);
@@ -1759,94 +1710,47 @@ namespace Shatterday.UI
             }
         }
 
-        // ─────────── first-time callouts: each mechanic explains itself once (per save) ───────────
-        Label _coachChip;
-        readonly List<(int id, float at)> _intros = new List<(int, float)>(4);
-        int _introOn = -1; float _introFor;
-        const float IntroSeconds = 6.5f, IntroStale = 15f;
-        // save flags, kept as strings once (the HUD runs every frame)
-        static readonly string[] IntroFlags = { "intro_groove", "intro_deep", "intro_closecall", "intro_lostore" };
-        enum Intro { Groove, Deep, CloseCall, LostOre }
-
-        /// <summary>Queues a mechanic's one-time callout the moment it first applies (and it hasn't been explained).</summary>
-        void CheckIntros(ShiftController sc, ShiftState sh)
+        /// <summary>
+        /// How strongly the surface at <paramref name="hit"/> is painted as ore, 0-1, the way the mesher paints it
+        /// (SurfaceNetsJob.CellColor): of the solid corners of the cell there, how many are ore. The cell at the hit
+        /// and the one just inside it, whichever shows more.
+        /// </summary>
+        float OreShowing(Vector3 hit, Vector3 normal)
         {
-            if (sc.State != ShiftController.Phase.Playing || !Settings.Current.coachTips) return;
-            if (sh.groove > 1.12f) QueueIntro(Intro.Groove);
-            if (S.DeepMul > 1f) QueueIntro(Intro.Deep);
-            if (S.CloseCallNow && S.CargoUsed() >= 1f) QueueIntro(Intro.CloseCall);
-            if (S.CargoUsed() >= S.CargoCapacity - 0.5f)
+            var w = game.World;
+            if (w == null || !w.Density.IsCreated || !w.Material.IsCreated) return 1f;
+            float best = 0f;
+            for (int pass = 0; pass < 2 && best < 1f; pass++)
             {
-                float lost = 0f;
-                for (int i = 0; i < sh.lost.Length; i++) lost += sh.lost[i];
-                if (lost >= 0.5f) QueueIntro(Intro.LostOre);
+                var v = w.WorldToVoxel(hit - normal * (pass * 0.6f * w.voxelSize));
+                int bx = Mathf.FloorToInt(v.x), by = Mathf.FloorToInt(v.y), bz = Mathf.FloorToInt(v.z);
+                int solid = 0, ore = 0;
+                for (int k = 0; k < 8; k++)
+                {
+                    int x = bx + (k & 1), y = by + ((k >> 1) & 1), z = bz + ((k >> 2) & 1);
+                    if (!w.InBounds(x, y, z)) continue;
+                    int i = w.Index(x, y, z);
+                    if (w.Density[i] <= VoxelWorld.Iso) continue;
+                    solid++;
+                    if (VoxelMaterials.IsOre(w.Material[i])) ore++;
+                }
+                if (solid == 0 || ore == 0) continue;
+                float t = ore == solid ? 1f : Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(ore / (float)solid / 0.7f));
+                best = Mathf.Max(best, t);
             }
+            return best;
         }
 
-        void QueueIntro(Intro which)
-        {
-            int id = (int)which;
-            if (_introOn == id) return;
-            for (int i = 0; i < _intros.Count; i++) if (_intros[i].id == id) return;
-            if (S.S.HasFlag(IntroFlags[id])) return;
-            _intros.Add((id, Time.time));
-        }
+        // ─────────── first meetings, for the report ───────────
+        // the night's report explains a mechanic the first time the shift met it (Screens.SummaryScreen.NewLines)
+        public const string MetGroove = "met_groove", MetDeep = "met_deep";
+        bool _metGroove, _metDeep;
 
-        /// <summary>The callout to show now, while the floor is free: each stays up for its few seconds and is then
-        /// retired for good. One that waited too long is dropped (it comes back the next time it applies).</summary>
-        string NextIntro()
+        void NoteFirsts(ShiftController sc, ShiftState sh)
         {
-            if (_introOn < 0)
-            {
-                for (int i = _intros.Count - 1; i >= 0; i--) if (Time.time - _intros[i].at > IntroStale) _intros.RemoveAt(i);
-                if (_intros.Count == 0) return null;
-                _introOn = _intros[0].id; _introFor = 0f;
-                _intros.RemoveAt(0);
-                Telemetry.Count(IntroFlags[_introOn]);   // proof in play: the bot's telemetry lists each one shown
-            }
-            _introFor += Time.deltaTime;
-            // read: done for good (a shift that ends in the first seconds brings it back next time)
-            if (_introFor > 3f) S.S.SetFlag(IntroFlags[_introOn]);
-            if (_introFor > IntroSeconds) { _introOn = -1; return NextIntro(); }
-            return IntroText(_introOn);
-        }
-
-        string _introGrooveText;
-        static readonly string DeepIntro = $"<b>Deep veins</b>: ore dug {GameSession.DeepAt:0} m or more below the pad counts ×{GameSession.DeepMulAt(GameSession.DeepAt):0.##}, and ×{GameSession.DeepMulAt(GameSession.DeeperAt):0.##} from {GameSession.DeeperAt:0} m down.";
-        // the rule's own numbers (GameSession.BankCargo and the shift's end both pay it), so the words can't drift
-        static readonly string CloseCallIntro = $"<b>Close call</b>: under {GameSession.CloseCallAir * 100f:0}% air left! Bank this load at the Teacup or fly home now and Clover adds {GameSession.CloseCallBonus * 100f:0}% more ore.";
-        string IntroText(int id)
-        {
-            switch ((Intro)id)
-            {
-                case Intro.Groove:
-                    return _introGrooveText ??= $"<b>Groove</b>: dig without a break and every bite brings more ore, up to ×{S.GrooveMax:0.0#}. Pause and it cools off.";
-                case Intro.Deep:
-                    return DeepIntro;
-                case Intro.CloseCall:
-                    return CloseCallIntro;
-                default:
-                    return "<b>Ore that didn't fit</b>: the pouch is full, so what you dig now is lost. Bank it at the Teacup first.";
-            }
-        }
-
-        // ─────────── the minimap's legend ───────────
-        void UpdateLegend(ShiftController sc)
-        {
-            int n = 0;
-            for (int i = 0; i < _legendOres.Count && n < 3; i++)
-                LegendItem(n++, VoxelMaterials.DisplayColor(_legendOres[i]), VoxelMaterials.Get(_legendOres[i]).displayName);
-            if (_legendGeode && n < _legendItems.Length) LegendItem(n++, GeodeInk, "geode");
-            if (_legendCurio && n < _legendItems.Length) LegendItem(n++, CurioInk, "curio");
-            if (_legendFlag && n < _legendItems.Length) LegendItem(n++, Color.white, "flag");
-            for (int i = n; i < _legendItems.Length; i++) UIKit.Show(_legendItems[i], false);
-            // the legend names what a new scan or ping put on the map, then steps back (eval19: "auto-hide the
-            // minimap legend when nothing changes"); the dots keep their colours
-            long key = n;
-            for (int i = 0; i < _legendOres.Count && i < 3; i++) key = key * 257L + _legendOres[i];
-            key = key * 8L + (_legendGeode ? 1 : 0) + (_legendCurio ? 2 : 0) + (_legendFlag ? 4 : 0);
-            if (key != _kLegend) { if (n > 0 && (_legendOres.Count > 0 || _legendGeode || _legendCurio)) _legendAt = Time.time; _kLegend = key; }
-            UIKit.Show(_legend, n > 0 && _radarShown && Time.time - _legendAt < LegendSeconds);
+            if (sc.State != ShiftController.Phase.Playing) return;
+            if (!_metGroove && sh.groove > 1.12f) { _metGroove = true; S.S.SetFlag(MetGroove); }
+            if (!_metDeep && S.DeepMul > 1f) { _metDeep = true; S.S.SetFlag(MetDeep); }
         }
 
         /// <summary>
@@ -1862,34 +1766,24 @@ namespace Shatterday.UI
             _radarShown = _radarShowA > 0.01f;
             UIKit.Show(_radar, _radarShown);
             _radar.style.opacity = _radarShowA;
+            // HOME and its bungee time: under the minimap while it's up, and on its own when it's time to head home
+            // (a third of the air left, a full pouch, the bungee winding); otherwise one more line in the corner
+            bool home = _radarShown || air < sh.airMax * 0.35f || sc.BungeeHold > 0.01f || S.CargoUsed() >= S.CargoCapacity * 0.9f;
+            _homeA = Mathf.MoveTowards(_homeA, home ? 1f : 0f, Time.deltaTime * (home ? 5f : 1.5f));
+            UIKit.Show(_homeRow, _homeA > 0.01f);
+            _homeRow.style.opacity = _homeA;
         }
 
-        void LegendItem(int i, Color c, string text)
-        {
-            UIKit.Show(_legendItems[i], true);
-            _legendDots[i].style.backgroundColor = c;
-            SetText(_legendText[i], text);
-        }
-
-        // ─────────── scanner news, by the minimap that shows it ───────────
+        // ─────────── scanner news, in the lane like any other news ───────────
         static bool IsScannerNews(string t) => t.Contains("is nearby") || t.StartsWith("Psst") || t.Contains("sounds hollow") || t.Contains("buried here");
 
-        void RadarNews(string text, Color c)
+        /// <summary>Scanner news goes in the one lane under the strip (pass 103; it sat on its own plate over the
+        /// minimap, one more message in one more place) and wakes the minimap, which shows what it found.</summary>
+        void LaneNews(string text, Color c)
         {
-            SetText(_radarNews, text);
-            _radarNews.style.color = c;
-            _radarNews.style.borderLeftColor = c;
-            UIKit.Show(_radarNews, true);
             _newsUntil = Time.time + 4.5f;
             _radarWoke = Time.time;
-        }
-
-        void UpdateRadarNews()
-        {
-            if (_newsUntil < 0f) return;
-            float left = _newsUntil - Time.time;
-            if (left <= 0f) { _newsUntil = -1f; UIKit.Show(_radarNews, false); return; }
-            _radarNews.style.opacity = Mathf.Clamp01(left / 0.35f);
+            QueueCallout(text, c, "news");
         }
 
         void UpdatePopups()
@@ -1950,14 +1844,14 @@ namespace Shatterday.UI
             game.Shift.CamRig?.Shake(0.15f);
         }
 
-        // ─────────── centre messages: one at a time, queued behind an event headline ───────────
+        // ─────────── the one lane: one message at a time, under the strip ───────────
         float _grooveAt = -10f;
-        readonly List<(string text, Color c, float at)> _pendingCallouts = new List<(string, Color, float)>();
+        readonly List<(string text, Color c, string style, float at)> _pendingCallouts = new List<(string, Color, string, float)>();
+        const float LaneSeconds = 3f, LaneStale = 10f;
 
-        /// <summary>Drops every live or queued centre line containing <paramref name="part"/>: its news went stale.</summary>
+        /// <summary>Drops every live or queued lane line containing <paramref name="part"/>: its news went stale.</summary>
         void DropCallouts(string part)
         {
-            if (_newsUntil > 0f && _radarNews.text.Contains(part)) { _newsUntil = -1f; UIKit.Show(_radarNews, false); }
             for (int i = _pendingCallouts.Count - 1; i >= 0; i--)
                 if (_pendingCallouts[i].text.Contains(part)) _pendingCallouts.RemoveAt(i);
             for (int i = _liveCallouts.Count - 1; i >= 0; i--)
@@ -1968,65 +1862,96 @@ namespace Shatterday.UI
         {
             // the geode it pointed at is open now
             if (text.Contains("JACKPOT")) DropCallouts("geode is nearby");
-            // the centre is for real news (a jackpot, a milestone, a bank trip, an event). A full pouch is said by the
-            // pouch itself (its bar turns red) and the prompt under the air gauge; scanner finds go to the minimap that
-            // shows them (eval18: "keep centre-screen banners for real events")
+            // the lane is for real news (a jackpot, a milestone, a bank trip, an event). A full pouch is said by the
+            // pouch itself (its bar turns red) and the prompt under the air gauge (eval18: "keep centre-screen banners
+            // for real events")
             if (text.StartsWith("POUCH ")) return;
-            // (day 1 keeps it until the minimap is up: news about a map that isn't there yet just adds a plate)
-            if (IsScannerNews(text)) { if (_d1Open) RadarNews(text, c); return; }
-            for (int i = 0; i < _liveCallouts.Count; i++)
-                if (_liveCallouts[i].el.text == text) { _liveCallouts[i] = (_liveCallouts[i].el, Time.time); return; }
-            // an event headline has the centre, or a fresh line is still being read: wait your turn (eval10 had
-            // chatter, an event card, a banner and three tags up at once)
-            bool busy = _eventBanner.resolvedStyle.display == DisplayStyle.Flex
-                        || (_liveCallouts.Count > 0 && Time.time - _liveCallouts[_liveCallouts.Count - 1].born < 1.4f);
-            if (busy)
-            {
-                for (int i = 0; i < _pendingCallouts.Count; i++) if (_pendingCallouts[i].text == text) return;
-                _pendingCallouts.Add((text, c, Time.time));
-                if (_pendingCallouts.Count > 3) _pendingCallouts.RemoveAt(0);
-                return;
-            }
-            ShowCallout(text, c);
+            // (day 1 keeps scanner news until the minimap is up: news about a map that isn't there yet just adds a plate)
+            if (IsScannerNews(text)) { if (_d1Open) LaneNews(text, c); return; }
+            QueueCallout(text, c, null);
         }
 
-        void ShowCallout(string text, Color c)
+        /// <summary>
+        /// A toast raised during the shift (NEW ORE!, an achievement, a find) takes its turn in the lane instead of a
+        /// corner of its own (pass 103: eval20's frames had an achievement toast top right, a centre banner, Clover top
+        /// left and scanner news bottom left at once). Only while playing: what lands as the shift ends (a close call
+        /// at the board) goes to the corner toasts, which the report shows.
+        /// </summary>
+        bool DivertToast(string title, string body, string cls)
         {
-            var l = Text(text, "callout", _callouts, true);
-            l.style.color = c;
+            if (!Visible || game.Shift.State != ShiftController.Phase.Playing) return false;
+            var ink = cls == "achievement" ? new Color(1f, 0.79f, 0.24f) : cls == "warn" ? new Color(1f, 0.42f, 0.48f) : new Color(0.14f, 0.78f, 0.72f);
+            string hex = ColorUtility.ToHtmlStringRGB(ink);
+            QueueCallout(string.IsNullOrEmpty(body) ? title : $"<color=#{hex}>{title}</color>  {body}", ink, "toast");
+            return true;
+        }
+
+        /// <summary>True while the lane has someone on it: an event headline, Clover, or a line still being read.</summary>
+        bool LaneBusy() => _eventBanner.resolvedStyle.display == DisplayStyle.Flex || CloverTalking
+                           || (_liveCallouts.Count > 0 && Time.time - _liveCallouts[_liveCallouts.Count - 1].born < 1.4f);
+
+        bool CloverTalking => _subtitle.style.display.value == DisplayStyle.Flex && Time.unscaledTime <= _subtitleUntil;
+
+        void QueueCallout(string text, Color c, string style)
+        {
+            for (int i = 0; i < _liveCallouts.Count; i++)
+                if (_liveCallouts[i].el.text == text) { var lc = _liveCallouts[i]; lc.born = Time.time; _liveCallouts[i] = lc; return; }
+            // an event headline has the lane, or Clover, or a fresh line is still being read: wait your turn (eval10
+            // had chatter, an event card, a banner and three tags up at once)
+            if (LaneBusy())
+            {
+                for (int i = 0; i < _pendingCallouts.Count; i++) if (_pendingCallouts[i].text == text) return;
+                _pendingCallouts.Add((text, c, style, Time.time));
+                if (_pendingCallouts.Count > 4) _pendingCallouts.RemoveAt(0);
+                return;
+            }
+            ShowCallout(text, c, style);
+        }
+
+        void ShowCallout(string text, Color c, string style)
+        {
+            var l = Text(text, style == null ? "callout" : "callout lane-" + style, _callouts, true);
+            l.enableRichText = true;
+            l.style.color = style == "toast" ? new Color(0.96f, 0.94f, 0.89f) : c;
             // edged in its own colour on a solid plate: a bare purple plate vanished into purple rock (eval18 d1_s016)
             var edge = new Color(c.r, c.g, c.b, 0.85f);
             l.style.borderTopColor = l.style.borderBottomColor = l.style.borderLeftColor = l.style.borderRightColor = edge;
             l.pickingMode = PickingMode.Ignore;
-            _liveCallouts.Add((l, Time.time));
+            _liveCallouts.Add((l, Time.time, c, style));
+            if (style == "toast") Sfx.Play("toast_pop", 0.5f);
             // one line at a time, newest wins: the centre of the screen never becomes a wall
             while (_liveCallouts.Count > 1) { _liveCallouts[0].el.RemoveFromHierarchy(); _liveCallouts.RemoveAt(0); }
         }
 
         void UpdateCallouts()
         {
-            // the next queued line takes the floor once the headline has moved to the rail and the last line has
-            // been up long enough to read (stale ones are dropped: "POUCH FULL!" 8 s late is noise)
-            for (int i = _pendingCallouts.Count - 1; i >= 0; i--) if (Time.time - _pendingCallouts[i].at > 8f) _pendingCallouts.RemoveAt(i);
+            // the next queued line takes the lane once the headline has moved to its card, Clover has finished and the
+            // last line has been up long enough to read (stale ones are dropped: "POUCH FULL!" 10 s late is noise)
+            for (int i = _pendingCallouts.Count - 1; i >= 0; i--) if (Time.time - _pendingCallouts[i].at > LaneStale) _pendingCallouts.RemoveAt(i);
             // a pouch-full line is only true while the pouch is full: banking empties it, and "POUCH FULL!" beside a
             // 0/40 pouch read as the HUD contradicting itself (eval16 d1_s020, d2_s030)
             // ("POUCH FULL!" and "POUCH NEARLY FULL!" alike)
             if (S.Shift != null && S.CargoUsed() < S.CargoCapacity * 0.9f) DropCallouts("POUCH ");
-            if (_pendingCallouts.Count > 0 && _eventBanner.resolvedStyle.display != DisplayStyle.Flex
-                && (_liveCallouts.Count == 0 || Time.time - _liveCallouts[_liveCallouts.Count - 1].born > 1.4f))
+            if (_pendingCallouts.Count > 0 && !LaneBusy())
             {
-                var (t, c, _) = _pendingCallouts[0];
+                var (t, c, st, _) = _pendingCallouts[0];
                 _pendingCallouts.RemoveAt(0);
-                ShowCallout(t, c);
+                ShowCallout(t, c, st);
             }
             for (int i = _liveCallouts.Count - 1; i >= 0; i--)
             {
-                var (el, born) = _liveCallouts[i];
+                var (el, born, _, _) = _liveCallouts[i];
                 float age = Time.time - born;
-                if (age > 3f) { el.RemoveFromHierarchy(); _liveCallouts.RemoveAt(i); continue; }
-                el.style.opacity = Mathf.Clamp01((3f - age) / 0.3f);
+                if (age > LaneSeconds) { el.RemoveFromHierarchy(); _liveCallouts.RemoveAt(i); continue; }
+                el.style.opacity = Mathf.Clamp01((LaneSeconds - age) / 0.3f);
                 el.style.scale = new Scale(Vector3.one * (age < 0.12f ? Mathf.Lerp(0.7f, 1.08f, age / 0.12f) : Mathf.Lerp(1.08f, 1f, Mathf.Clamp01((age - 0.12f) / 0.15f))));
             }
+            // a blocked dig's alert has the lane for its moment: what else is on it steps aside, and Clover's line
+            // keeps its reading time
+            bool alert = _alert.style.display.value == DisplayStyle.Flex;
+            UIKit.Show(_callouts, !alert);
+            if (alert && CloverTalking) _subtitleUntil += Time.unscaledDeltaTime;
+            UIKit.Show(_subtitle, !alert && Time.unscaledTime <= _subtitleUntil && _subtitleText.text.Length > 0);
         }
 
         void OnSubtitle(string speaker, string text)
@@ -2035,8 +1960,18 @@ namespace Shatterday.UI
             if (!Visible) return; // the hub shows its own speech bubble
             _subtitlePortrait.image = Resources.Load<Texture2D>("UI/portrait_" + speaker);
             _subtitleText.text = text;
-            UIKit.Show(_subtitle, true);
             _subtitleUntil = Time.unscaledTime + Mathf.Clamp(text.Length * 0.065f, 2.5f, 9f);
+            UIKit.Show(_subtitle, true);
+            // Clover has the lane (Clover's voice is playing now): a line that only just came up steps back into the queue
+            // and returns once Clover is done, and an event headline still in the middle moves to its card on the right
+            for (int i = _liveCallouts.Count - 1; i >= 0; i--)
+            {
+                var (el, born, c, st) = _liveCallouts[i];
+                if (Time.time - born < 1.5f && _pendingCallouts.Count < 4) _pendingCallouts.Insert(0, (el.text, c, st, Time.time));
+                el.RemoveFromHierarchy();
+            }
+            _liveCallouts.Clear();
+            if (_lastEvTitle != null) _evTitleBeat = true;
         }
     }
 }
