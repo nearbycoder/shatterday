@@ -20,6 +20,9 @@ half4 _OreLightCol[DEEP_ORE_LIGHTS];       // rgb premultiplied (0 = slot off)
 float4 _OreLightBound;                     // a sphere round every lit ore light (w = 0: none)
 half4 _SneezeSun;                          // extra sun on sunlit rock while the sun sneezes (rgb), a = on
 float _SunFacetBias;                       // 1: the rock's facets don't shadow each other where the sun grazes (SunShadowPos)
+float4 _CaveFog;                           // pass 100: x = start (m from the lens), y = length (m), z = strength, w = on
+half4 _CaveFogCol;                         // the deep's haze (linear)
+float4 _LampTail;                          // pass 100: x = reach (× the lantern's), y = gain (0 = off)
 
 // 0 on the crust .. 1 deep. The terrain reads its own depth under the first surface, so a shaft is lighter near its
 // mouth than at its foot in the same frame, and a tunnel (low baked occlusion) counts as most of the way down even in
@@ -69,6 +72,27 @@ half3 DeepFloor(half dk)
     return half3(0.035h, 0.045h, 0.075h) * dk * (half)_DeepLight.y;
 }
 
+// The lantern's long, faint tail (pass 100): past the pool, the walls of a tunnel keep a little warm light for a few
+// metres more, so their colour, strata and gems still read before the cave fog takes them (eval20: "tunnels are dark
+// grey extruded slabs"). Weak, so the pool still reads against a dark base (pass 90).
+half LampTail(float ld, half sunLit)
+{
+    if (_LampTail.y <= 0.001) return 0.0h;
+    half t = saturate(1.0h - (half)(ld / max(_PipLamp.w * _LampTail.x, 0.1)));
+    return t * t * (half)_LampTail.y * (1.0h - sunLit);
+}
+
+// Gentle depth fog in the deep (pass 100): past Pip's lantern, rock fades into a dark blue haze with distance from the
+// lens, so a tunnel recedes into the dark ("add rim light and depth fog to tunnel walls", eval20). Not on sunlit rock:
+// a shaft's mouth keeps the day.
+half3 CaveFog(half3 col, float3 posWS, half sunReach)
+{
+    if (_CaveFog.w <= 0.001) return col;
+    float d = distance(posWS, _WorldSpaceCameraPos);
+    half f = (half)smoothstep(_CaveFog.x, _CaveFog.x + _CaveFog.y, d) * (half)(_CaveFog.z * _CaveFog.w) * (1.0h - sunReach);
+    return lerp(col, _CaveFogCol.rgb, f);
+}
+
 // Pip's lantern. The shape comes from DeepLight.cs: (1.05, 1.1, 0.15, 0.35) is the lamp of passes 59-84.
 // shade: how much the sun reaches this pixel (the beam and, from pass 90, the pool keep to the shade, or a sunlit crater
 // floor wears an orange glow)
@@ -85,6 +109,7 @@ half3 LampLight(float3 posWS, half3 n, half sunLit, half rockK)
     half cone = smoothstep(0.8h, 0.95h, (half)dot(-ldir, -UNITY_MATRIX_V[2].xyz));
     half beam = saturate(1.0h - (half)(ld / max(_PipLamp.w * 1.7, 0.1))) * lerp(1.0h, 0.2h, sunLit);
     half pool = fall * fall * (half)_PipLampShape.x * lerp(1.0h, 1.0h - 0.65h * sunLit, (half)_DeepLight.y);
+    pool += LampTail(ld, sunLit);
     half lamp = lndl * (pool + cone * beam * beam * (half)_PipLampShape.y);
     return _PipLampCol.rgb * lamp * lerp((half)_PipLampShape.w, 1.0h, rockK);
 }

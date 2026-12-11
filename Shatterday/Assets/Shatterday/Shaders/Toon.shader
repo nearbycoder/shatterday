@@ -36,6 +36,13 @@ Shader "Shatterday/Toon"
         [Enum(UnityEngine.Rendering.BlendMode)] _DstBlend ("Dst Blend", Float) = 0
         [Enum(Off,0,On,1)] _ZWrite ("ZWrite", Float) = 1
         [Enum(UnityEngine.Rendering.CullMode)] _Cull ("Cull", Float) = 2
+        // the Outline pass's render state: an ink hull for props; on the terrain, the section cap's stencil count (pass 100)
+        [Enum(UnityEngine.Rendering.CullMode)] _OutlineCull ("Outline pass: Cull", Float) = 1
+        [Enum(Off,0,On,1)] _OutlineZWrite ("Outline pass: ZWrite", Float) = 1
+        [Enum(UnityEngine.Rendering.CompareFunction)] _OutlineZTest ("Outline pass: ZTest", Float) = 4
+        _OutlineColorMask ("Outline pass: ColorMask", Float) = 15
+        _CutStencilWrite ("Outline pass: stencil write mask (terrain: 1)", Float) = 0
+        [Enum(UnityEngine.Rendering.StencilOp)] _CutStencilPass ("Outline pass: stencil op (terrain: Invert)", Float) = 0
     }
 
     SubShader
@@ -78,6 +85,7 @@ Shader "Shatterday/Toon"
         // _CutPip.xyz = the pivot over Pip, .w = how far from the camera (along the line to the pivot) the cut lies.
         float4 _CutCam;
         float4 _CutPip;
+        #include "CutCap.hlsl"
 
         // Loose things the lens can reach (crystal clusters, scatter rocks, pebbles, shed chunks) shrink smoothly into
         // their own base as it nears them. They used to dissolve in a screen-door dither, which with no TAA read as a
@@ -108,6 +116,8 @@ Shader "Shatterday/Toon"
             // ...and small loose things far off (ore crystal clusters) fold away: from orbit each cluster was a
             // two-pixel white fleck, and hundreds of them read as "random blotches" on the hero rock (eval14)
             if (_FarShrink > 0.0) k = min(k, saturate((_FarShrink - dc) / (_FarShrink * 0.35)));
+            // ...and those on the rock a tunnel cut-away took away go with it (pass 100, CutCap.hlsl)
+            if (_Cutaway > 0.5h) k = min(k, CutShrinkK(aWS, rad));
             k = k * k * (3.0 - 2.0 * k);
             return aWS + (posWS - aWS) * k;
         }
@@ -323,8 +333,17 @@ Shader "Shatterday/Toon"
             float tc = _CutPip.w * saturate(_CutCam.w * 1.25);
             clip(t - tc);
             // a thin dark line (a couple of pixels) where the section meets a surface, so the cut reads as cut
-            float w = max(fwidth(t) * 1.5, 0.004);
+            // (pass 100: an ink line, about three pixels, round the cap: "a cleanly outlined section cap")
+            float w = max(fwidth(t) * (CutCapLive() ? 2.8 : 1.5), 0.004);
             return (half)(1.0 - saturate((t - tc) / w));
+        }
+
+        // The terrain's Outline pass is the section cap's stencil count while a cut is open (pass 100, CutCap.hlsl): the
+        // voxel terrain only (not the gem clusters and stones that copy its material), and only for the lens that cuts.
+        bool CutParityPass()
+        {
+            return _Cutaway > 0.5h && _RockDetail > 0.5h && _NearShrink < 0.5h && _OutlineWidth <= 0.01h
+                && CutCapLive() && distance(_WorldSpaceCameraPos, _CutCam.xyz) < 0.05;
         }
         ENDHLSL
 
@@ -353,6 +372,8 @@ Shader "Shatterday/Toon"
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Lighting.hlsl"
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/AmbientOcclusion.hlsl"
             #include "DeepLight.hlsl"
+            #define CUTCAP_LOOK
+            #include "CutCap.hlsl"
 
             // ── the sun's shadow (pass 89) ──
             // _SDShadowDebug (diagnostics, Testing/ShotLab): 1 tints the sunlight by cascade (red, green, blue, yellow;
@@ -706,6 +727,13 @@ Shader "Shatterday/Toon"
                         capc += _CapGlow.rgb * lerp(0.25h, 1.4h, hot) + half3(0.25h, 0.18h, 0.08h) * hot * hot;
                         return half4(ApplyDepthFog(capc, i.positionWS), 1);
                     }
+                    // Pass 100: in a cut, rock on the plane is a flat cut face of stone (CutCap.hlsl). The cap quad paints it
+                    // at the plane's depth over this; here, cheaply, the stone's band in shadow (none of the far crust's
+                    // shading runs, once per hidden back face).
+                    if (CutCapLive()) return CutBackFace(i.positionWS, cutRim);
+                    // (seen from inside without a cut, the landing pad's plinth is plain rock, not a grid of steel plates:
+                    // eval20 d4_s067's "stray dark grid mesh" was the pad's plates seen from below)
+                    if (abs(i.aoMat.y - 6.0) < 0.5) i.aoMat.y = 2.0;
                     // In play the section is the rock itself: turned to face the lens, it runs through the same lit,
                     // grained, layered shading as any wall below, a shade darker so it still reads as cut. (Its own flat
                     // colour at 46% filled half of eval18's d3_s050 with "huge flat blue untextured planes".)
@@ -1202,7 +1230,9 @@ Shader "Shatterday/Toon"
                 // where the tunnel cut-away opens the rock: a cut section a shade darker than the walls round it, so it
                 // reads as cut, not as more tunnel, and a thin dark line along the cut (it was a warm glowing ring)
                 col *= lerp(1.0h, 0.8h, capK);
-                col *= 1.0h - cutRim * 0.5h;
+                col = CutEdgeInk(col, cutRim);
+                // (pass 100: a gentle fog in the deep, so a tunnel recedes into the dark: DeepLight.hlsl)
+                col = CaveFog(col, i.positionWS, sunReach);
 
                 col = MixFog(col, i.fog);
                 col = ApplyDepthFog(col, i.positionWS);
@@ -1216,12 +1246,18 @@ Shader "Shatterday/Toon"
         // Ink outline (inverted hull): back faces pushed out along the normal by a constant number of pixels, thinning
         // with distance, in a dark shade of the base colour. Off (zero-area) unless _OutlineWidth > 0, which Mats sets
         // for opaque, non-glowing props and characters.
+        // On the voxel terrain, while a tunnel cut-away is open, this pass is the section cap's count instead (pass 100,
+        // CutCap.hlsl): every terrain surface past the plane flips stencil bit 0, both sides, no depth test, no colour.
+        // An odd count means the plane lies inside rock at that pixel. (Mats.Terrain sets the render state below.)
         Pass
         {
             Name "Outline"
             Tags { "LightMode"="SRPDefaultUnlit" }
-            Cull Front
-            ZWrite On
+            Cull [_OutlineCull]
+            ZWrite [_OutlineZWrite]
+            ZTest [_OutlineZTest]
+            ColorMask [_OutlineColorMask]
+            Stencil { Ref 1 WriteMask [_CutStencilWrite] Comp Always Pass [_CutStencilPass] }
             HLSLPROGRAM
             #pragma target 3.0
             #pragma vertex OVert
@@ -1235,6 +1271,13 @@ Shader "Shatterday/Toon"
                 V o = (V)0;
                 UNITY_SETUP_INSTANCE_ID(v);
                 UNITY_TRANSFER_INSTANCE_ID(v, o);
+                if (CutParityPass())
+                {
+                    // the section cap's count: the terrain as it is (the fragment drops what lies before the plane)
+                    o.positionWS = TransformObjectToWorld(v.positionOS.xyz);
+                    o.positionCS = TransformWorldToHClip(o.positionWS);
+                    return o;
+                }
                 if (_OutlineWidth <= 0.01h || _Fade < 0.999h) { o.positionCS = float4(0, 0, 0, 1); return o; }
                 float3 posWS = NearShrinkWS(TransformObjectToWorld(v.positionOS.xyz), v.uv2);
                 float3 nWS = TransformObjectToWorldNormal(v.normalOS);
@@ -1254,6 +1297,7 @@ Shader "Shatterday/Toon"
             {
                 UNITY_SETUP_INSTANCE_ID(i);
                 CutawayClip(i.positionWS, i.positionCS);
+                if (CutParityPass()) return 0;        // (colour masked: only the stencil flips)
                 half3 col = _BaseColor.rgb * half3(0.24h, 0.2h, 0.28h);
                 col = MixFog(col, i.fog);
                 col = ApplyDepthFog(col, i.positionWS);
