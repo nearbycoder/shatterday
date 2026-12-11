@@ -178,6 +178,14 @@ namespace Shatterday.Core
                 }
                 Conv("oomph", 0.04f); Conv("zip", 0.02f); Conv("swoosh", 0.015f); Conv("lucky", 0.01f);
             }
+            // pass 87 put the Buzzy Saw between the drill and the laser: a save that already owns a later tool gets it,
+            // so the "next tool" never points back down the ladder
+            for (int i = Data.tools.Length - 1; i > 0; i--)
+            {
+                if (!S.toolsOwned.Contains(Data.tools[i].id)) continue;
+                for (int j = 0; j < i; j++) if (!S.toolsOwned.Contains(Data.tools[j].id)) S.toolsOwned.Add(Data.tools[j].id);
+                break;
+            }
         }
 
         const string TiersFlag = "tiers70";
@@ -188,7 +196,8 @@ namespace Shatterday.Core
 
         public ToolDef CurrentTool => Data.Tool(S.currentTool) ?? Data.tools[0];
         public int ToolTier => CurrentTool.tier;
-        public float ToolDamage => CurrentTool.damage * (1 + Lv("oomph") * Per("oomph")) * (1 + SetBonus("damage"));
+        /// <summary>Damage per hit. Tough's harder rock (DifficultyDef.digMul) takes a share off every tool.</summary>
+        public float ToolDamage => CurrentTool.damage * (1 + Lv("oomph") * Per("oomph")) * (1 + SetBonus("damage")) * Diff.digMul;
         public float ToolRate => CurrentTool.rate * (1 + Lv("zip") * Per("zip"));
         public float ToolRadius => CurrentTool.radius * (1 + Lv("swoosh") * Per("swoosh"));
         public float ToolReach => CurrentTool.reach;
@@ -198,7 +207,8 @@ namespace Shatterday.Core
         {
             get
             {
-                float a = Data.baseAir + Lv("tanks") * Per("tanks") + SetBonus("air");
+                // Tough's smaller tanks (DifficultyDef.airMul) scale the suit's own air; the Air Sprout is a garden extra
+                float a = (Data.baseAir + Lv("tanks") * Per("tanks") + SetBonus("air")) * Diff.airMul;
                 if (Installed("air_sprout")) a += 30f;
                 return a;
             }

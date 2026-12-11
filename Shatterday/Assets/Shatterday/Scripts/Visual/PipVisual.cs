@@ -193,6 +193,7 @@ namespace Shatterday.Visual
                 case "pebble_pick": return "PebblePick";
                 case "thumper_hammer": return "ThumperHammer";
                 case "twirly_drill": return "TwirlyDrill";
+                case "buzzy_saw": return "BuzzySaw";
                 case "sunbeam_laser": return "SunbeamLaser";
                 case "plasma_whisk": return "PlasmaWhisk";
                 case "bumblebee_swarm": return "BumblebeeSwarm";

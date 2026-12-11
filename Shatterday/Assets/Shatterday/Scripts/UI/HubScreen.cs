@@ -719,7 +719,7 @@ namespace Shatterday.UI
         float Rate(ToolDef t, string bump = null)
         {
             int L(string id) => S.Lv(id) + (id == bump ? 1 : 0);
-            float dmg = t.damage * (1 + L("oomph") * S.Per("oomph")) * (1 + S.SetBonus("damage"));
+            float dmg = t.damage * (1 + L("oomph") * S.Per("oomph")) * (1 + S.SetBonus("damage")) * S.Diff.digMul;
             float grow = 1 + L("swoosh") * S.Per("swoosh");
             return DigMath.VolumePerHit(dmg * DigMath.DamageToDensity, t.radius) * grow * grow * grow
                    * HitsPerSec(t, bump) * (t.kind == "swarm" ? 3f : 1f);

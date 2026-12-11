@@ -43,7 +43,7 @@ namespace Shatterday.Core
         public static float ToolRate(GameSession s, ToolDef t, string bump = null)
         {
             int L(string id) => s.Lv(id) + (id == bump ? 1 : 0);
-            float dmg = t.damage * (1 + L("oomph") * s.Per("oomph")) * (1 + s.SetBonus("damage"));
+            float dmg = t.damage * (1 + L("oomph") * s.Per("oomph")) * (1 + s.SetBonus("damage")) * s.Diff.digMul;
             float rate = t.rate * (1 + L("zip") * s.Per("zip"));
             float rad = t.radius * (1 + L("swoosh") * s.Per("swoosh"));
             return VolumePerHit(dmg * DamageToDensity, rad) * rate * (t.kind == "swarm" ? 3f : 1f);

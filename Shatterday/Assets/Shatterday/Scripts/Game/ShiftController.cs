@@ -572,7 +572,8 @@ namespace Shatterday.Game
         {
             var kind = session.CurrentTool.id;
             bool firing = Tool.Firing && Tool.HasTarget && !Tool.TargetTooHard;
-            Sfx.Loop("drill_loop", firing && kind == "twirly_drill", 0.6f, 0.9f + session.ToolRate * 0.05f);
+            // the Buzzy Saw shares the drill's motor loop, pitched up into a buzz
+            Sfx.Loop("drill_loop", firing && (kind == "twirly_drill" || kind == "buzzy_saw"), 0.6f, (kind == "buzzy_saw" ? 1.3f : 0.9f) + session.ToolRate * 0.05f);
             Sfx.Loop("laser_loop", firing && kind == "sunbeam_laser", 0.55f);
             Sfx.Loop("plasma_loop", firing && kind == "plasma_whisk", 0.55f);
             Sfx.Loop("jetpack_loop", Pip.Jetting, 0.45f);
