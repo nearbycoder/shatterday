@@ -637,14 +637,19 @@ namespace Shatterday.Game
         // ─────────────────────────── hit feel ───────────────────────────
         float _hitStopUntil, _lastHitStop = -10f;
 
-        /// <summary>Freeze the world for a few frames so a big hit lands (real time, so it can't stick).</summary>
+        /// <summary>Longest hit-stop (s): long enough to feel, short enough never to read as a stall.</summary>
+        public const float MaxHitStop = 0.06f;
+
+        /// <summary>Slow the world to a crawl for a few frames so a big hit lands (timeScale, real-time clock: frames keep
+        /// coming, so it can't stick or count as a hitch).</summary>
         void HitStop(float seconds)
         {
             if (GameRoot.I != null && GameRoot.I.Paused) return;
             if (Time.unscaledTime - _lastHitStop < 0.35f) return;
             _lastHitStop = Time.unscaledTime;
-            _hitStopUntil = Time.unscaledTime + seconds;
+            _hitStopUntil = Time.unscaledTime + Mathf.Min(seconds, MaxHitStop);
             Time.timeScale = 0.06f;
+            Shatterday.Core.Telemetry.Count("hitStop");
         }
 
         /// <summary>A blast close to Pip lands with a beat of hitstop: the nearer, the longer.</summary>
@@ -655,7 +660,7 @@ namespace Shatterday.Game
             float d = Vector3.Distance(Pip.transform.position, pos);
             if (d > reach) return;
             _lastHitStop = -10f;
-            HitStop(Mathf.Lerp(0.09f, 0.035f, d / reach));
+            HitStop(Mathf.Lerp(MaxHitStop, 0.03f, d / reach));
         }
 
         void UpdateHitStop()
@@ -669,9 +674,6 @@ namespace Shatterday.Game
         {
             var toPip = Pip.transform.position + Pip.Up * 0.7f;
             var n = (Tool.MuzzlePosition - point).normalized;
-            var kind = session.CurrentTool.kind;
-            var toolId = session.CurrentTool.id;
-            bool heavy = toolId == "thumper_hammer";
             byte rockMat = 0; float rockAmt = 0;
             float oreUnits = 0f; byte richOre = 0; float richAmt = 0f;
             for (byte m = 1; m < VoxelMaterials.MaxMaterials; m++)
@@ -697,80 +699,16 @@ namespace Shatterday.Game
                 }
                 else if (v > rockAmt) { rockAmt = v; rockMat = m; }
             }
-            if (rockMat != 0)
-            {
-                Color32 rc = VoxelMaterials.Get(rockMat).color;
-                float chip = heavy ? 0.27f : kind == "beam" ? 0.11f : 0.2f;
-                FX.Debris(point + n * 0.2f, n, rc, Mathf.Clamp((int)(r.totalRemoved * 6) + (heavy ? 6 : 4), 4, 16), heavy ? 3.6f : 2.9f, chip);
-                // ...and a couple of real stones knocked out of the face that tumble, bounce and settle (chips alone
-                // read as "a few specks" in eval10)
-                FX.Chunks(point + n * 0.15f, n, rc, heavy ? 3 : kind == "beam" ? 1 : 2, heavy ? 0.42f : 0.3f);
-                // a puff of rock dust in the rock's own colour (lifted toward white so it reads as dust)
-                // (thin: thick pale dust drifting over Pip turned the hero into a ghost in stills)
-                var dust = Color.Lerp((Color)rc, new Color(0.95f, 0.9f, 0.88f), 0.3f); dust.a = 0.36f;
-                if (kind != "beam" || UnityEngine.Random.value < 0.35f)
-                    FX.Puff(point + n * 0.35f, dust, heavy ? 4 : 2, 0.25f, heavy ? 1.3f : 0.8f, heavy ? 0.75f : 0.5f, 0.7f);
-            }
-            // the bite leaves a fresh, paler scar ringed with cracks that lasts half a minute
-            FX.DigScar(point, session.ToolRadius);
-            // the rock glows warm round the bite for a moment, so the contact point always reads
-            FX.DigGlow(point, kind == "beam" ? new Color(1f, 0.75f, 0.35f) : new Color(1f, 0.6f, 0.3f), heavy ? 0.9f : kind == "beam" ? 0.5f : 0.65f);
-            // contact flash at the bite
-            if (kind != "beam" && kind != "swarm")
-            {
-                FX.Flash(point + n * 0.15f, new Color(1f, 0.9f, 0.7f, 0.55f), heavy ? 1.1f : 0.7f, 0.07f);
-                // metal on stone: a spray of white-hot shards off the strike
-                FX.HotStreaks(point + n * 0.1f, n, heavy ? 8 : 5, heavy ? 11f : 8.5f, heavy ? 0.09f : 0.07f);
-            }
-            // each tool bites differently, so an upgrade shows on screen and not only in the numbers:
-            // the hammer slams a dust ring across the face, the drill grinds a spiral of hot sparks,
-            // the beams scorch and spit embers
-            if (heavy)
-            {
-                var ringCol = Color.Lerp(rockMat != 0 ? (Color)VoxelMaterials.Get(rockMat).color : new Color(0.8f, 0.75f, 0.8f), new Color(0.97f, 0.93f, 0.88f), 0.45f);
-                ringCol.a = 0.5f;
-                FX.Ring(point + n * 0.05f, n, 1.5f, ringCol, 10);
-            }
-            else if (kind == "drill")
-                FX.Swirl(point + n * 0.12f, n, new Color32(255, 196, 92, 255), 5, 3.2f, 5.5f);
-            else if (kind == "beam")
-            {
-                FX.Swirl(point + n * 0.08f, n, toolId == "plasma_whisk" ? new Color32(214, 150, 255, 255) : new Color32(255, 150, 70, 255), 3, 2.4f, 1.2f);
-                FX.Flash(point + n * 0.1f, toolId == "plasma_whisk" ? new Color(0.8f, 0.55f, 1f, 0.6f) : new Color(1f, 0.72f, 0.35f, 0.6f), 0.9f, 0.06f);
-            }
-            // a vein breaking open: a flash in the ore's own colour, so a rich hit reads at a glance
-            if (oreUnits >= 1.5f && richOre != 0)
-            {
-                var oc = (Color)VoxelMaterials.DisplayColor(richOre); oc.a = 0.7f;
-                FX.Flash(point + n * 0.25f, oc, Mathf.Lerp(1.1f, 2f, Mathf.InverseLerp(1.5f, 6f, oreUnits)), 0.12f);
-                CamRig.Kick(-n, 0.05f);
-            }
-            if (crit)
-            {
-                Popup?.Invoke(point, "CRIT!", new Color(1f, 0.8f, 0.25f));
-                FX.Puff(point, new Color(1f, 0.85f, 0.4f, 0.9f), 5, 0.3f, 2f, 0.4f, 0.3f);
-                FX.Flash(point + n * 0.2f, new Color(1f, 0.8f, 0.35f, 1f), 1.8f, 0.12f);
-                HitStop(0.05f);
-                CamRig.Kick(-n, 0.08f);
-            }
-            else if (oreUnits >= 2.5f) HitStop(0.03f);
-            float pitch = UnityEngine.Random.Range(0.94f, 1.07f);
-            switch (toolId)
-            {
-                case "pebble_pick": Sfx.Play("pick_tap", 0.8f, pitch); CamRig.Kick(-n, 0.035f); CamRig.Shake(0.03f); break;
-                case "thumper_hammer": Sfx.Play("hammer_thump", 0.85f, pitch); CamRig.Kick(-n, 0.08f); CamRig.Shake(0.1f); break;
-                case "bumblebee_swarm": Sfx.Play("swarm_launch", 0.5f, pitch); Sfx.Play("swarm_impact", 0.6f, pitch); break;
-                default: if (kind == "drill") CamRig.Kick(-n, 0.015f); break;
-            }
-            if (kind == "beam" || kind == "swarm")
-            {
-                FX.Shot(Tool.MuzzlePosition, point, session.CurrentTool.id == "plasma_whisk" ? new Color(0.8f, 0.5f, 1f) : new Color(1f, 0.92f, 0.45f), 0.06f, 0.12f, null);
-            }
-            if (r.totalRemoved > 1.2f) Sfx.Play("rock_crumble", 0.5f, 1f, 0.15f);
+            if (crit) Popup?.Invoke(point, "CRIT!", new Color(1f, 0.8f, 0.25f));
+            // chips, dust, the fresh mark and each tool's own look and sound (pass 83)
+            HitFx.Play(world, CamRig, session, point, n, Tool.TargetNormal, Tool.MuzzlePosition, crit, rockMat, rockAmt, r.totalRemoved, richOre, oreUnits);
+            // a beat of hit-stop when a vein breaks open (not on every ore hit of a long vein) and on a crit
+            if (crit) HitStop(0.05f);
+            else if (oreUnits >= 1f && Time.time - _lastOreStop > 1.2f) { _lastOreStop = Time.time; HitStop(oreUnits >= 2.5f ? 0.055f : 0.04f); }
 
             // jackpot geodes: crack one open, or hear one through the rock
             int gi = Geodes.TryCrack(session, point, r, out float cache);
-            if (gi >= 0) GeodeJackpot(session.S.geodes[gi], cache, toPip);
+            if (gi >= 0) GeodeJackpot(session.S.geodes[gi], cache, toPip, point);
             else
             {
                 int hollow = Geodes.Hollow(session, point);
@@ -784,6 +722,7 @@ namespace Shatterday.Game
         }
 
         int _hollowHinted = -1;
+        float _lastOreStop = -10f;
         float _bankReadyAt;
 
         Vector3 cup0() => Teacup ? Teacup.position + PadUp * 2.4f : BoardPoint;
@@ -819,18 +758,32 @@ namespace Shatterday.Game
         }
         public readonly List<Vector3> GeodePings = new List<Vector3>();
 
-        void GeodeJackpot(GeodeState g, float cache, Vector3 toPip)
+        void GeodeJackpot(GeodeState g, float cache, Vector3 toPip, Vector3 crack)
         {
             var lining = (Color)VoxelMaterials.Get(g.material).color;
             Color32 gold = VoxelMaterials.Get(g.cache).color;
             var up = (g.pos - world.Center).normalized;
-            FX.Gems(g.pos, toPip, Pip.Up, gold, 18);
-            FX.Gems(g.pos, toPip, Pip.Up, lining, 8);
-            FX.Flash(g.pos, new Color(1f, 0.85f, 0.45f, 1f), g.radius * 2.6f, 0.35f);
+            // the burst comes out of the hole Pip just broke, toward the lens: from the geode's centre, behind its own
+            // shell, most of it was hidden and the film showed the callout and no burst (eval18 d1_s024)
+            var outDir = (toPip - crack).normalized;
+            var mouth = crack + outDir * 0.35f;
+            FX.Gems(mouth, toPip, Pip.Up, gold, 18);
+            FX.Gems(mouth, toPip, Pip.Up, lining, 8);
+            FX.Shards(mouth, outDir, gold, 16, 5.5f, 0.2f, 1.1f);
+            FX.Shards(mouth, outDir, (Color32)lining, 10, 4.5f, 0.17f, 1.2f);
+            FX.Flash(mouth, new Color(1f, 0.97f, 0.88f, 1f), 1.6f, 0.12f);
+            FX.Flash(mouth, new Color(1f, 0.85f, 0.45f, 1f), g.radius * 2.6f, 0.35f);
+            FX.ShockRing(mouth, outDir, 0.3f, 3.6f, new Color(1f, 0.88f, 0.5f, 1f), 0.55f);
+            FX.ShockRing(mouth, outDir, 0.2f, 2.2f, new Color(1f, 0.6f, 0.9f, 0.9f), 0.8f);
             FX.Ring(g.pos + up * 0.4f, up, g.radius + 2f, new Color(1f, 0.8f, 0.4f, 0.6f), 36);
-            FX.Puff(g.pos, new Color(1f, 0.9f, 0.7f, 0.8f), 10, 0.5f, 2.6f, 0.7f, 0.5f);
+            FX.Puff(mouth, new Color(1f, 0.9f, 0.7f, 0.8f), 10, 0.5f, 2.6f, 0.7f, 0.5f);
+            // a column of gold light stands over the find for a few seconds, so the moment still shows a beat later
+            // (additive: a 1.5 m column of pale gold over-exposed to lime and washed Pip out in the r2 bot film, so it is
+            // slimmer, fainter and leans orange; it still clips to gold where it crosses the flash)
+            FX.Pillar(g.pos, g.pos + up * 14f, new Color(1f, 0.72f, 0.42f, 0.5f), 0.9f, 4.5f);
+            FX.Pillar(g.pos, g.pos + up * 9f, new Color(1f, 0.95f, 0.85f, 0.6f), 0.3f, 4f);
             _lastHitStop = -10f;
-            HitStop(0.11f);
+            HitStop(MaxHitStop);
             CamRig.Shake(0.35f);
             Sfx.Play("collection_complete");
             Sfx.Play("ore_pickup_rare", 1f, 0.85f, 0f);
@@ -842,21 +795,23 @@ namespace Shatterday.Game
             if (cache >= 0.5f) Popup?.Invoke(g.pos, $"+{Mathf.RoundToInt(cache)} {name}", (Color)gold);
             session.Notify("JACKPOT!", cache >= 0.5f ? $"A geode full of {name}" : "Pouch full - the cache spilled!");
             if (session.S.geodesCracked == 1) Sfx.Say("clover.geode", true);
-            StartCoroutine(GeodeFountain(g.pos, up, toPip, gold));
+            StartCoroutine(GeodeFountain(mouth, outDir, toPip, gold));
         }
 
         /// <summary>The jackpot keeps going for a couple of seconds: gems and gold sparks fountain out of the open
         /// geode in pulses, so the moment still reads a beat later (eval15: "the geode jackpot has no fanfare").</summary>
         System.Collections.IEnumerator GeodeFountain(Vector3 pos, Vector3 up, Vector3 toPip, Color32 gold)
         {
-            for (int i = 0; i < 8; i++)
+            var wait = new WaitForSeconds(0.3f);
+            for (int i = 0; i < 13; i++)
             {
-                yield return new WaitForSeconds(0.3f);
+                yield return wait;
                 if (State != Phase.Playing || !Pip) yield break;
-                FX.Gems(pos + up * 0.4f, toPip, Pip.Up, gold, 5);
-                FX.HotStreaks(pos + up * 0.3f, up, 6, 9f, 0.09f);
-                FX.Flash(pos + up * 0.6f, new Color(1f, 0.85f, 0.45f, 0.8f), 3.2f + (i % 2) * 1.2f, 0.25f);
-                if (i % 3 == 0) Sfx.Play("ore_pickup_rare", 0.5f, 1.1f + i * 0.05f);
+                FX.Gems(pos + up * 0.2f, toPip, Pip.Up, gold, 5);
+                FX.Shards(pos + up * 0.1f, up, gold, 4, 4f, 0.16f, 0.7f);
+                FX.HotStreaks(pos + up * 0.2f, up, 6, 9f, 0.09f);
+                FX.Flash(pos + up * 0.4f, new Color(1f, 0.85f, 0.45f, 0.8f), 2.6f + (i % 2) * 1.2f, 0.3f);
+                if (i % 3 == 0) Sfx.Play("ore_pickup_rare", 0.5f, 1.1f + i * 0.04f);
             }
         }
 
