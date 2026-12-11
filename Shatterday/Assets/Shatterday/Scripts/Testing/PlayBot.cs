@@ -189,9 +189,12 @@ namespace Shatterday.Testing
             {
                 // a player tempted by the dive takes it (pass 94's day 3-5 offer, 15 m down); otherwise the first card.
                 // (Always taking the first card kept the bot at 0-3 m all week: eval20 prep.)
-                int dive = S.S.offeredRequests.FindIndex(r => r.kind == "curio" && r.text != null && r.text.StartsWith("Dive for"));
+                // Not two curio jobs in a row, so the week still shows the satellite race and the shower.
+                int dive = _lastReqKind == "curio" ? -1
+                    : S.S.offeredRequests.FindIndex(r => r.kind == "curio" && r.text != null && r.text.StartsWith("Dive for"));
                 S.ChooseRequest(dive >= 0 ? dive : 0);
                 if (dive >= 0) hub["dive"] = true;
+                _lastReqKind = S.S.activeRequest?.kind;
             }
             // a morning boost: tea on day 1, then whatever sits first on the board
             var boosts = S.RitualOffer();
@@ -263,6 +266,7 @@ namespace Shatterday.Testing
             return pick != null && S.Buy(pick.id) == BuyResult.Ok ? pick.id : null;
         }
         string _lastHomeWhy;
+        string _lastReqKind;   // yesterday's request kind: the bot takes the dive only after a day off curios
 
         List<string> Shop(GameSession S)
         {
