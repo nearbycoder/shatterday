@@ -273,27 +273,14 @@ namespace Shatterday.Game
             for (int i = 0; i < LampProbe.Length; i++)
                 if (world.SampleDensity(head + rot * LampProbe[i] * 3f) > VoxelWorld.Iso) solid++;
             float enclosed = solid / (float)LampProbe.Length;
-            float dark = Mathf.Clamp01(Mathf.Max(enclosed * 1.4f - 0.15f, (Depth - 2f) / 5f));
-            float want = dark * (1.5f + 0.4f * session.HeadlampLevel);
-            _lamp.intensity = Mathf.MoveTowards(_lamp.intensity, want, dt * 2.5f);
-            // drawn by the toon shader as a lantern (the URP light itself stays off: its inverse-square falloff
+            // the lantern, the deep's darker shade, the way-out light, the sun sneeze's flood and the ore lights are all
+            // drawn by the toon shader (pass 90, DeepLight); the URP light itself stays off (its inverse-square falloff
             // left the rock 3 m away a tenth as bright, and one less per-pixel light is cheaper too)
             _lamp.enabled = false;
-            // the lamp shines from just behind Pip toward the view (a lantern held up by the lens), so the faces you
-            // look at are the lit ones; from Pip's head it lit the walls round Pip evenly and the tunnel read flat
-            var lampAt = head;
-            if (cam)
-            {
-                var toCam = cam.transform.position - head;
-                float tc = toCam.magnitude;
-                if (tc > 0.1f) lampAt = head + toCam / tc * Mathf.Min(1.4f, tc * 0.6f);
-            }
-            Shader.SetGlobalVector(PipLampId, new Vector4(lampAt.x, lampAt.y, lampAt.z, _lamp.range));
-            Shader.SetGlobalColor(PipLampColId, new Color(_lamp.color.r * _lamp.intensity * 0.8f, _lamp.color.g * _lamp.intensity * 0.8f, _lamp.color.b * _lamp.intensity * 0.8f, _lamp.intensity));
+            DeepLight.Tick(world, cam, Pip.transform, up, enclosed, Depth, session.HeadlampLevel, Events, dt);
         }
 
-        static readonly int PipLampId = Shader.PropertyToID("_PipLamp"), PipLampColId = Shader.PropertyToID("_PipLampCol");
-        static void LampOff() => Shader.SetGlobalColor(PipLampColId, Color.clear);
+        static void LampOff() => DeepLight.Off();
 
         /// <summary>
         /// A fresh seam waits a few steps past the door every landing, so the first swing finds ore within

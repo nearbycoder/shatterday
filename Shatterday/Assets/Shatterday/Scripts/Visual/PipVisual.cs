@@ -249,6 +249,9 @@ namespace Shatterday.Visual
                     h.SetColor("_RimColor", new Color(0.82f, 0.94f, 1f));
                     h.SetColor("_ShadowTint", new Color(0.66f, 0.62f, 0.76f));
                     h.SetFloat("_FogStrength", 0.35f);
+                    // in shade and underground the rim keeps full strength and turns cyan against the warm lantern
+                    // (pass 90; Toon.shader, DeepLight.hlsl)
+                    h.SetFloat("_HeroRim", 1f);
                     mats[i] = h;
                 }
                 r.sharedMaterials = mats;
