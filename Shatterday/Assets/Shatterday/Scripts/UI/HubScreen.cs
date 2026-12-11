@@ -234,8 +234,15 @@ namespace Shatterday.UI
         {
             var s = S.S;
             _day.text = (S.Diff.deadline ? $"Day {s.day} of {S.Data.days}" : $"Day {s.day}") + (s.ngPlus > 0 ? $"  ·  NG+{s.ngPlus}" : "");
-            _daySub.text = S.Diff.deadline ? $"{Mathf.Max(0, S.DaysLeft)} days until Shatterday" : "no deadline · dig at your own pace";
-            _daySub.EnableInClassList("bad", S.Diff.deadline && S.DaysLeft <= 10);
+            // pass 94: where the player's pace lands them (GameSession.ProjectedFinishDay), so the deadline has teeth
+            int finish = S.ProjectedFinishDay();
+            bool late = S.Diff.deadline && finish > S.Data.days;
+            // (one short line: pass 93's day chip ellipsizes a long one; "Day 12 of 90" above already says what's left)
+            _daySub.text = finish <= 0 || s.won
+                ? (S.Diff.deadline ? $"{Mathf.Max(0, S.DaysLeft)} days until Shatterday" : "no deadline · dig at your own pace")
+                : late ? $"Late! At this pace: day {finish}"
+                : S.Diff.deadline ? $"At this pace: day {finish} of {S.Data.days}" : $"At this pace: done by day {finish}";
+            _daySub.EnableInClassList("bad", S.Diff.deadline && (S.DaysLeft <= 10 || late));
             var th = Shatterday.Visual.GrumbleCracks.Thresholds;
             float dd = S.Destroyed01;
             int stage = Shatterday.Visual.GrumbleCracks.StageFor(dd);
@@ -375,7 +382,7 @@ namespace Shatterday.UI
                 case "workbench":
                     var nt = S.NextTool();
                     if (nt != null && S.S.money >= nt.price) return true;
-                    return GroupAffordable("tools");
+                    return GroupAffordable("tools") || S.FittingOffer().Any(u => S.CanBuy(u) == BuyResult.Ok);
                 case "suit": return GroupAffordable("suit");
                 case "teacup": return GroupAffordable("teacup");
                 case "buddies": return GroupAffordable("buddies");
@@ -706,18 +713,20 @@ namespace Shatterday.UI
         {
             // two tabs: the tool upgrades moved under the tools (eval16 d5_workbench showed the Drill, then a $15,000
             // Laser against a $619 purse, with the $700-$8,000 steps between them hidden in a second tab)
-            Tabs(t => t == "tools" && ((S.NextTool() is ToolDef nt && S.S.money >= nt.price) || GroupAffordable("tools")),
+            Tabs(t => t == "tools" && ((S.NextTool() is ToolDef nt && S.S.money >= nt.price) || S.FittingOffer().Any(u => S.CanBuy(u) == BuyResult.Ok)),
                 ("tools", "Tools"), ("poppers", "Poppers"));
             if (_tab == "poppers") { RenderPoppers(); return; }
             var cur = S.CurrentTool;
             var next = S.NextTool();
             float rateNow = Rate(cur);
 
+            FittingRow();
+
             Section("In hand");
             var hand = El("card row selected", _modalBody);
             var hi = El("col grow", hand);
             Text($"{cur.name}  · tier {cur.tier}", "h3", hi, true);
-            Text($"{PerHit(cur):0.#} m³ a hit · {HitsPerSec(cur):0.#} hits/s · reach {cur.reach:0} m · digs {rateNow:0.#} m³/s", "tiny", hi);
+            Text($"{cur.how} · {Hits(cur)} · reach {cur.reach:0} m · digs {rateNow:0.#} m³/s", "tiny", hi);
             Text("Equipped", "h3 teal", hand, true);
 
             if (next != null)
@@ -730,7 +739,9 @@ namespace Shatterday.UI
                 var d = Text(next.desc, "small", info); d.style.whiteSpace = WhiteSpace.Normal;
                 float rateNext = Rate(next);
                 string reach = Mathf.RoundToInt(next.reach) != Mathf.RoundToInt(cur.reach) ? $" · reach {cur.reach:0} → {next.reach:0} m" : "";
-                Text($"digs {rateNow:0.#} → {rateNext:0.#} m³/s ({rateNext / Mathf.Max(0.01f, rateNow):0.#}× faster){reach}", "tiny teal", info);
+                float ratio = rateNext / Mathf.Max(0.01f, rateNow);
+                string speed = ratio >= 1.15f ? $" ({ratio:0.#}× faster)" : "";
+                Text($"{next.how} · digs {rateNow:0.#} → {rateNext:0.#} m³/s{speed}{reach}", "tiny teal", info);
                 if (!can) Text($"{Money(S.S.money)} of {Money(next.price)} saved", "tiny", info);
                 var tid = next.id; var tname = next.name;
                 Btn(Money(next.price), () =>
@@ -786,10 +797,81 @@ namespace Shatterday.UI
             h.style.marginLeft = 4;
         }
 
-        float HitsPerSec(ToolDef t, string bump = null) => t.rate * (1 + (S.Lv("zip") + (bump == "zip" ? 1 : 0)) * S.Per("zip"));
+        /// <summary>Hits a second at full tilt (a Buzzy Saw spun up).</summary>
+        float HitsPerSec(ToolDef t, string bump = null) => t.rate * t.SpinTop * (1 + (S.Lv("zip") + (bump == "zip" ? 1 : 0)) * S.Per("zip"));
+
+        /// <summary>The hit rate for a tool card: "2.4 hits/s", or "1.3 → 3.0 hits/s as it spins up".</summary>
+        string Hits(ToolDef t)
+        {
+            float top = HitsPerSec(t);
+            return t.Spins ? $"{top * t.spinFrom / t.spinTo:0.#} → {top:0.#} hits/s as it spins up" : $"{top:0.#} hits/s";
+        }
 
         /// <summary>m³ one hit takes out of soft rock, with the player's upgrades (one level up for <paramref name="bump"/>).</summary>
         float PerHit(ToolDef t, string bump = null) => Rate(t, bump) / Mathf.Max(0.01f, HitsPerSec(t, bump));
+
+        // ───────────── the morning fitting (pass 94) ─────────────
+        /// <summary>
+        /// Clover's bench: three fittings a morning (a tool, a suit and a Teacup upgrade), and Pip takes one. It leads the
+        /// Workbench, since it's the morning's decision; the Suit Closet and the Teacup list their ladders with the same
+        /// rule ("Not on today's bench").
+        /// </summary>
+        void FittingRow()
+        {
+            var offer = S.FittingOffer();
+            if (offer.Count == 0) return;
+            bool fitted = S.FittedToday;
+            Section(fitted ? "Today's fitting · done! Three new ones tomorrow" : "Today's fitting · Clover fits one a morning: pick one");
+            var row = El("row", _modalBody);
+            row.style.flexWrap = Wrap.Wrap;
+            row.style.alignItems = Align.Stretch;
+            for (int i = 0; i < offer.Count; i++)
+            {
+                var u = offer[i];
+                var st = S.CanBuy(u);
+                bool mine = fitted && S.S.fittedId == u.id;
+                var card = El("card col" + (mine ? " selected" : st == BuyResult.Ok ? " affordable" : fitted ? " locked" : ""), row);
+                card.style.flexGrow = 1; card.style.flexShrink = 1; card.style.flexBasis = 0; card.style.minWidth = 200;
+                if (i < offer.Count - 1) card.style.marginRight = 8;
+                Text(u.group == "tools" ? "TOOLS" : u.group == "suit" ? "SUIT" : "TEACUP", "tiny gold", card, true);
+                Text(u.maxLevel > 1 ? $"{u.name} {S.Lv(u.id) + (mine ? 0 : 1)}" : u.name, "h3", card, true);
+                var e = Text(mine ? u.desc : FitEffect(u), "small", card);
+                e.style.whiteSpace = WhiteSpace.Normal;
+                e.style.flexGrow = 1;
+                if (mine) { Text("Fitted today", "h3 teal", card, true); continue; }
+                if (fitted) { Text("Back on the shelf", "tiny", card); continue; }
+                var id = u.id; var nm = u.name;
+                var b = Btn(Money(S.Price(u)), () =>
+                {
+                    string what = $"{nm}: {FitEffect(S.Data.Upgrade(id))}";
+                    Bought(S.Buy(id), what);
+                }, st == BuyResult.Ok ? "btn small-btn" : "btn small-btn ghost", card);
+                b.style.alignSelf = Align.FlexStart;
+                b.style.marginTop = 6;
+            }
+        }
+
+        static string Num(float v) => v < 10f ? v.ToString("0.00") : v.ToString("0.#");
+
+        /// <summary>What the next level of a fitting does, before → after, in numbers a shift feels.</summary>
+        string FitEffect(UpgradeDef u)
+        {
+            float per = u.perLevel; int lv = S.Lv(u.id);
+            var tool = S.CurrentTool;
+            switch (u.id)
+            {
+                // (two decimals under 10 m³/s: +8% Zip on the pick read "digs 0.7 → 0.7", bot_f1 d2_workbench)
+                case "oomph": case "swoosh": case "zip": return $"digs {Num(Rate(tool))} → {Num(Rate(tool, u.id))} m³/s";
+                case "lucky": return $"triple hits {S.CritChance:P0} → {S.CritChance + per:P0}";
+                case "tanks": return $"air {S.AirSeconds:0} → {S.AirSeconds + per * S.Diff.airMul:0} s a shift";
+                case "puffpack": return $"jetpack {S.JetFuel:0.#} → {S.JetFuel + per * (1 + S.SetBonus("jetpack")):0.#} s";
+                case "boots": return $"run and jump +{lv * per:P0} → +{(lv + 1) * per:P0}";
+                case "sniffer": return $"scanner {S.ScannerRange:0} → {S.ScannerRange + per:0} m" + (lv == 0 ? ", names ores" : lv + 1 >= u.maxLevel ? ", finds curios" : "");
+                case "bungee": return $"a reel up from 15 m: {S.BungeeAirCost(16f, 15f, lv):0} → {S.BungeeAirCost(16f, 15f, lv + 1):0} s of air";
+                case "cargo": return $"pouch {S.CargoCapacity:0} → {S.CargoCapacity * per:0}";
+                default: return u.desc;
+            }
+        }
 
         /// <summary>Dig speed for the Workbench cards. DigMath's closed form counts whole voxels around a grid-centred
         /// hit, so a +4.5% Swoosh that happens to cross a voxel shell read as "a hit 0.59 → 1.06 m³" (+80%) on a card
@@ -800,7 +882,7 @@ namespace Shatterday.UI
             int L(string id) => S.Lv(id) + (id == bump ? 1 : 0);
             float dmg = t.damage * (1 + L("oomph") * S.Per("oomph")) * (1 + S.SetBonus("damage")) * S.Diff.digMul;
             float grow = 1 + L("swoosh") * S.Per("swoosh");
-            return DigMath.VolumePerHit(dmg * DigMath.DamageToDensity, t.radius) * grow * grow * grow
+            return DigMath.ShapeVolumePerHit(dmg * DigMath.DamageToDensity, t.radius, t.shape) * grow * grow * grow
                    * HitsPerSec(t, bump) * (t.kind == "swarm" ? 3f : 1f);
         }
 
@@ -856,6 +938,12 @@ namespace Shatterday.UI
                     Text($"triple hits {S.CritChance:P0} → {S.CritChance + u.perLevel:P0}", "tiny teal", info);
             }
             if (state == BuyResult.Maxed) { Text(u.maxLevel > 1 ? "MAX" : "Owned", "h3 teal", card, true); return; }
+            // one fitting a morning, from the three on Clover's bench (pass 94)
+            if (state == BuyResult.NotToday || state == BuyResult.Fitted)
+            {
+                Text(state == BuyResult.NotToday ? "Not on today's bench" : S.S.fittedId == u.id ? "Fitted today" : "One fitting a morning", "tiny", card);
+                return;
+            }
             if (state == BuyResult.Locked)
             {
                 Text((u.requires.StartsWith("tool:") ? "Unlocks with the " : "Needs ") + S.RequirementName(u), "tiny", card);

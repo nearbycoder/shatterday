@@ -69,6 +69,8 @@ namespace Shatterday.Core
         public List<string> seenOres = new List<string>();
         public List<string> flags = new List<string>();      // story flags, tutorial steps
         public List<string> ritualsToday = new List<string>();
+        public int fittedDay;          // the day Clover last fitted an upgrade (one fitting a morning, GameSession.FittingOffer)
+        public string fittedId = "";   // which one
         public List<RequestState> offeredRequests = new List<RequestState>();
         public RequestState activeRequest;
         public int site;

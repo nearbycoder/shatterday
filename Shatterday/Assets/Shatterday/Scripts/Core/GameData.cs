@@ -9,13 +9,25 @@ namespace Shatterday.Core
     [Serializable] public class DifficultyDef { public string id, name, desc; public float priceMul = 1, digMul = 1, airMul = 1; public bool deadline = true; }
     [Serializable] public class OreDef { public string id, name, desc; public float usual; public float demand; public int squishGroup; }
     [Serializable] public class RockDef { public string id, name; public float price; }
-    [Serializable] public class ToolDef { public string id, name, kind, desc; public long price; public int tier; public float damage, radius, rate, reach; }
+    /// <summary>A tool. shape is how one hit carves the rock (MiningTool.DigShape): "bite" one sphere, "crater" a wide
+    /// shallow thump, "bore" a tunnel along the aim, "slot" a wide cut across it, "swarm" a spray of rockets. A tool with
+    /// spinUp &gt; 0 starts at spinFrom × its rate and reaches spinTo × after spinUp seconds of cutting. how says it in a
+    /// few words for the Workbench.</summary>
+    [Serializable] public class ToolDef
+    {
+        public string id, name, kind, desc, shape, how; public long price; public int tier; public float damage, radius, rate, reach;
+        public float spinUp, spinFrom = 1f, spinTo = 1f;
+        public bool Spins => spinUp > 0f;
+        /// <summary>The rate multiplier once the tool is going full tilt (1 for tools that don't spin up).</summary>
+        public float SpinTop => Spins ? spinTo : 1f;
+    }
     [Serializable] public class UpgradeDef
     {
         public string id, group, name, desc, requires;
         public int maxLevel;
         public double basePrice, growth;
         public float perLevel;
+        public float bench = 1f;   // how often it comes up on Clover's morning bench (fittings only, GameSession.FittingOffer)
         public long PriceForLevel(int currentLevel) => (long)Math.Round(basePrice * Math.Pow(growth, currentLevel));
     }
     [Serializable] public class CannonDef { public string id, name, pattern, desc; public long price; public float damage, radius, interval; }

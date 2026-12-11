@@ -43,7 +43,11 @@ namespace Shatterday.Game
         public float BungeeHold { get; private set; }     // 0..1 while holding the bungee key
         public bool NearTeacup { get; private set; }
         public float Depth { get; private set; }
-        public float BungeeEta => Pip ? Vector3.Distance(Pip.transform.position, BoardPoint) / Mathf.Max(1f, session.BungeeSpeed) : 0f;
+        /// <summary>Seconds of air a bungee home costs from here (GameSession.BungeeAirCost: slower and thirstier from
+        /// deep down, pass 94). The HUD's "HOME 21 m · 9s by bungee", the go-home prompts and the bank-trip advice all
+        /// read it.</summary>
+        public float BungeeEta => Pip ? session.BungeeAirCost(Vector3.Distance(Pip.transform.position, BoardPoint), Depth) : 0f;
+        float _reelDepth;   // how deep the current reel started (its speed and air cost hold for the whole reel)
 
         // ── is another load worth it? ──
         // A bank trip used to be advised whenever there was air to walk back, so the end of a shift was half a
@@ -82,7 +86,7 @@ namespace Shatterday.Game
         float _popupTimer;
         Vector3 _popupPos;
 
-        const float BungeeHoldSeconds = 0.6f;
+        const float BungeeHoldSeconds = GameSession.BungeeHoldSeconds;
         const float BoardRadius = 3.6f;
 
         // ─────────────────────────── lifecycle ───────────────────────────
@@ -453,7 +457,8 @@ namespace Shatterday.Game
             session.UpdateRequestProgress();
 
             // air
-            if (!session.TickAir(dt, Events ? Events.AirDrain : 0f)) { StartBlackout(); return; }
+            float reelDrain = Pip.Bungeeing ? session.BungeeDrainAt(_reelDepth) : 0f;   // hauled up through the rock
+            if (!session.TickAir(dt, (Events ? Events.AirDrain : 0f) + reelDrain)) { StartBlackout(); return; }
             AirCallouts(sh);
 
             // safety net: if physics ever shoves Pip into solid rock (through the surface mesh), pop them back out
@@ -482,7 +487,7 @@ namespace Shatterday.Game
             // bungee home
             if (Pip.Bungeeing)
             {
-                Pip.TickBungee(session.BungeeSpeed, dt);
+                Pip.TickBungee(session.BungeeSpeedAt(_reelDepth), dt);
                 BungeeHold = 1f;
             }
             else if (inp.bungee)
@@ -492,6 +497,7 @@ namespace Shatterday.Game
                 {
                     Sfx.Play("bungee_zip");
                     if ((Pip.transform.position - BoardPoint).magnitude >= 50f) session.Unlock("bungee");
+                    _reelDepth = Depth;
                     Pip.StartBungee(BoardPoint, () => StartLeaving());
                 }
             }

@@ -64,7 +64,7 @@ namespace Shatterday.Player
 
             if (!Firing) { _cooldown = Mathf.Max(0, _cooldown - Time.deltaTime); return; }
             _cooldown -= Time.deltaTime;
-            float interval = 1f / Mathf.Max(0.1f, session.ToolRate);
+            float interval = 1f / Mathf.Max(0.1f, session.ToolRateNow);   // a spinning saw speeds up as it winds
             int guard = 0;
             while (_cooldown <= 0 && guard++ < 8)
             {
@@ -126,6 +126,62 @@ namespace Shatterday.Player
             }
         }
 
+        /// <summary>
+        /// One hit of a tool, carved in its own shape (pass 94: every tier changes how you dig, not just a number; eval19
+        /// read the saw as "1.3× the drill for 4× the price"). The economy sim calls this too, so the balance numbers are
+        /// the game's. DigMath.ShapeVolumePerHit is its closed form for the Workbench cards.
+        ///  · bite   (Pebble Pick, lasers): one sphere.
+        ///  · crater (Thumper Hammer): a big slow thump, six more round the middle on the rock face: a pit 4 m wide.
+        ///  · bore   (Twirly Drill): three smaller ones along the aim: a round tunnel 2.5 m deep, the diving tool.
+        ///  · slot   (Buzzy Saw): three across the aim, level with the ground: a cut 3 m wide (and it spins up).
+        ///  · swarm  (Bumblebee Swarm): three rockets round the aim point, or a tight line in focus mode.
+        /// </summary>
+        public static void DigShape(VoxelWorld world, ToolDef tool, Vector3 point, Vector3 aim, Vector3 normal, Vector3 up,
+                                    float radius, float dmg, int tier, DigResult result, bool focus)
+        {
+            switch (tool.shape)
+            {
+                case "crater":
+                {
+                    world.DigSphere(point, radius, dmg, tier, result, false);
+                    var n = normal.sqrMagnitude > 0.01f ? normal.normalized : -aim;
+                    var a = Vector3.Cross(n, Mathf.Abs(n.y) < 0.9f ? Vector3.up : Vector3.right).normalized;
+                    var b = Vector3.Cross(n, a);
+                    for (int k = 0; k < 6; k++)
+                    {
+                        float t = k * Mathf.PI / 3f;
+                        var at = point + (a * Mathf.Cos(t) + b * Mathf.Sin(t)) * (DigMath.CraterRing * radius) + n * 0.15f;
+                        world.DigSphere(at, radius * DigMath.CraterRingR, dmg, tier, result, false);
+                    }
+                    break;
+                }
+                case "bore":
+                    for (int k = 0; k < DigMath.BoreN; k++) world.DigSphere(point + aim * (k * DigMath.BoreStep), radius * DigMath.BoreR, dmg, tier, result, false);
+                    break;
+                case "slot":
+                {
+                    var side = Vector3.Cross(aim, up);
+                    if (side.sqrMagnitude < 0.01f) side = Vector3.Cross(aim, normal.sqrMagnitude > 0.01f ? normal : Vector3.up);
+                    if (side.sqrMagnitude < 0.01f) side = Vector3.Cross(aim, Vector3.right);
+                    side.Normalize();
+                    for (int k = -1; k <= 1; k++) world.DigSphere(point + side * (k * DigMath.SlotStep), radius * DigMath.SlotR, dmg, tier, result, false);
+                    break;
+                }
+                case "swarm":
+                    // several mini-rockets around the aim point (focus mode = tight line)
+                    for (int b = 0; b < 3; b++)
+                    {
+                        var off = focus ? Vector3.zero : Random.insideUnitSphere * radius * 1.6f;
+                        world.DigSphere(point + off, radius, dmg, tier, result, false);
+                    }
+                    break;
+                default:
+                    if (tool.kind == "swarm") goto case "swarm";
+                    world.DigSphere(point, radius, dmg, tier, result, false);
+                    break;
+            }
+        }
+
         void DoHit(Vector3 point)
         {
             _result.Clear();
@@ -133,21 +189,8 @@ namespace Shatterday.Player
             float dmg = session.ToolDamage * DamageToDensity * (crit ? 3f : 1f);
             float radius = session.ToolRadius;
             var tool = session.CurrentTool;
-
-            if (tool.kind == "swarm")
-            {
-                // several mini-rockets around the aim point (focus mode = tight line)
-                int bees = 3;
-                for (int b = 0; b < bees; b++)
-                {
-                    var off = FocusMode ? Vector3.zero : Random.insideUnitSphere * radius * 1.6f;
-                    world.DigSphere(point + off, radius, dmg, session.ToolTier, _result, false);
-                }
-            }
-            else
-            {
-                world.DigSphere(point, radius, dmg, session.ToolTier, _result, false);
-            }
+            var aim = (point - MuzzlePosition).normalized;
+            DigShape(world, tool, point, aim, HasTarget ? TargetNormal : -aim, pip.Up, radius, dmg, session.ToolTier, _result, FocusMode);
 
             LastHitTime = Time.time;
             if (_result.totalRemoved <= 0 && _result.blockedByHardness > 0)
