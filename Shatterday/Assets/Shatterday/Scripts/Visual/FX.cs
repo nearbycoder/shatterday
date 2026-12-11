@@ -907,6 +907,7 @@ namespace Shatterday.Visual
         /// </summary>
         public static void Blast(Vector3 pos, Vector3 up, float radius, Color32 rock)
         {
+            TestProbe(true);   // (-fx-shots only)
             var cam = I.Cam;
             float camDist = cam ? Vector3.Distance(cam.transform.position, pos) : 100f;
             // close to the lens a blast is mostly dust in your face: thin the dust and the glare, keep the rocks
@@ -1196,6 +1197,7 @@ namespace Shatterday.Visual
         public static void Meteor(Vector3 a, Vector3 b, Color c, float dur, float size, System.Action done)
         {
             // the streak stays slim however big the rock (a 1.8 m wide line passing the lens was "a yellow smear")
+            TestProbe(false);
             // (thinner again under a drawn contrail, which carries the fall now: pass 101)
             Shot(a, b, c, dur, I.ToonReady ? Mathf.Min(size * 0.32f, 0.36f) : Mathf.Min(size * 0.55f, 0.6f), done);
             var s = I._streaks[I._lastStreak];

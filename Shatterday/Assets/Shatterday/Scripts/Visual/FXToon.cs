@@ -498,7 +498,7 @@ namespace Shatterday.Visual
         // load. Both are off unless given; neither runs in play.
         static string _fxShotDir;
         static bool _fxArgs, _fxClassic;
-        static int _fxShells, _fxScans;
+        static int _fxShells, _fxScans, _fxMeteors, _fxBlasts;
         static RenderTexture _fxRT;
 
         static void ReadFxArgs()
@@ -511,6 +511,60 @@ namespace Shatterday.Visual
                 if (a[k] == "-fx-classic") _fxClassic = true;
                 if (a[k] == "-fx-shots" && k + 1 < a.Length) { _fxShotDir = a[k + 1]; System.IO.Directory.CreateDirectory(_fxShotDir); }
             }
+        }
+
+        /// <summary>Under <c>-fx-shots</c>: probe the drawn puffs' render cost after the first blast and mid-shower.</summary>
+        public static void TestProbe(bool blast)
+        {
+            var i = I;
+            if (_fxShotDir == null || !i || !i.ToonReady) return;
+            if (blast ? ++_fxBlasts == 1 : ++_fxMeteors == 40) i.StartCoroutine(i.ProbeLater(blast ? "blast" : "shower", blast ? 1.4f : 0f));
+        }
+
+        /// <summary>
+        /// The drawn puffs' render cost, measured as pass 97 timed its lamp: the same frame rendered at 1080p again
+        /// and again, each render waited out (one pixel read back), in alternating blocks with the puffs' renderers on
+        /// and off. Medians, so the other jobs on the shared GPU fall out. Logged with how many puffs were live.
+        /// </summary>
+        System.Collections.IEnumerator ProbeLater(string what, float delay)
+        {
+            float until = Time.time + delay;
+            while (Time.time < until) yield return null;
+            yield return new WaitForEndOfFrame();
+            var cam = Cam;
+            if (!cam) yield break;
+            var rt = new RenderTexture(1920, 1080, 24, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB) { antiAliasing = Core.GraphicsTier.Msaa };
+            var px = new Texture2D(1, 1, TextureFormat.RGBA32, false);
+            var systems = new[] { _toon, _toonRise, _toonFire, _toonTrail, _streakSparks };
+            int live = 0;
+            foreach (var ps in systems) live += ps.particleCount;
+            var on = new List<double>(); var off = new List<double>();
+            var prev = cam.targetTexture;
+            var keep = RenderTexture.active;
+            for (int block = 0; block < 12; block++)
+            {
+                bool show = (block & 1) == 0;
+                foreach (var ps in systems) ps.GetComponent<ParticleSystemRenderer>().enabled = show;
+                for (int f = 0; f < 20; f++)
+                {
+                    long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
+                    cam.targetTexture = rt;
+                    cam.Render();
+                    cam.targetTexture = prev;
+                    RenderTexture.active = rt;
+                    px.ReadPixels(new Rect(0, 0, 1, 1), 0, 0);
+                    RenderTexture.active = keep;
+                    double ms = (System.Diagnostics.Stopwatch.GetTimestamp() - t0) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
+                    if (f >= 2) (show ? on : off).Add(ms);   // (the first two of a block settle the switch)
+                }
+            }
+            foreach (var ps in systems) ps.GetComponent<ParticleSystemRenderer>().enabled = true;
+            on.Sort(); off.Sort();
+            double mOn = on[on.Count / 2], mOff = off[off.Count / 2];
+            Debug.Log($"[SHATTERDAY] fx probe {what}: {live} puffs live, render {mOn:F2} ms with them, {mOff:F2} ms without, cost {mOn - mOff:F2} ms (medians of {on.Count}/{off.Count})");
+            Destroy(px);
+            rt.Release(); Destroy(rt);
+            FxShot("probe_" + what, 0f);
         }
 
         /// <summary>Under <c>-fx-shots</c>, a world-only still named <paramref name="name"/> in <paramref name="delay"/> s.</summary>
