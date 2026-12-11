@@ -483,8 +483,13 @@ namespace Shatterday.Player
             bool skyBeat = beat > 0.5f && _beatElev > SkyBeatElev;
             if (controlsEnabled && input != null)
             {
-                float lk = 1f - Mathf.Max(beat, focus) * 0.8f;
-                _forward = Quaternion.AngleAxis(input.look.x * lk, up) * _forward;
+                float hold = Mathf.Max(beat, focus);
+                float lk = 1f - hold * 0.8f;
+                float yaw = input.look.x * lk;
+                // (in a beat or a look-at the mouse only nudges the turn, up to 25°/s: a fifth of a steady sweep against the
+                // beat's own turn held the target 25-30° off to the side, the bot's aim at 12° a frame, bot_t3_4d)
+                if (hold > 0f && !Legacy) { float cap = Mathf.Lerp(720f, 25f, hold) * dt; yaw = Mathf.Clamp(yaw, -cap, cap); }
+                _forward = Quaternion.AngleAxis(yaw, up) * _forward;
                 Pitch = Mathf.Clamp(Pitch - input.look.y * lk, minPitch, maxPitch);
             }
             // digging down: the trigger held with the aim well down (eased in quickly, out slowly)
@@ -1395,7 +1400,9 @@ namespace Shatterday.Player
                         }
                     }
                 }
-                _beatBlind = !anySky;
+                // (only for a threat high overhead, the pebbles or the sun, where a pit is cover: a satellite coming in at
+                // 16° behind a hill 20 m off was let go, and its fall and its wreck went unframed, bot_t3_4d)
+                _beatBlind = !anySky && elev > 30f;
                 return;
             }
             // on the ground: up and to either side until the target (and the ground under it) is in sight
