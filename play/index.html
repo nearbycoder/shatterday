@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <title>SHATTERDAY: play in your browser</title>
+  <meta name="description" content="Dig, sell, upgrade, and shatter the Big Grumble before it crashes into Hollyhock's festival. The full game, free, in your browser.">
+  <meta name="theme-color" content="#1b1430">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black">
+  <meta property="og:title" content="SHATTERDAY: play in your browser">
+  <meta property="og:description" content="Whittle a grumpy asteroid down to a pebble before Shatterday. Free and open source.">
+  <meta property="og:image" content="https://nearbycoder.github.io/shatterday/img/key_art.jpg">
+  <link rel="icon" type="image/png" href="shell/icon.png">
+  <link rel="preload" href="shell/backdrop.webp" as="image">
+  <link rel="preload" href="shell/lilita.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="shell/shell.css?v=90b11eeb6b">
+</head>
+<body>
+  <canvas id="game" tabindex="0" aria-label="SHATTERDAY"></canvas>
+
+  <!-- the loading screen: also shown while the game shapes a new asteroid. Everything that moves here moves by
+       transform or opacity, so it keeps going while the game has the main thread busy -->
+  <div id="loader" class="on" role="status">
+    <div class="art"></div>
+    <div class="shade"></div>
+    <img class="logo" src="shell/logo.webp" alt="SHATTERDAY" width="760" height="341">
+    <div class="foot">
+      <div class="label" id="label">Packing the Teacup</div>
+      <div class="track" id="track" role="progressbar" aria-valuemin="0" aria-valuemax="100"><div class="fill" id="fill"><i></i></div></div>
+      <div class="tips" id="tips" aria-hidden="true">
+        <p>Scan first, then dig toward the glow.</p>
+        <p>Ore dug deep below the pad is worth more.</p>
+        <p>Keep digging without a break and every bite brings more ore.</p>
+        <p>Watch your bubbles. Bungee home before they run out.</p>
+        <p>The Grumble hates being tickled. Tickle it anyway.</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- when it can't run, or stops -->
+  <div id="stop" role="alert">
+    <div class="card">
+      <h1 id="stopHead"></h1>
+      <p id="stopText"></p>
+      <div class="row"><button id="stopRetry" type="button">Try again</button><a id="stopSite" href="../#download">Get the download</a></div>
+    </div>
+  </div>
+
+  <div id="turn"><div class="card"><div class="phone"></div><h1>Turn your screen sideways</h1><p>The Grumble is wider than it is tall.</p></div></div>
+
+  <script>
+    // tools/build-web.sh swaps this for the packed files of a release; a plain Unity build runs as it is
+    window.SHATTERDAY_BUILD = {"framework": {"url": "build/framework.10e7e904c5.gz", "size": 77155}, "code": {"url": "build/code.572e814b74.gz", "size": 10659240}, "data": {"url": "build/data.77a3789056.gz", "size": 18571609}, "loader": "build/loader.800a490713.js", "version": "1.0.0", "audio": "audio/"};
+  </script>
+  <script src="shell/shell.js?v=d0d114080f"></script>
+</body>
+</html>
