@@ -26,6 +26,14 @@ namespace Shatterday.UI
             var theme = Resources.Load<ThemeStyleSheet>("UI/ShatterdayTheme");
             if (theme) ps.themeStyleSheet = theme;
             ps.clearColor = false;
+            if (Core.Web.On)
+            {
+                // a browser lends the game no system fonts, and ours have no arrows, stars, ticks or pad letters
+                var symbols = Resources.Load<Font>("Fonts/ShatterdaySymbols");
+                var text = ScriptableObject.CreateInstance<PanelTextSettings>();
+                if (symbols) text.fallbackFontAssets = new System.Collections.Generic.List<UnityEngine.TextCore.Text.FontAsset> { UnityEngine.TextCore.Text.FontAsset.CreateFontAsset(symbols) };
+                ps.textSettings = text;
+            }
 
             Doc = gameObject.AddComponent<UIDocument>();
             Doc.panelSettings = ps;
@@ -39,6 +47,10 @@ namespace Shatterday.UI
             if (BodyFont) Root.style.unityFontDefinition = FontDefinition.FromFont(BodyFont);
             ApplyTextScale();
             Core.Settings.Changed += ApplyTextScale;
+            gameObject.AddComponent<PadMenus>();
+            // a browser window can be any shape: narrower than a screen, the layout goes by the width, or it runs together
+            if (Core.Web.On) Root.RegisterCallback<GeometryChangedEvent>(_ =>
+                ps.match = 0.5f * Mathf.InverseLerp(1.2f, 1.6f, Screen.width / Mathf.Max(1f, Screen.height)));
         }
 
         void OnDestroy() => Core.Settings.Changed -= ApplyTextScale;

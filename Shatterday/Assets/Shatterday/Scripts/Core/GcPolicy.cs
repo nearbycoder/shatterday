@@ -21,7 +21,7 @@ namespace Shatterday.Core
 
         public static void Init()
         {
-            bool mobile = Application.isMobilePlatform;
+            bool mobile = Device.Mobile || Web.On;
             PreGrow(mobile ? 24 : 64);
             _budget = (mobile ? 48L : 160L) * 1024 * 1024;
 #if !UNITY_EDITOR

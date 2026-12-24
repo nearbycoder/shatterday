@@ -13,7 +13,7 @@ namespace Shatterday.Game
     /// The one scene object. Builds everything in code and runs the top-level flow:
     /// Title → Hub (the Turnip) ⇄ Shift (on the Big Grumble) → Summary → … → Ending.
     /// </summary>
-    public class GameRoot : MonoBehaviour
+    public partial class GameRoot : MonoBehaviour
     {
         public enum Mode { Boot, Title, Hub, Shift, Summary, Ending }
 
@@ -51,9 +51,12 @@ namespace Shatterday.Game
         void Awake()
         {
             I = this;
+            Core.Web.Boot();
             Core.GcPolicy.Init();
-            Application.targetFrameRate = Application.isMobilePlatform ? 60 : -1;
-            QualitySettings.vSyncCount = Application.isMobilePlatform ? 0 : 1;
+            // (a browser paces the frames itself, on phones too)
+            bool capped = Application.isMobilePlatform && !Core.Web.On;
+            Application.targetFrameRate = capped ? 60 : -1;
+            QualitySettings.vSyncCount = capped ? 0 : 1;
             Core.GraphicsTier.Apply();
             Core.Settings.Changed += Core.GraphicsTier.Apply;
             Physics.simulationMode = SimulationMode.FixedUpdate;
@@ -106,6 +109,7 @@ namespace Shatterday.Game
 
         void Start()
         {
+            if (Core.Web.On) { WebStart(); return; }
             // compile every shader variant up front (OpenGL compiles them lazily on first draw, which used to
             // stall the first sneeze, the first bank trip, and so on)
             float w0 = Time.realtimeSinceStartup;
@@ -158,9 +162,9 @@ namespace Shatterday.Game
                 if (saved != null)
                 {
                     Session.S = saved; Session.EnsureArrays();
-                    if (!WorldBuilder.Load(World, Session, Slot)) { Session.NewGame("classic", 777); WorldBuilder.Generate(World, Session); }
+                    if (!WorldBuilder.Load(World, Session, Slot)) { Session.NewGame("classic", PreviewSeed); WorldBuilder.Generate(World, Session); }
                 }
-                else { Session.NewGame("classic", 777); WorldBuilder.Generate(World, Session); }
+                else { Session.NewGame("classic", PreviewSeed); WorldBuilder.Generate(World, Session); }
                 _titlePreviewOnly = saved == null;
             }
             HubCam.SetTitleOrbit();
@@ -168,11 +172,25 @@ namespace Shatterday.Game
             Sfx.Music("title_theme");
         }
         bool _titlePreviewOnly;
+        /// <summary>The title's asteroid when there is no save. In a browser it is a new one each visit, and New Game keeps
+        /// it: shaping another takes seconds there.</summary>
+        static int PreviewSeed => Core.Web.On ? UnityEngine.Random.Range(1, int.MaxValue) : 777;
 
         public bool HasSave => SaveSystem.Exists(Slot);
 
         public void NewGame(string difficulty, int seed = 0)
         {
+            if (Core.Web.On && seed == 0 && _titlePreviewOnly && World.IsReady)
+            {
+                var title = Session.S;
+                Shift.End(false);
+                Session.NewGame(difficulty, title.seed);
+                WorldBuilder.Adopt(Session.S, title);
+                _titlePreviewOnly = false;
+                SaveNow();
+                GoHub(true);
+                return;
+            }
             if (seed == 0) seed = UnityEngine.Random.Range(1, int.MaxValue);
             Shift.End(false);
             Session.NewGame(difficulty, seed);
@@ -316,10 +334,12 @@ namespace Shatterday.Game
             Face.Reproject();
             Shift.Begin(site);
             HudScreen.BeginShift();
+            WebShift(true);
         }
 
         void OnShiftFinished(GameSession.ShiftSummary summary)
         {
+            WebShift(false);
             SaveNow();
             Core.GcPolicy.SafePoint();
             SetMode(Mode.Summary);
@@ -441,6 +461,7 @@ namespace Shatterday.Game
         {
             // a shift in progress is abandoned: the day restarts from the last save
             bool midShift = Current == Mode.Shift;
+            WebShift(false);
             Shift.End(false);
             if (midShift)
             {
@@ -468,7 +489,7 @@ namespace Shatterday.Game
             Time.timeScale = p ? 0f : 1f;
             AudioListener.pause = false;
             if (Pause != null) Pause.Show(p);
-            if (Current == Mode.Shift && Shift.State == ShiftController.Phase.Playing)
+            if (Current == Mode.Shift && (Shift.State == ShiftController.Phase.Playing || Core.Web.On && Shift.State == ShiftController.Phase.Landing))
                 InputReader.Instance.SetCursorLocked(!p);
         }
 
@@ -476,8 +497,9 @@ namespace Shatterday.Game
         {
             using var __probe = Shatterday.Core.Telemetry.Watch("GameRoot.Update");
             Core.GcPolicy.Tick();
+            if (Core.Web.On) WebTick();
             var inp = InputReader.Instance ? InputReader.Instance.State : null;
-            if (inp != null && inp.pausePressed)
+            if (inp != null && inp.pausePressed && Time.unscaledTime > _webEscUntil)
             {
                 if (Current == Mode.Shift) SetPaused(!Paused);
                 else if (Current == Mode.Hub) Hub.Back();

@@ -292,6 +292,73 @@ namespace Shatterday.EditorTools
         public static void BuildAndroid() => Build(BuildTarget.Android, Out("android/Shatterday.apk"));
         public static void BuildIOS() => Build(BuildTarget.iOS, Out("ios/xcode"));
         public static void SetupAndBuildLinux() { Setup(); BuildLinux(); }
+
+        // ─────────────────────────── web ───────────────────────────
+        /// <summary>
+        /// The browser build (WebGL 2, one thread). Unity leaves the files uncompressed: tools/build-web.sh gzips them and
+        /// the page (WebGLTemplates/Shatterday) unpacks them with the browser's own DecompressionStream, because
+        /// GitHub Pages can't send Content-Encoding headers and Unity's own fallback unpacks in slow JavaScript.
+        /// </summary>
+        public static void BuildWeb() => BuildWebTo("web-raw", BuildOptions.None);
+        /// <summary>Named wasm functions and the profiler, for finding what a frame is spent on.</summary>
+        public static void BuildWebDev() => BuildWebTo("web-dev", BuildOptions.Development);
+
+        static void BuildWebTo(string folder, BuildOptions opts)
+        {
+            bool dev = opts != BuildOptions.None;
+            var web = NamedBuildTarget.WebGL;
+            PlayerSettings.WebGL.template = "PROJECT:Shatterday";
+            PlayerSettings.WebGL.compressionFormat = WebGLCompressionFormat.Disabled;
+            PlayerSettings.WebGL.decompressionFallback = false;
+            PlayerSettings.WebGL.nameFilesAsHashes = false;
+            PlayerSettings.WebGL.dataCaching = false;      // the page streams the files itself; the HTTP cache keeps them
+            PlayerSettings.WebGL.threadsSupport = false;   // needs cross-origin isolation headers, which Pages can't send
+            PlayerSettings.WebGL.wasm2023 = true;          // SIMD, native exceptions, bulk memory (Chrome 91, Firefox 89, Safari 16.4)
+            PlayerSettings.WebGL.exceptionSupport = WebGLExceptionSupport.ExplicitlyThrownExceptionsOnly;
+            PlayerSettings.WebGL.powerPreference = WebGLPowerPreference.HighPerformance;
+            PlayerSettings.WebGL.showDiagnostics = false;
+            PlayerSettings.WebGL.initialMemorySize = 256;  // about what the hub needs: growing copies the whole heap
+            PlayerSettings.SetIl2CppCodeGeneration(web, UnityEditor.Build.Il2CppCodeGeneration.OptimizeSpeed);
+            PlayerSettings.SetManagedStrippingLevel(web, ManagedStrippingLevel.Medium);
+            // (not RuntimeSpeedLTO: across files the optimiser sees that the engine declares CreateZStream one way and
+            // defines it another, and compiles the call, every save's gzip, as a crash)
+            SetWasmOptimization(dev ? "BuildTimes" : "RuntimeSpeed");
+            // a development build names every shader variant it compiles, and when (Visual.ShaderWarmth)
+            GraphicsSettings.logWhenShaderIsCompiled = dev;
+            HoldAudio(false);      // a build that was killed half way
+            HoldAudio(true);
+            try { Build(BuildTarget.WebGL, Out(folder), opts); }
+            finally { HoldAudio(false); GraphicsSettings.logWhenShaderIsCompiled = false; }
+        }
+
+        /// <summary>The page streams the music and the voices (27 MB) as they are needed, so they sit out of Resources,
+        /// and out of the game's data, while the web build runs.</summary>
+        static void HoldAudio(bool held)
+        {
+            const string In = Root + "/Resources/Audio", Away = Root + "/WebHeldAudio";
+            foreach (var folder in new[] { "Music", "VO" })
+            {
+                string from = (held ? In : Away) + "/" + folder, to = (held ? Away : In) + "/" + folder;
+                if (!AssetDatabase.IsValidFolder(from)) continue;
+                if (held && !AssetDatabase.IsValidFolder(Away)) AssetDatabase.CreateFolder(Root, "WebHeldAudio");
+                var err = AssetDatabase.MoveAsset(from, to);
+                if (!string.IsNullOrEmpty(err)) throw new Exception("web: could not move " + from + ": " + err);
+            }
+            if (!held && AssetDatabase.IsValidFolder(Away)) AssetDatabase.DeleteAsset(Away);
+            AssetDatabase.SaveAssets();
+        }
+
+        /// <summary>By reflection, like the Mac setting: it lives in the Web module's assembly, which may not be installed.</summary>
+        static void SetWasmOptimization(string name)
+        {
+            var t = AppDomain.CurrentDomain.GetAssemblies()
+                .Select(a => a.GetType("UnityEditor.WebGL.UserBuildSettings"))
+                .FirstOrDefault(x => x != null);
+            var prop = t?.GetProperty("codeOptimization", System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static);
+            if (prop == null) { Log("web: code optimisation setting not found, building the default"); return; }
+            prop.SetValue(null, Enum.Parse(prop.PropertyType, name));
+            Log($"web: code optimisation = {prop.GetValue(null)}");
+        }
         public static void BuildLinuxDev() => Build(BuildTarget.StandaloneLinux64, Out("linux-dev/Shatterday.x86_64"), BuildOptions.Development);
     }
 }

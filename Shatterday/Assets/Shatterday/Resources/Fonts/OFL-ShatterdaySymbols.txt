@@ -1,0 +1,8 @@
+ShatterdaySymbols.ttf is a small subset (arrows, stars, ticks and gamepad letters) of Noto Sans Symbols, Noto Sans
+Symbols 2 and Noto Sans Math, merged and renamed. The web build falls back to it, as a browser gives the game no
+system fonts.
+
+Copyright 2022 The Noto Project Authors (https://github.com/notofonts/symbols, https://github.com/notofonts/math)
+
+This Font Software is licensed under the SIL Open Font License, Version 1.1. The licence text is in OFL-Nunito.txt
+beside this file and at https://openfontlicense.org.

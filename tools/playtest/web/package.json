@@ -1,0 +1,7 @@
+{
+  "name": "shatterday-web-playtest",
+  "private": true,
+  "type": "module",
+  "description": "Plays the browser version in real browsers: npm install, then see lib.mjs, bot.mjs, act.mjs, variants.mjs",
+  "dependencies": { "playwright": "^1.66.1" }
+}

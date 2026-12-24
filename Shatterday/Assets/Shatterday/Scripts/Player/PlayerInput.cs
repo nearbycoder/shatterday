@@ -1,3 +1,4 @@
+using Shatterday.Core;
 using UnityEngine;
 using UnityEngine.InputSystem;
 
@@ -53,7 +54,7 @@ namespace Shatterday.Player
         void Awake()
         {
             Instance = this;
-            UsingTouch = Application.isMobilePlatform;
+            UsingTouch = _pageTouching = Device.Mobile;
             var settings = Shatterday.Core.Settings.Current;
             mouseSensitivity = 0.12f * settings.lookSensitivity;
             stickSensitivity = 160f * settings.lookSensitivity;
@@ -89,9 +90,16 @@ namespace Shatterday.Player
                 s.pausePressed |= kb.escapeKey.wasPressedThisFrame;
                 if (kb.anyKey.wasPressedThisFrame) { UsingGamepad = false; UsingTouch = false; }
             }
-            if (mouse != null && cursorLocked)
+            if (Web.On)
+            {
+                // a laptop with a touch screen, a tablet with a mouse: follow whichever was used last
+                if (_pageTouching != Web.Touching) { _pageTouching = Web.Touching; UsingTouch = _pageTouching; if (_pageTouching) UsingGamepad = false; }
+            }
+            if (mouse != null && LookReady)
             {
                 var d = mouse.delta.ReadValue();
+                // browsers now and then report a jump of hundreds of pixels in a locked mouse's movement
+                if (Web.On) d = Vector2.ClampMagnitude(d, 220f);
                 s.look += new Vector2(d.x, invertY ? -d.y : d.y) * mouseSensitivity;
                 mine |= mouse.leftButton.isPressed;
                 s.altFirePressed |= mouse.rightButton.wasPressedThisFrame;
@@ -137,8 +145,20 @@ namespace Shatterday.Player
             s.bungee = bungee;
         }
 
+        bool _pageTouching;
+
+        /// <summary>The mouse turns the camera: the game asked for it and, in a browser, the page has it too.</summary>
+        public bool LookReady => cursorLocked && (!Web.On || Web.PointerLocked || Web.PointerNever);
+
         public void SetCursorLocked(bool locked)
         {
+            if (Web.On)
+            {
+                // the page does the locking: a browser only gives the mouse to a click, and takes it back on Escape
+                cursorLocked = locked && !UsingTouch && source == InputSource.Human;
+                Web.WantPointer(cursorLocked);
+                return;
+            }
             cursorLocked = locked && !Application.isMobilePlatform;
             Cursor.lockState = cursorLocked ? CursorLockMode.Locked : CursorLockMode.None;
             Cursor.visible = !cursorLocked;

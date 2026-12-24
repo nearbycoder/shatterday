@@ -7,10 +7,11 @@ namespace Shatterday.Audio
 {
     [Serializable] public class MusicEntry { public string id, file, mood; public bool loop = true; public float bpm; }
     [Serializable] public class SfxEntry { public string id, file; public float volume = 1f; public string[] variants; }
-    [Serializable] public class VoEntry { public string id, speaker, file, text, trigger; }
+    [Serializable] public class VoEntry { public string id, speaker, file, text, trigger; public float duration; }
     [Serializable] public class AudioManifest { public MusicEntry[] music; public SfxEntry[] sfx; public VoEntry[] vo; }
 
-    /// <summary>Music crossfades, pooled SFX with variants, and voice lines with subtitles.</summary>
+    /// <summary>Music crossfades, pooled SFX with variants, and voice lines with subtitles. In a browser the music and
+    /// the voices stream from the page's audio folder instead (they aren't in the web build: 27 MB of download).</summary>
     public class AudioManager : MonoBehaviour
     {
         public static AudioManager Instance { get; private set; }
@@ -37,6 +38,20 @@ namespace Shatterday.Audio
         readonly List<AudioSource> _pool = new List<AudioSource>();
         readonly Dictionary<string, AudioSource> _loops = new Dictionary<string, AudioSource>();
         float _voiceBusyUntil;
+
+        // ─── the page plays music and voices in a browser ───
+        readonly float[] _webVol = { -1f, -1f };
+        float _webMuffle = -1f;
+        /// <summary>"Audio/VO/clover_intro_1" is audio/VO/clover_intro_1.mp3 beside the page.</summary>
+        static string OnPage(string file) => file.Substring("Audio/".Length);
+        void SetMusic(int i, float v)
+        {
+            if (!Web.On) { _musicSrc[i].volume = v; return; }
+            if (v == _webVol[i] || v > 0f && v < 1f && Mathf.Abs(v - _webVol[i]) < 0.004f && Time.frameCount % 8 != 0) return;
+            _webVol[i] = v; Web.MusicVolume(i, v);
+        }
+        float GetMusic(int i) => Web.On ? Mathf.Max(0f, _webVol[i]) : _musicSrc[i].volume;
+        bool VoiceOn => Web.On ? Web.VoicePlaying : _voice != null && _voice.isPlaying;
 
         void Awake()
         {
@@ -71,7 +86,7 @@ namespace Shatterday.Audio
                 _musicSrc[i].priority = 0;
             }
             // a filter needs an AudioSource on its object first, so it comes after the two music sources
-            _musicLp = musicGo.AddComponent<AudioLowPassFilter>();
+            if (!Web.On) _musicLp = musicGo.AddComponent<AudioLowPassFilter>();
             if (_musicLp) _musicLp.cutoffFrequency = 22000f;
             _voice = gameObject.AddComponent<AudioSource>();
             _voice.playOnAwake = false;
@@ -103,7 +118,7 @@ namespace Shatterday.Audio
             if (_manifest.vo != null)
             {
                 foreach (var v in _manifest.vo) if (!string.IsNullOrEmpty(v.speaker)) Portrait(v.speaker);
-                foreach (var v in _manifest.vo) Clip(v.file);
+                if (!Web.On) foreach (var v in _manifest.vo) Clip(v.file);
             }
             Debug.Log($"[SHATTERDAY] audio warm-up finished at the hub: {_clips.Count - before} clips in {(Time.realtimeSinceStartup - t0) * 1000f:0} ms");
         }
@@ -127,7 +142,7 @@ namespace Shatterday.Audio
                 }
             if (_manifest.vo != null)
                 foreach (var v in _manifest.vo)
-                    if (v.id != null && v.id.Contains("greet")) Clip(v.file);
+                    if (v.id != null && (v.id.Contains("greet") || Web.On && v.trigger == "clover.intro")) { if (Web.On) Web.VoiceFetch(OnPage(v.file)); else Clip(v.file); }
             yield return null;
             int n = 0;
             foreach (var e in _manifest.sfx)
@@ -149,7 +164,7 @@ namespace Shatterday.Audio
                     }
             }
             // voice lines are compressed in memory: load them too, one a frame, so the first greeting never stalls
-            if (_manifest.vo != null)
+            if (_manifest.vo != null && !Web.On)
                 foreach (var v in _manifest.vo) { if (_warmDone) yield break; Clip(v.file); yield return null; }
             _warmDone = true;
         }
@@ -242,33 +257,37 @@ namespace Shatterday.Audio
             Shatterday.Core.Telemetry.Mark("music", id);
             if (_currentMusic == id) return;
             if (!_music.TryGetValue(id, out var m)) return;
-            var clip = Clip(m.file);
-            if (clip == null) return;
+            var clip = Web.On ? null : Clip(m.file);
+            if (clip == null && !Web.On) return;
             _currentMusic = id;
             int next = 1 - _musicActive;
-            var src = _musicSrc[next];
-            src.clip = clip;
-            src.loop = m.loop;
-            src.volume = 0;
-            src.Play();
+            SetMusic(next, 0f);
+            if (Web.On) Web.MusicPlay(next, OnPage(m.file), m.loop);
+            else
+            {
+                var src = _musicSrc[next];
+                src.clip = clip;
+                src.loop = m.loop;
+                src.Play();
+            }
             // only the previous crossfade: StopAllCoroutines here used to kill the SFX warm-up mid-way at boot
             if (_xfade != null) StopCoroutine(_xfade);
-            _xfade = StartCoroutine(Crossfade(_musicSrc[_musicActive], src, fade));
+            _xfade = StartCoroutine(Crossfade(_musicActive, next, fade));
             _musicActive = next;
         }
 
-        System.Collections.IEnumerator Crossfade(AudioSource from, AudioSource to, float dur)
+        System.Collections.IEnumerator Crossfade(int from, int to, float dur)
         {
-            float t = 0, startFrom = from.volume;
+            float t = 0, startFrom = GetMusic(from);
             while (t < dur)
             {
                 t += Time.unscaledDeltaTime;
                 float k = Mathf.Clamp01(t / dur);
-                from.volume = Mathf.Lerp(startFrom, 0, k);
-                to.volume = Mathf.Lerp(0, MusicTarget, k);
+                SetMusic(from, Mathf.Lerp(startFrom, 0, k));
+                SetMusic(to, Mathf.Lerp(0, MusicTarget, k));
                 yield return null;
             }
-            from.Stop();
+            if (Web.On) Web.MusicStop(from); else _musicSrc[from].Stop();
             _xfade = null;
         }
 
@@ -277,12 +296,14 @@ namespace Shatterday.Audio
             using var __probe = Shatterday.Core.Telemetry.Watch("AudioManager.Update");
             float dt = Time.unscaledDeltaTime;
             // duck the music under voice lines so every word lands
-            _duck = Mathf.MoveTowards(_duck, _voice != null && _voice.isPlaying ? 0.45f : 1f, dt * (_voice != null && _voice.isPlaying ? 3f : 0.8f));
-            if (_musicSrc != null && _xfade == null && _musicSrc[_musicActive].isPlaying) _musicSrc[_musicActive].volume = Mathf.MoveTowards(_musicSrc[_musicActive].volume, MusicTarget, dt);
+            bool speaking = VoiceOn;
+            _duck = Mathf.MoveTowards(_duck, speaking ? 0.45f : 1f, dt * (speaking ? 3f : 0.8f));
+            if (_musicSrc != null && _xfade == null && (Web.On ? _currentMusic != null : _musicSrc[_musicActive].isPlaying)) SetMusic(_musicActive, Mathf.MoveTowards(GetMusic(_musicActive), MusicTarget, dt));
             // underground the score goes soft and far away, as if heard through the rock
             float want = Time.unscaledTime - _muffleStamp < 0.3f ? _muffleWant : 0f;
             _muffle = Mathf.MoveTowards(_muffle, want, dt * 1.5f);
             if (_musicLp) _musicLp.cutoffFrequency = Mathf.Lerp(22000f, 1400f, Mathf.Pow(_muffle, 0.6f));
+            if (Web.On && _muffle != _webMuffle) { _webMuffle = _muffle; Web.MusicMuffle(Mathf.Lerp(22000f, 1400f, Mathf.Pow(_muffle, 0.6f))); }
         }
 
         // ─── voice ───
@@ -294,8 +315,13 @@ namespace Shatterday.Audio
             _voCursor.TryGetValue(trigger, out int cur);
             var v = list[cur % list.Count];
             _voCursor[trigger] = cur + 1;
-            var clip = Clip(v.file);
-            if (clip != null)
+            var clip = Web.On ? null : Clip(v.file);
+            if (Web.On)
+            {
+                Web.Voice(OnPage(v.file), VoiceVol);
+                _voiceBusyUntil = Time.unscaledTime + (v.duration > 0f ? v.duration : 3f) + 0.4f;
+            }
+            else if (clip != null)
             {
                 _voice.clip = clip;
                 _voice.volume = VoiceVol;

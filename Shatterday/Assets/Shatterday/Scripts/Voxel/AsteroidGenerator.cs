@@ -35,12 +35,21 @@ namespace Shatterday.Voxel
         [ReadOnly] public NativeArray<Carve> carves;
         /// <summary>Directions (from the centre) kept clear of rims and landmarks: the landing sites.</summary>
         [ReadOnly] public NativeArray<float3> keepOut;
+        /// <summary>The potato's lumps baked over the six faces of a cube (<see cref="LumpMapJob"/>), or empty: then every
+        /// voxel works them out. The web build bakes them (one thread; this halves the time and moves the surface by a few
+        /// hundredths of a voxel).</summary>
+        [ReadOnly] public NativeArray<float> lumps;
         [NativeDisableParallelForRestriction] public NativeArray<byte> density;
         [NativeDisableParallelForRestriction] public NativeArray<byte> material;
 
         public void Execute(int z)
         {
             float3 c = new float3(size * 0.5f);
+            // the carves that reach this slice. (4 voxels past its edge a carve only makes solid rock less deep, which
+            // the clamp below hides, so leaving it out changes nothing.)
+            var near = new NativeList<Carve>(carves.Length, Allocator.Temp);
+            for (int k = 0; k < carves.Length; k++)
+                if (carves[k].kind < 3 && math.abs(z - c.z - carves[k].center.z) < carves[k].radius + 4f) near.Add(carves[k]);
             for (int y = 0; y < size; y++)
             for (int x = 0; x < size; x++)
             {
@@ -52,18 +61,17 @@ namespace Shatterday.Voxel
                 float3 dir = r > 1e-3f ? p / r : new float3(0, 1, 0);
 
                 // lumpy potato silhouette
-                float rs = radius * (1f + AsteroidShape.Lump(dir, seedOffset));
+                float rs = radius * (1f + (lumps.Length > 0 ? LumpMapJob.Sample(lumps, dir) : AsteroidShape.Lump(dir, seedOffset)));
                 float sdf = r - rs;
-                byte mat = Grumblestone(r, rs, p);
+                byte mat = 0;      // the plain rock of its depth, worked out below for the voxels that turn out solid
 
                 // craters wear a raised rim (a ring of thrown-out rock round the lip), except round the landing sites
                 if (sdf > -4f && sdf < 6f)
                     sdf -= AsteroidShape.Rims(p, dir, carves, keepOut);
 
-                for (int k = 0; k < carves.Length; k++)
+                for (int k = 0; k < near.Length; k++)
                 {
-                    var cv = carves[k];
-                    if (cv.kind >= 3) continue;
+                    var cv = near[k];
                     float dc = math.length(p - cv.center);
                     if (cv.kind == 0)
                     {
@@ -91,6 +99,9 @@ namespace Shatterday.Voxel
                     }
                 }
 
+                if (sdf > 0.01f) { density[i] = 0; material[i] = 0; continue; }
+                if (mat == 0) mat = Grumblestone(r, rs, p);
+
                 float depth01 = math.saturate(1f - r / math.max(1f, rs));
                 if (sdf < 0 && !VoxelMaterials_IsOre(mat))
                 {
@@ -99,8 +110,10 @@ namespace Shatterday.Voxel
                         var o = ores[k];
                         if (depth01 < o.depthMin || depth01 > o.depthMax) continue;
                         float edge = math.min(depth01 - o.depthMin, o.depthMax - depth01);
-                        float n = noise.snoise(p * o.frequency + o.offset) + 0.35f * noise.snoise(p * o.frequency * 2.7f + o.offset.zxy);
                         float t = o.threshold + math.saturate(0.06f - edge) * 4f;
+                        float n = noise.snoise(p * o.frequency + o.offset);
+                        if (n + 0.42f < t) continue;      // the fine octave (at most 0.35 of about ±1) can't lift it over
+                        n += 0.35f * noise.snoise(p * o.frequency * 2.7f + o.offset.zxy);
                         if (n > t) mat = o.material;
                     }
                 }
@@ -123,6 +136,43 @@ namespace Shatterday.Voxel
             if (depth01 < 0.61f) return 3;  // Bramblerock
             if (depth01 < 0.82f) return 4;  // Sulkstone
             return 5;                       // Heartshell
+        }
+    }
+
+    /// <summary>The Grumble's lumps (five noises a direction) over the faces of a cube, for a quick lookup.</summary>
+    [BurstCompile(CompileSynchronously = true)]
+    public struct LumpMapJob : IJob
+    {
+        public const int N = 192;
+        public float3 seedOffset;
+        public NativeArray<float> map;
+
+        public void Execute()
+        {
+            for (int f = 0; f < 6; f++)
+            for (int v = 0; v < N; v++)
+            for (int u = 0; u < N; u++)
+                map[(f * N + v) * N + u] = AsteroidShape.Lump(math.normalize(Dir(f, u * (2f / (N - 1)) - 1f, v * (2f / (N - 1)) - 1f)), seedOffset);
+        }
+
+        static float3 Dir(int f, float u, float v)
+        {
+            float s = (f & 1) == 0 ? 1f : -1f;
+            return f < 2 ? new float3(s, u, v) : f < 4 ? new float3(u, s, v) : new float3(u, v, s);
+        }
+
+        public static float Sample(NativeArray<float> map, float3 dir)
+        {
+            float3 a = math.abs(dir);
+            int f; float2 q;
+            if (a.x >= a.y && a.x >= a.z) { f = dir.x > 0f ? 0 : 1; q = dir.yz / a.x; }
+            else if (a.y >= a.z) { f = dir.y > 0f ? 2 : 3; q = dir.xz / a.y; }
+            else { f = dir.z > 0f ? 4 : 5; q = dir.xy / a.z; }
+            q = (q * 0.5f + 0.5f) * (N - 1);
+            int2 c = math.min((int2)q, N - 2);
+            q -= c;
+            int i = (f * N + c.y) * N + c.x;
+            return math.lerp(math.lerp(map[i], map[i + 1], q.x), math.lerp(map[i + N], map[i + N + 1], q.x), q.y);
         }
     }
 
@@ -458,15 +508,18 @@ namespace Shatterday.Voxel
             var carveArr = new NativeArray<Carve>(carves.ToArray(), Allocator.TempJob);
             var keepArr = new NativeArray<float3>(plan.keepOut.Length, Allocator.TempJob);
             for (int i = 0; i < plan.keepOut.Length; i++) keepArr[i] = math.normalize((float3)plan.keepOut[i]);
+            var lumps = new NativeArray<float>(VoxelWorld.OneAtATime ? 6 * LumpMapJob.N * LumpMapJob.N : 0, Allocator.TempJob);
+            if (lumps.Length > 0) new LumpMapJob { seedOffset = plan.seedOffset, map = lumps }.Run();
             var job = new AsteroidGenJob
             {
-                size = world.Size, radius = R, seedOffset = plan.seedOffset,
+                size = world.Size, radius = R, seedOffset = plan.seedOffset, lumps = lumps,
                 ores = oreArr, carves = carveArr, keepOut = keepArr, density = world.Density, material = world.Material
             };
             job.Schedule(world.Size, 1).Complete();
             oreArr.Dispose();
             carveArr.Dispose();
             keepArr.Dispose();
+            lumps.Dispose();
         }
 
         /// <summary>Hands the mesher the first surface of a seed's Grumble (for a loaded game too), so rock is

@@ -58,6 +58,18 @@ namespace Shatterday.Voxel
         /// under it. All zero until the generator (or a loaded game) describes it; the mesher then reads depth 0.</summary>
         public NativeArray<float4> Shape;
         VoxelChunk[] _chunks;
+        /// <summary>Goes up with every change to the rock, so a save can tell whether the voxels need writing again.</summary>
+        public int Edits { get; private set; }
+
+        /// <summary>
+        /// The web build's way of meshing (a browser tab has one thread and little memory): chunks go one at a time
+        /// through one shared set of buffers, nearest the focus first, until the frame's time is spent, and their
+        /// colliders cook the same way behind them. -voxels-oneatatime tries it on a desktop build.
+        /// </summary>
+        public static readonly bool OneAtATime = Core.Web.On || Array.IndexOf(Environment.GetCommandLineArgs(), "-voxels-oneatatime") >= 0;
+        const float MeshMs = 5f, BakeMs = 2.5f;     // per frame
+        ChunkBuffers _shared;
+        readonly List<VoxelChunk> _toBake = new List<VoxelChunk>();
         readonly HashSet<int> _dirty = new HashSet<int>();
         readonly List<int> _dirtyList = new List<int>();
         Transform _focus;
@@ -117,6 +129,8 @@ namespace Shatterday.Voxel
         public void BuildAll()
         {
             if (_chunks != null) foreach (var c in _chunks) if (c) Destroy(c.gameObject);
+            _toBake.Clear();
+            Edits++;
             int cpa = chunksPerAxis;
             _chunks = new VoxelChunk[cpa * cpa * cpa];
             for (int cz = 0; cz < cpa; cz++)
@@ -238,7 +252,7 @@ namespace Shatterday.Voxel
             var B = new List<Vector2>[seedsWorld.Length]; var I = new List<int>[seedsWorld.Length];
             var O = new List<Vector4>[seedsWorld.Length]; var F = new List<Vector4>[seedsWorld.Length];
             int cells = SurfaceNetsJob.CN * SurfaceNetsJob.CN * SurfaceNetsJob.CN;
-            const int Batch = 48;
+            int Batch = OneAtATime ? 4 : 48;     // (each job's buffers take about 1.2 MB)
             var jobs = new SurfaceNetsJob[Batch];
             var handles = new NativeArray<JobHandle>(Batch, Allocator.Temp);
             for (int start = 0; start < work.Count; start += Batch)
@@ -604,6 +618,7 @@ namespace Shatterday.Voxel
 
         public void MarkDirtyRange(int minX, int minY, int minZ, int maxX, int maxY, int maxZ)
         {
+            Edits++;
             int cpa = chunksPerAxis;
             int c0x = Mathf.Clamp(Mathf.FloorToInt((float)minX / ChunkSize), 0, cpa - 1), c1x = Mathf.Clamp(Mathf.FloorToInt((float)maxX / ChunkSize), 0, cpa - 1);
             int c0y = Mathf.Clamp(Mathf.FloorToInt((float)minY / ChunkSize), 0, cpa - 1), c1y = Mathf.Clamp(Mathf.FloorToInt((float)maxY / ChunkSize), 0, cpa - 1);
@@ -618,6 +633,12 @@ namespace Shatterday.Voxel
         {
             using var __probe = Shatterday.Core.Telemetry.Watch("VoxelWorld.LateUpdate");
             if (!IsReady) return;
+            if (OneAtATime)
+            {
+                if (_dirty.Count > 0) ProcessInTurn(MeshMs, true);
+                BakeInTurn(BakeMs);
+                return;
+            }
             CompleteBakes();
             if (_dirty.Count > 0) ProcessDirty(maxChunksPerFrame, false);
         }
@@ -628,8 +649,80 @@ namespace Shatterday.Voxel
         System.Comparison<int> _byFocus;
         Vector3 _sortFocus;
 
+        /// <summary>One chunk after another through the shared buffers, until <paramref name="ms"/> is spent.</summary>
+        void ProcessInTurn(float ms, bool bake)
+        {
+            _dirtyList.Clear();
+            _dirtyList.AddRange(_dirty);
+            if (_dirtyList.Count > 1 && _focus != null)
+            {
+                _sortFocus = _focus.position;
+                _byFocus ??= (a, b) => (_chunks[a].Center - _sortFocus).sqrMagnitude.CompareTo((_chunks[b].Center - _sortFocus).sqrMagnitude);
+                _dirtyList.Sort(_byFocus);
+            }
+            _shared.Ensure();
+            long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
+            for (int k = 0; k < _dirtyList.Count; k++)
+            {
+                if (k > 0 && MsSince(t0) > ms) break;
+                int ci = _dirtyList[k];
+                _dirty.Remove(ci);
+                var ch = _chunks[ci];
+                MeshJob(ch, _shared).Run();
+                if (ch.ApplyMesh(_shared, true) && bake && !_toBake.Contains(ch)) _toBake.Add(ch);
+            }
+        }
+
+        /// <summary>Cooks waiting colliders, nearest the focus first, until <paramref name="ms"/> is spent.</summary>
+        void BakeInTurn(float ms)
+        {
+            if (_toBake.Count == 0) return;
+            long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
+            do
+            {
+                int best = _toBake.Count - 1;
+                if (_focus != null)
+                {
+                    float bd = float.MaxValue; var f = _focus.position;
+                    for (int i = 0; i < _toBake.Count; i++) { float d = (_toBake[i].Center - f).sqrMagnitude; if (d < bd) { bd = d; best = i; } }
+                }
+                var ch = _toBake[best];
+                _toBake[best] = _toBake[_toBake.Count - 1];
+                _toBake.RemoveAt(_toBake.Count - 1);
+                if (ch) ch.ApplyCollider();
+            }
+            while (_toBake.Count > 0 && MsSince(t0) < ms);
+        }
+
+        /// <summary>Makes sure the rock around a point is solid to walk on right now (the landing site).</summary>
+        public void SettleColliders(Vector3 around, float radius)
+        {
+            for (int i = _toBake.Count - 1; i >= 0; i--)
+            {
+                var ch = _toBake[i];
+                if (ch && (ch.Center - around).sqrMagnitude > radius * radius) continue;
+                _toBake.RemoveAt(i);
+                if (ch) ch.ApplyCollider();
+            }
+        }
+
+        static double MsSince(long t0) => (System.Diagnostics.Stopwatch.GetTimestamp() - t0) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
+
+        SurfaceNetsJob MeshJob(VoxelChunk ch, in ChunkBuffers b) => new SurfaceNetsJob
+        {
+            density = Density, material = Material, wear = Wear, palette = _palette, shape = Shape, size = Size, closed = _closed ? 1 : 0,
+            groupMap = Wear, group = 0,
+            chunkMin = ch.Min, voxelSize = voxelSize,
+            vertices = b.verts, normals = b.norms, colors = b.cols, indices = b.idx, uvs = b.uvs, bary = b.bary,
+            ores = b.ores, fields = b.fields,
+            crystals = b.crystals, crystalNormals = b.crystalNormals,
+            cellVerts = b.cellVerts, cellValid = b.cellValid, cellAO = b.cellAO, cellNormals = b.cellNormals, cellColors = b.cellColors,
+            cellOre = b.cellOre, cellField = b.cellField, cellExtra = b.cellExtra
+        };
+
         void ProcessDirty(int budget, bool immediateCollider, bool bake = true)
         {
+            if (OneAtATime) { ProcessInTurn(float.MaxValue, bake); return; }
             _dirtyList.Clear();
             _dirtyList.AddRange(_dirty);
             if (_focus != null && _dirtyList.Count > budget)
@@ -647,18 +740,8 @@ namespace Shatterday.Voxel
                 int ci = _dirtyList[k];
                 _dirty.Remove(ci);
                 var ch = _chunks[ci];
-                ch.EnsureBuffers();
-                jobs[k] = new SurfaceNetsJob
-                {
-                    density = Density, material = Material, wear = Wear, palette = _palette, shape = Shape, size = Size, closed = _closed ? 1 : 0,
-                    groupMap = Wear, group = 0,
-                    chunkMin = ch.Min, voxelSize = voxelSize,
-                    vertices = ch.Verts, normals = ch.Norms, colors = ch.Cols, indices = ch.Idx, uvs = ch.UVs, bary = ch.Bary,
-                    ores = ch.Ores, fields = ch.Fields,
-                    crystals = ch.Crystals, crystalNormals = ch.CrystalNormals,
-                    cellVerts = ch.CellVerts, cellValid = ch.CellValid, cellAO = ch.CellAO, cellNormals = ch.CellNormals, cellColors = ch.CellColors,
-                    cellOre = ch.CellOre, cellField = ch.CellField, cellExtra = ch.CellExtra
-                };
+                ch.Buffers.Ensure();
+                jobs[k] = MeshJob(ch, ch.Buffers);
                 handles[k] = jobs[k].Schedule();
             }
             JobHandle.ScheduleBatchedJobs();
@@ -670,7 +753,7 @@ namespace Shatterday.Voxel
             for (int k = 0; k < count; k++)
             {
                 var ch = _chunks[_dirtyList[k]];
-                if (ch.ApplyMesh()) bakeList.Add(ch);
+                if (ch.ApplyMesh(ch.Buffers, false)) bakeList.Add(ch);
             }
             if (bakeList.Count == 0 || !bake) return;
             _bakeIds = new NativeArray<EntityId>(bakeList.Count, Allocator.Persistent);
@@ -696,6 +779,8 @@ namespace Shatterday.Voxel
             _bakeHandle.Complete();
             if (_bakeIds.IsCreated) _bakeIds.Dispose();
             if (_chunks != null) foreach (var c in _chunks) if (c) c.DisposeBuffers();
+            _shared.Dispose(); _shared = default;
+            _toBake.Clear();
             if (Density.IsCreated) Density.Dispose();
             if (Material.IsCreated) Material.Dispose();
             if (Wear.IsCreated) Wear.Dispose();

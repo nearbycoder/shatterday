@@ -344,6 +344,7 @@ namespace Shatterday.UI
             using var __probe = Shatterday.Core.Telemetry.Watch("Hud.Tick");
             var sc = game.Shift;
             if (sc.State == ShiftController.Phase.Idle || S.Shift == null) return;
+            root.EnableInClassList("touching", InputReader.Instance.UsingTouch);
             var sh = S.Shift;
             // the bot's self-check of last frame's labels, now that the layout has caught up with them (pass 93: run
             // right after placing, it read the labels' boxes from the frame before, against this frame's Pip)

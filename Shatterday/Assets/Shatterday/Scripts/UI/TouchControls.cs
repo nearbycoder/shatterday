@@ -22,9 +22,17 @@ namespace Shatterday.UI
 
         public override void Show(bool show)
         {
-            bool touch = Application.isMobilePlatform || (InputReader.Instance && InputReader.Instance.UsingTouch);
+            bool touch = !Web.On && Application.isMobilePlatform || (InputReader.Instance && InputReader.Instance.UsingTouch);
             base.Show(show && touch);
-            if (!show) Release();
+            if (!show || !touch) Release();
+            _shown = show && touch;
+        }
+
+        bool _shown;
+        /// <summary>In a browser the player can go from finger to mouse and back mid-shift: the buttons follow.</summary>
+        public void Follow()
+        {
+            if (InputReader.Instance && _shown != InputReader.Instance.UsingTouch) Show(true);
         }
 
         void Release()
@@ -91,8 +99,10 @@ namespace Shatterday.UI
             HoldButton("HOME", "touch-btn", 290, 40, v => InputReader.Instance.touchBungee = v, s);
             TapButton("SCAN", 290, 160, () => InputReader.Instance.touchScanPressed = true, s);
             TapButton("POP", 170, 280, () => InputReader.Instance.touchPopperPressed = true, s);
-            var pause = TapButton("II", 18, -1, () => InputReader.Instance.touchPausePressed = true, s * 0.7f);
-            pause.style.top = 90; pause.style.bottom = StyleKeyword.Auto;
+            // top left: event warnings come down on the right
+            var pause = TapButton("II", 0, -1, () => InputReader.Instance.touchPausePressed = true, s * 0.7f);
+            pause.style.top = 0; pause.style.bottom = StyleKeyword.Auto;
+            pause.style.left = 0; pause.style.right = StyleKeyword.Auto;
             _board = TapButton("BOARD", 30, 300, () => InputReader.Instance.touchInteractPressed = true, s);
         }
 

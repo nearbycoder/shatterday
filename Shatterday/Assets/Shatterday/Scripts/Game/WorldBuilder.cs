@@ -30,7 +30,9 @@ namespace Shatterday.Game
         public static void Generate(VoxelWorld w, GameSession session)
         {
             var s = session.S;
+            var sw = System.Diagnostics.Stopwatch.StartNew();
             AsteroidGenerator.Generate(w, new AsteroidGenerator.Settings { seed = s.seed, radius = Radius, keepOut = SiteDirs(session) });
+            long tRock = sw.ElapsedMilliseconds;
             GrumbleSculpt.Apply(w);   // the face's brows, sockets, cheeks and scowl, carved into the rock (pass 85)
             s.faceSculpted = true;
             w.ClearWear();
@@ -47,9 +49,19 @@ namespace Shatterday.Game
                 s.padUps.Add(up);
             }
             Geodes.Stamp(w, s);
+            long tCarved = sw.ElapsedMilliseconds;
             w.BuildAll();
+            Debug.Log($"[SHATTERDAY] world: rock {tRock} ms, face, pads and geodes {tCarved - tRock} ms, surface {sw.ElapsedMilliseconds - tCarved} ms");
             s.initialVolume = w.InitialVolume;
             s.remainingVolume = w.RemainingVolume;
+        }
+
+        /// <summary>A new game on the asteroid the title is already showing: copies what <see cref="Generate"/> noted.</summary>
+        public static void Adopt(SaveState s, SaveState from)
+        {
+            s.faceSculpted = from.faceSculpted;
+            s.pads = from.pads; s.padUps = from.padUps; s.geodes = from.geodes;
+            s.initialVolume = from.initialVolume; s.remainingVolume = from.remainingVolume;
         }
 
         /// <summary>Restores a saved asteroid. Returns false when the voxel file is missing or corrupt.</summary>

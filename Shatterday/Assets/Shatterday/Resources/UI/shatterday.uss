@@ -82,6 +82,8 @@
 .btn.ghost:hover { background-color: rgb(70, 58, 104); }
 .btn.big { font-size: 30px; min-height: 68px; padding: 10px 34px; border-radius: 20px; }
 .btn.small-btn { font-size: 18px; min-height: 40px; padding: 4px 12px; }
+/* where a controller is in the menus (PadMenus) */
+.pad-ring { position: absolute; border-width: 4px; border-color: var(--gold); border-radius: 18px; }
 
 .tab { background-color: rgba(255,255,255,0.06); border-bottom-width: 3px; border-color: rgba(0,0,0,0.2); color: var(--cream); }
 .tab.active { background-color: var(--teal); border-color: var(--teal-dark); }
@@ -216,6 +218,8 @@
 .touch-stick-knob { position: absolute; width: 70px; height: 70px; border-radius: 35px; background-color: rgba(255,255,255,0.35); left: 40px; top: 40px; }
 .touch-btn { position: absolute; width: 96px; height: 96px; border-radius: 48px; background-color: rgba(36, 28, 58, 0.7); border-width: 3px; border-color: rgba(255,255,255,0.3); -unity-text-align: middle-center; font-size: 18px; color: var(--cream); }
 .touch-btn.mine { width: 130px; height: 130px; border-radius: 65px; background-color: rgba(255, 122, 47, 0.75); border-color: rgba(255,255,255,0.5); font-size: 22px; }
+/* fingers have the bottom right corner: the pouch goes up to the left, beside the pause button */
+.touching .hud-cargo { bottom: auto; right: auto; top: 14px; left: 98px; }
 .touch-btn.pressed { scale: 0.92 0.92; background-color: rgba(36, 198, 183, 0.85); }
 
 /* ── hub ────────────────────────────────────────── */

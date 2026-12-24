@@ -79,8 +79,8 @@ namespace Shatterday.UI
             _continue = Btn("Continue", () => { if (!game.ContinueGame()) Toasts.Push("No save found", "Start a new game!", "warn"); }, "btn big teal", _menu);
             Btn("New Game", OpenNewGame, "btn big", _menu);
             Btn("Settings", () => SettingsPanel.Open(root, _col), "btn ghost", _menu);
-            if (!Application.isMobilePlatform && Application.platform != RuntimePlatform.WebGLPlayer)
-                Btn("Quit", game.QuitApp, "btn ghost", _menu);
+            if (Web.On) { if (Web.CanFullscreen) Btn("Full screen", Web.ToggleFullscreen, "btn ghost", _menu); }
+            else if (!Application.isMobilePlatform) Btn("Quit", game.QuitApp, "btn ghost", _menu);
         }
 
         public override void Show(bool show)
@@ -110,7 +110,7 @@ namespace Shatterday.UI
                 Text(d.name, "h3", info, true);
                 Text(d.desc, "small", info);
                 var id = d.id;
-                Btn("Start", () => { _modal.RemoveFromHierarchy(); _modal = null; game.NewGame(id); }, id == "classic" ? "btn" : "btn teal", card);
+                Btn("Start", () => { _modal.RemoveFromHierarchy(); _modal = null; game.StartNewGame(id); }, id == "classic" ? "btn" : "btn teal", card);
             }
             // centred under the cards with clear space above it, not a full-width bar on the panel's edge (eval18 01c)
             var foot = El("modal-foot", panel);
@@ -139,7 +139,7 @@ namespace Shatterday.UI
             Slider(scroll, "Voices", st.voiceVolume, 0, 1, v => st.voiceVolume = v);
             Slider(scroll, "Look sensitivity", st.lookSensitivity, 0.2f, 3f, v => st.lookSensitivity = v);
             Slider(scroll, "Text size", st.textScale, 0.8f, 1.4f, v => st.textScale = v);
-            if (Application.isMobilePlatform) Slider(scroll, "Touch button size", st.touchButtonScale, 0.7f, 1.5f, v => st.touchButtonScale = v);
+            if (Device.Mobile) Slider(scroll, "Touch button size", st.touchButtonScale, 0.7f, 1.5f, v => st.touchButtonScale = v);
             Toggle(scroll, "Subtitles", st.subtitles, v => st.subtitles = v);
             Toggle(scroll, "Invert camera Y", st.invertY, v => st.invertY = v);
             Toggle(scroll, "Aim assist", st.aimAssist, v => st.aimAssist = v);
@@ -210,7 +210,7 @@ namespace Shatterday.UI
             Btn("Settings", () => SettingsPanel.Open(root, panel), "btn ghost", panel);
             Btn("Quit to title", () =>
             {
-                ConfirmPanel.Open(root, "Quit this shift?", "Today's digging is lost and the day starts over.", () => { game.SetPaused(false); game.QuitToTitle(); }, panel);
+                ConfirmPanel.Open(root, "Quit this shift?", "Today's digging is lost and the day starts over.", () => game.Behind("Putting the rock back", () => { game.SetPaused(false); game.QuitToTitle(); }), panel);
             }, "btn ghost", panel);
             // field notes: the controls and the rules a shift runs on, kept here instead of over the dig (pass 103)
             Btn("Field notes", () => FieldNotes.Open(root, panel), "btn ghost", panel);
@@ -610,13 +610,13 @@ namespace Shatterday.UI
             row.style.flexWrap = Wrap.Wrap;
             row.style.marginTop = 6;
             if (won)
-                Btn($"New Game+ ★  (keep your {s.finds.Count} curios)", () => game.NewGamePlus(), "btn big teal", row);
+                Btn($"New Game+ ★  (keep your {s.finds.Count} curios)", () => game.Behind("Shaping a new Grumble", game.NewGamePlus), "btn big teal", row);
             else
             {
                 Btn("Keep digging (no deadline)", () => game.KeepDigging(), "btn big teal", row);
-                Btn($"Try again  (keep your {s.finds.Count} curios)", () => game.NewGamePlus(), "btn big", row);
+                Btn($"Try again  (keep your {s.finds.Count} curios)", () => game.Behind("Shaping a new Grumble", game.NewGamePlus), "btn big", row);
             }
-            Btn("Back to title", () => { SaveSystem.Delete(game.Slot); game.Session.S = null; game.ShowTitle(); }, "btn big ghost", row);
+            Btn("Back to title", () => { SaveSystem.Delete(game.Slot); game.Session.S = null; game.Behind("Heading back out", game.ShowTitle); }, "btn big ghost", row);
             foreach (var b in row.Children()) { b.style.marginLeft = 6; b.style.marginRight = 6; b.style.marginBottom = 8; }
             if (won)
             {

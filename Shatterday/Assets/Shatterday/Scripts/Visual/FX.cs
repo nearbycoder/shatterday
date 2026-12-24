@@ -466,11 +466,10 @@ namespace Shatterday.Visual
                 int chi = (ccz * cpa + ccy) * cpa + ccx;
                 if (chi < 0 || chi >= chunks.Count) continue;
                 var ch = chunks[chi];
-                if (!ch || !ch.CellValid.IsCreated || !ch.CellColors.IsCreated) continue;
+                if (!ch) continue;
                 int ci = ((z - ccz * CS + 1) * CN + (y - ccy * CS + 1)) * CN + (x - ccx * CS + 1);
-                if (ci < 0 || ci >= ch.CellValid.Length || ch.CellValid[ci] == 0) continue;
                 float d = (new Vector3(x + 0.5f, y + 0.5f, z + 0.5f) - v).sqrMagnitude;
-                if (d < best) { best = d; col = ch.CellColors[ci]; found = true; ao = ch.CellAO.IsCreated ? ch.CellAO[ci] : 1f; }
+                if (d < best && ch.TryTint(ci, out var tint, out float open)) { best = d; col = tint; found = true; ao = open; }
             }
             if (found) col.a = 0;
             return col;

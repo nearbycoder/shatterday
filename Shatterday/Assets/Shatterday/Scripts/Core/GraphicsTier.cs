@@ -9,7 +9,7 @@ namespace Shatterday.Core
     /// Low / Medium / High graphics presets (Settings.quality: -1 = Auto, 0 = Low, 1 = Medium, 2 = High).
     /// Medium and Low run on the "Mobile" quality level (lighter URP asset), High on "PC".
     /// Low also drops render scale and shadow distance, and every tier scales particle counts.
-    /// Auto picks Medium on phones and tablets, High everywhere else.
+    /// Auto picks Medium on phones and tablets, High everywhere else (in a browser, less if that runs slow).
     /// </summary>
     public static class GraphicsTier
     {
@@ -20,9 +20,12 @@ namespace Shatterday.Core
             get
             {
                 int q = Settings.Current.quality;
-                return q >= 0 ? Mathf.Clamp(q, 0, 2) : (Application.isMobilePlatform ? 1 : 2);
+                return q >= 0 ? Mathf.Clamp(q, 0, 2) : Mathf.Min(WebAuto, Device.Mobile ? 1 : 2);
             }
         }
+
+        /// <summary>The best tier Auto may use, lowered in a browser when its frames run slow (Game.WebPace).</summary>
+        public static int WebAuto = 2;
 
         /// <summary>Multiplier for debris/puff/spark counts.</summary>
         public static float ParticleScale => Effective == 0 ? 0.45f : Effective == 1 ? 0.75f : 1f;
@@ -36,7 +39,7 @@ namespace Shatterday.Core
         /// 02b_trade, d1_suit; 4x looked smoother still but cost about twice the frame budget), else FXAA on phones
         /// and SMAA elsewhere.</summary>
         public static AntialiasingMode PostAA => Msaa > 1 ? AntialiasingMode.None
-            : Application.isMobilePlatform ? AntialiasingMode.FastApproximateAntialiasing : AntialiasingMode.SubpixelMorphologicalAntiAliasing;
+            : Device.Mobile ? AntialiasingMode.FastApproximateAntialiasing : AntialiasingMode.SubpixelMorphologicalAntiAliasing;
 
         public static void Apply()
         {

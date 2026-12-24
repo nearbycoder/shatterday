@@ -23,6 +23,8 @@ namespace Shatterday.Testing
     ///   Shatterday.x86_64 -batchmode -shatterday-playbot &lt;outDir&gt; [-playbot-days N] [-playbot-seed S]
     /// Rendering is forced every frame at 1920x1080 (batchmode doesn't draw by itself), with a 1-pixel
     /// read-back so the GPU work is inside the measured frame. That's stricter than a real, pipelined frame.
+    /// -playbot-live: plays on the real screen instead (the web build's test, tools/playtest/web): no forced render, no
+    /// film, the frame times are the ones a player gets, and the telemetry goes to the log.
     /// </summary>
     public class PlayBot : MonoBehaviour
     {
@@ -32,6 +34,9 @@ namespace Shatterday.Testing
         string _out;
         int _days = 4, _seed = 4242;
         string _startTool;
+        bool _live;
+        readonly List<float> _digFrameMs = new List<float>(1 << 16);    // frames within a second of a hit
+        float _hitAt = -9f;
         RenderTexture _camRT, _uiRT;
         Texture2D _px;
         GameRoot game;
@@ -87,6 +92,7 @@ namespace Shatterday.Testing
             // -playbot-tool <id>: start with that tool (and the ones before it) in hand, to film a later tool (pass 87)
             int tl = Array.IndexOf(args, "-playbot-tool");
             if (tl >= 0 && tl + 1 < args.Length) b._startTool = args[tl + 1];
+            b._live = Array.IndexOf(args, "-playbot-live") >= 0;
             Application.logMessageReceived += b.OnLog;
         }
 
@@ -102,17 +108,23 @@ namespace Shatterday.Testing
         {
             Directory.CreateDirectory(_out);
             Directory.CreateDirectory(Path.Combine(_out, "film"));
-            _camRT = new RenderTexture(W, H, 24, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB) { antiAliasing = Shatterday.Core.GraphicsTier.Msaa };   // the player's MSAA (pass 89)
-            _uiRT = new RenderTexture(W, H, 24, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB);
-            _px = new Texture2D(1, 1, TextureFormat.RGBA32, false);
+            if (!_live)
+            {
+                _camRT = new RenderTexture(W, H, 24, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB) { antiAliasing = Shatterday.Core.GraphicsTier.Msaa };   // the player's MSAA (pass 89)
+                _uiRT = new RenderTexture(W, H, 24, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB);
+                _px = new Texture2D(1, 1, TextureFormat.RGBA32, false);
+            }
             while (GameRoot.I == null || UIRoot.Instance == null || GameRoot.I.Current == GameRoot.Mode.Boot) yield return null;
             game = GameRoot.I;
             _bootToTitle = Time.realtimeSinceStartup;
-            game.Slot = 80 + System.Diagnostics.Process.GetCurrentProcess().Id % 10;
+            game.Slot = Web.On ? 80 : 80 + System.Diagnostics.Process.GetCurrentProcess().Id % 10;
             var ps = UIRoot.Instance.Doc.panelSettings;
-            ps.targetTexture = _uiRT;
-            ps.clearColor = true;
-            ps.colorClearValue = new Color(0, 0, 0, 0);
+            if (!_live)
+            {
+                ps.targetTexture = _uiRT;
+                ps.clearColor = true;
+                ps.colorClearValue = new Color(0, 0, 0, 0);
+            }
             StartCoroutine(RenderLoop());
             inp = InputReader.Instance.State;
 
@@ -772,6 +784,7 @@ namespace Shatterday.Testing
 
         void OnToolHit(Vector3 point, DigResult r, bool crit)
         {
+            _hitAt = Time.realtimeSinceStartup;
             _hits++;
             // the game reacts to the hit before this handler runs, so compare against the end of the previous frame
             _pending.Add(new PendingHit { frame = Time.frameCount, fx = _snapFx, sfx = _snapSfx, sfxLoop = _snapLoop, shake = _snapShake });
@@ -847,7 +860,7 @@ namespace Shatterday.Testing
                 var cam = game.Cam;
                 float r0 = Time.realtimeSinceStartup;
                 int gc0 = System.GC.CollectionCount(0);
-                if (cam && cam.isActiveAndEnabled)
+                if (!_live && cam && cam.isActiveAndEnabled)
                 {
                     var prev = cam.targetTexture;
                     cam.targetTexture = _camRT;
@@ -869,6 +882,7 @@ namespace Shatterday.Testing
                 {
                     _frameMs.Add(ms);
                     if (_modeTag == "shift") _shiftFrameMs.Add(ms);
+                    if (Time.realtimeSinceStartup - _hitAt < 1f) _digFrameMs.Add(ms);
                     if (ms > 33.4f)
                     {
                         var shc = game != null ? game.Shift : null;
@@ -883,6 +897,15 @@ namespace Shatterday.Testing
         {
             _lastShotTime = Time.realtimeSinceStartup;
             _shotIndex++;
+            if (_live)
+            {
+                // whoever drives the browser may take its own picture when it reads this
+                if (Array.IndexOf(Environment.GetCommandLineArgs(), "-playbot-film") < 0) yield break;
+                _shotPause++; Log("film " + name);
+                yield return WaitReal(0.7f);
+                _shotPause--;
+                yield break;
+            }
             _shotPause++;                             // screenshots stall the GPU; keep them out of the stats
             yield return new WaitForEndOfFrame();
             // reuse two textures and composite in place (the bot must not make garbage of its own)
@@ -959,6 +982,7 @@ namespace Shatterday.Testing
             sb.Append($"  \"bootToTitle\": {F(_bootToTitle)}, \"newGameSeconds\": {F(_newGameSeconds)}, \"landingSeconds\": {F(_landingSeconds)}, \"firstHitAfterLanding\": {F(_firstHitAfterLaunch)},\n");
             sb.Append($"  \"frames\": {_frameMs.Count}, \"avgMs\": {F(_frameMs.Count > 0 ? _frameMs.Average() : 0)}, \"p50Ms\": {Pct(_frameMs, 0.5f)}, \"p95Ms\": {Pct(_frameMs, 0.95f)}, \"p99Ms\": {Pct(_frameMs, 0.99f)}, \"maxMs\": {Pct(_frameMs, 1f)},\n");
             sb.Append($"  \"shiftAvgMs\": {F(_shiftFrameMs.Count > 0 ? _shiftFrameMs.Average() : 0)}, \"shiftP99Ms\": {Pct(_shiftFrameMs, 0.99f)},\n");
+            if (_live) sb.Append($"  \"digFrames\": {_digFrameMs.Count}, \"digAvgMs\": {F(_digFrameMs.Count > 0 ? _digFrameMs.Average() : 0)}, \"digP50Ms\": {Pct(_digFrameMs, 0.5f)}, \"digP95Ms\": {Pct(_digFrameMs, 0.95f)}, \"digP99Ms\": {Pct(_digFrameMs, 0.99f)}, \"digMaxMs\": {Pct(_digFrameMs, 1f)}, \"screen\": \"{Screen.width}x{Screen.height}\",\n");
             sb.Append($"  \"hitches\": {_hitches.Count}, \"hitchList\": [{string.Join(", ", _hitches.Take(30).Select(h => $"\"{F(h.t)}s {h.what}\""))}],\n");
             sb.Append($"  \"gcCollections\": {GC.CollectionCount(0) - _gcCollectStart}, \"heapGrowthMB\": {F((GC.GetTotalMemory(false) - _gcStart) / 1048576f)},\n");
             sb.Append($"  \"playSeconds\": {F(_playClock)}, \"hits\": {_hits}, \"hitsWithFx\": {_hitsWithFx}, \"hitsWithSfx\": {_hitsWithSfx}, \"hitsWithShakeOrFx\": {_hitsWithShakeOrFx},\n");
@@ -990,7 +1014,8 @@ namespace Shatterday.Testing
             sb.Append("  \"hubs\": [" + string.Join(", ", _hubs.Select(Obj)) + "],\n");
             sb.Append("  \"shifts\": [" + string.Join(", ", _shifts.Select(Obj)) + "]\n");
             sb.Append("}\n");
-            File.WriteAllText(Path.Combine(_out, "telemetry.json"), sb.ToString());
+            if (_live) Log("telemetry " + sb.ToString().Replace("\n", " "));
+            else File.WriteAllText(Path.Combine(_out, "telemetry.json"), sb.ToString());
         }
 
         static string Esc(string s) => s.Replace("\\", "\\\\").Replace("\"", "\\\"");

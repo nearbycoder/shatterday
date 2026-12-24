@@ -1,0 +1,55 @@
+@font-face { font-family: "Lilita One"; src: url("lilita.woff2") format("woff2"); font-display: block; }
+@font-face { font-family: "Nunito"; src: url("nunito.woff2") format("woff2"); font-weight: 400 900; font-display: swap; }
+:root { --night: #1b1430; --panel: #2c2249; --cream: #f6f1e3; --muted: #d6cde6; --tangerine: #ff7a2f; --tangerine-dark: #d95a14; --gold: #ffd166; --teal: #24c6b7; }
+* { box-sizing: border-box; }
+html, body {
+  margin: 0; height: 100%; overflow: hidden; background: var(--night); color: var(--cream);
+  font: 17px/1.5 "Nunito", system-ui, sans-serif; overscroll-behavior: none;
+  -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; touch-action: none;
+}
+/* the whole window, less a phone's notch and home bar */
+#game {
+  position: fixed; display: block; outline: none; background: var(--night);
+  left: env(safe-area-inset-left, 0px); top: env(safe-area-inset-top, 0px);
+  width: calc(100vw - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px));
+  height: calc(100vh - env(safe-area-inset-top, 0px));
+  height: calc(100dvh - env(safe-area-inset-top, 0px));
+}
+
+/* ── loading ── */
+#loader { position: fixed; inset: 0; overflow: hidden; opacity: 0; visibility: hidden; transition: opacity .45s ease, visibility 0s .45s; background: var(--night); }
+#loader.on { opacity: 1; visibility: visible; transition: opacity .12s ease; }
+#loader .art { position: absolute; inset: -3%; background: url("backdrop.webp") 60% 60% / cover no-repeat; animation: drift 16s ease-in-out infinite alternate; will-change: transform; }
+#loader .shade { position: absolute; inset: 0; background: linear-gradient(180deg, rgba(27,20,48,.35) 0%, rgba(27,20,48,0) 34%, rgba(27,20,48,0) 48%, rgba(27,20,48,.82) 80%, rgba(27,20,48,.96) 100%); }
+#loader .logo { position: absolute; left: 50%; top: 5vh; width: min(46vw, 64vh, 620px); height: auto; transform: translateX(-50%); filter: drop-shadow(0 8px 18px rgba(20,12,40,.45)); }
+@media (min-aspect-ratio: 4/3) { #loader .logo { left: 34%; } }      /* clear of the planet in the picture */
+#loader .foot { position: absolute; left: 50%; bottom: calc(6vh + env(safe-area-inset-bottom, 0px)); width: min(620px, 82vw); transform: translateX(-50%); text-align: center; }
+.label { font: 400 clamp(20px, 3.4vh, 28px)/1.2 "Lilita One", "Nunito", sans-serif; letter-spacing: .02em; margin-bottom: 12px; text-shadow: 0 2px 0 rgba(20,12,40,.6); }
+.track { position: relative; height: 24px; padding: 4px; border-radius: 14px; background: #140e26; box-shadow: inset 0 0 0 2px rgba(246,241,227,.2), 0 6px 18px rgba(0,0,0,.35); }
+.track > div { position: relative; height: 100%; width: 100%; border-radius: 10px; overflow: hidden; transform-origin: 0 50%; }
+.fill { background: linear-gradient(180deg, #ff9a55 0%, var(--tangerine) 45%, var(--tangerine-dark) 100%); clip-path: inset(0 calc(100% - var(--p, 0%)) 0 0 round 10px); transition: clip-path .35s ease-out; }
+.fill i { position: absolute; inset: 0 -60px; background: repeating-linear-gradient(115deg, rgba(255,255,255,.17) 0 16px, transparent 16px 40px); background-size: auto; animation: dig 1.1s linear infinite; will-change: transform; }
+/* no numbers to show (a new asteroid): the bar fills by itself, slowing down as it goes */
+.track.busy .fill { clip-path: none; transition: none; animation: fillup 9s cubic-bezier(.1,.7,.3,1) both; border-radius: 10px; }
+.tips { position: relative; height: 1.6em; margin-top: 14px; color: var(--muted); font-weight: 600; }
+.tips p { position: absolute; inset: 0; margin: 0; opacity: 0; animation: tip 25s linear infinite; }
+.tips p:nth-child(2) { animation-delay: 5s; } .tips p:nth-child(3) { animation-delay: 10s; } .tips p:nth-child(4) { animation-delay: 15s; } .tips p:nth-child(5) { animation-delay: 20s; }
+@keyframes drift { from { transform: translate3d(-1%, 0, 0) scale(1); } to { transform: translate3d(1%, -1%, 0) scale(1.03); } }
+@keyframes dig { from { transform: translateX(0); } to { transform: translateX(44.1px); } }
+@keyframes fillup { from { transform: translateX(-100%); } to { transform: translateX(-6%); } }
+@keyframes tip { 0% { opacity: 0; } 2% { opacity: 1; } 18% { opacity: 1; } 20% { opacity: 0; } 100% { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { #loader .art, .fill i { animation: none; } }
+
+/* ── messages ── */
+#stop, #turn { position: fixed; inset: 0; display: none; align-items: center; justify-content: center; padding: 20px; background: rgba(20,14,38,.86); text-align: center; }
+#stop.on { display: flex; }
+.card { max-width: 520px; padding: 28px 32px 30px; border-radius: 22px; background: var(--panel); box-shadow: 0 0 0 3px rgba(246,241,227,.14), 0 20px 50px rgba(0,0,0,.45); }
+.card h1 { margin: 0 0 10px; font: 400 28px/1.2 "Lilita One", "Nunito", sans-serif; }
+.card p { margin: 0 0 18px; color: var(--muted); }
+#turn .card p { margin: 0; }
+.row { display: flex; gap: 12px; justify-content: center; flex-wrap: wrap; }
+.row button, .row a { font: 400 19px/1 "Lilita One", "Nunito", sans-serif; color: #fff; text-decoration: none; border: 0; border-radius: 14px; padding: 14px 22px; cursor: pointer; background: var(--tangerine); box-shadow: 0 5px 0 var(--tangerine-dark); }
+.row a { background: #4a3c73; box-shadow: 0 5px 0 #33285a; }
+.phone { width: 46px; height: 78px; margin: 0 auto 18px; border: 5px solid var(--gold); border-radius: 11px; animation: turn 2.4s ease-in-out infinite; }
+@keyframes turn { 0%, 25% { transform: rotate(0); } 55%, 85% { transform: rotate(-90deg); } 100% { transform: rotate(0); } }
+@media (orientation: portrait) and (hover: none) and (pointer: coarse) { #turn { display: flex; } }

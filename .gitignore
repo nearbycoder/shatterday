@@ -41,3 +41,5 @@ node_modules/
 /art/models/src/**/__pycache__/
 /Shatterday/.utmp/
 tools/audio/generation_log.jsonl
+# Burst writes these beside the project for a web build
+/Shatterday/Data/

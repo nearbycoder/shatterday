@@ -32,7 +32,7 @@ namespace Shatterday.Core
                 if (_current != null) return _current;
                 try
                 {
-                    var json = PlayerPrefs.GetString(Key, "");
+                    var json = Web.On ? Web.LocalGet(Key) : PlayerPrefs.GetString(Key, "");
                     _current = string.IsNullOrEmpty(json) ? new Settings() : JsonUtility.FromJson<Settings>(json);
                 }
                 catch { _current = new Settings(); }
@@ -42,8 +42,8 @@ namespace Shatterday.Core
 
         public static void Save()
         {
-            PlayerPrefs.SetString(Key, JsonUtility.ToJson(Current));
-            PlayerPrefs.Save();
+            if (Web.On) Web.LocalSet(Key, JsonUtility.ToJson(Current));
+            else { PlayerPrefs.SetString(Key, JsonUtility.ToJson(Current)); PlayerPrefs.Save(); }
             Changed?.Invoke();
         }
     }
