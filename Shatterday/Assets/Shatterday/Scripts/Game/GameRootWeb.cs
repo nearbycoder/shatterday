@@ -12,8 +12,9 @@ namespace Shatterday.Game
     /// browser takes the mouse or hides the page. Off the web none of this runs.</summary>
     public partial class GameRoot
     {
-        float _webSaveAt = -1f, _webEscUntil, _webLooseSince = -1f, _webAskedAt = -99f;
+        float _webSaveAt = -1f, _webSavedAt = -99f, _webEscUntil, _webLooseSince = -1f, _webAskedAt = -99f;
         int _webLost;
+        long _webMoney;
         bool _webSaveWarned;
         WebPace _pace;
         Mode _paceMode;
@@ -39,14 +40,26 @@ namespace Shatterday.Game
             Web.Progress(0.6f, "Lighting the lamps");
             yield return null; yield return null;
             yield return Visual.ShaderWarmth.Run();
-            // anything clicked in a menu may have changed the save: write it a moment later (no quit button to do it)
-            UIRoot.Instance.Root.RegisterCallback<ClickEvent>(_ => WebSaveSoon(), TrickleDown.TrickleDown);
             UIRoot.Instance.Root.RegisterCallback<NavigationSubmitEvent>(_ => WebSaveSoon(), TrickleDown.TrickleDown);
             Web.Ready();
             Debug.Log($"[SHATTERDAY] web: ready {Time.realtimeSinceStartup:0.0} s after the engine started");
         }
 
-        void WebSaveSoon() { if (Current == Mode.Hub || Current == Mode.Summary) _webSaveAt = Time.unscaledTime + 0.25f; }
+        void WebSaveSoon() { if (Current == Mode.Hub || Current == Mode.Summary) _webSaveAt = Time.unscaledTime + 0.1f; }
+
+        /// <summary>There is no quit button to save on, and a closing page may be cut off mid-save. So money that moved is
+        /// written on the next frame, and anything else chosen in a menu a moment after the button or finger comes up.
+        /// (Not on ClickEvent: a purchase rebuilds its panel, and the click of a button that is gone never arrives.)</summary>
+        void WebSaveTick()
+        {
+            if (Current != Mode.Hub && Current != Mode.Summary) { _webSaveAt = -1f; return; }
+            var pointer = UnityEngine.InputSystem.Pointer.current;
+            if (pointer != null && pointer.press.wasReleasedThisFrame) WebSaveSoon();
+            if (Session.S != null && Session.S.money != _webMoney) { _webMoney = Session.S.money; _webSaveAt = Mathf.Max(Time.unscaledTime, _webSavedAt + 0.15f); }
+            if (_webSaveAt <= 0f || Time.unscaledTime < _webSaveAt) return;
+            _webSaveAt = -1f; _webSavedAt = Time.unscaledTime;
+            SaveNow();
+        }
 
         /// <summary>A long step behind the loading screen (an asteroid shaped or read back). Elsewhere it simply runs.</summary>
         public void Behind(string words, Action work)
@@ -86,11 +99,7 @@ namespace Shatterday.Game
             if (Current != _paceMode) { _paceMode = Current; _pace.Rest(3f); }
             _pace.Tick((digging || Current == Mode.Hub) && Application.isFocused);
             if (Tested) return;
-            if (_webSaveAt > 0f && Time.unscaledTime >= _webSaveAt)
-            {
-                _webSaveAt = -1f;
-                if (Current == Mode.Hub || Current == Mode.Summary) SaveNow();
-            }
+            WebSaveTick();
             if (Web.SaveTrouble && !_webSaveWarned && Current == Mode.Hub)
             {
                 _webSaveWarned = true;
