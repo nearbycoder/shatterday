@@ -19,10 +19,10 @@ namespace Shatterday.UI
 
         readonly List<VisualElement> _recent = new List<VisualElement>();
         readonly List<VisualElement> _found = new List<VisualElement>();
-        VisualElement _ring, _on, _heard;
+        VisualElement _ring, _on, _heard, _side;
         Vector2 _spot;
         bool _awake, _hasSpot;
-        int _lost;
+        int _lost, _entering;
 
         void Update()
         {
@@ -44,6 +44,11 @@ namespace Shatterday.UI
                 return;
             }
 
+            // a station's panel opens beside the dock, which stays in reach: step into it, or A again only closed it
+            var side = g.Current == GameRoot.Mode.Hub ? g.Hub.StationPanel : null;
+            if (side != _side) { _side = side; _entering = side != null ? 30 : 0; }
+            if (_entering > 0 && (--_entering == 0 || Enter(root))) _entering = 0;
+
             var now = focus.focusedElement as VisualElement;
             if (now != null && Clickable(root, now)) { _lost = 0; if (now != _on) Took(now); }
             else if (now == null || ++_lost > 2 || now.panel == null)
@@ -59,10 +64,33 @@ namespace Shatterday.UI
             if (Mathf.Abs(scroll) > 0.2f) Scroll(root, -scroll * 1100f * Time.unscaledDeltaTime);
         }
 
-        /// <summary>Left and right on a volume slider turn it, a twentieth at a time, and don't leave it.</summary>
+        /// <summary>Focuses the first thing to press in the open station panel (its list, else its tabs).</summary>
+        bool Enter(VisualElement root)
+        {
+            if (_side?.panel == null) return false;
+            VisualElement first = null, tab = null;
+            _side.Query<Button>().ForEach(b =>
+            {
+                if (BackWords.Contains(b.text) || !Clickable(root, b)) return;
+                if (b.ClassListContains("tab")) tab ??= b; else first ??= b;
+            });
+            first ??= tab;
+            if (first == null) return false;
+            first.Focus(); Took(first);
+            return true;
+        }
+
+        /// <summary>Left and right on a volume slider turn it, a twentieth at a time, and don't leave it. Up from the
+        /// dock goes into the open station panel, wherever along the dock it is pressed.</summary>
         void Slide(NavigationMoveEvent e)
         {
             if (!_awake || !(e.target is VisualElement t)) return;
+            if (e.direction == NavigationMoveEvent.Direction.Up && t.ClassListContains("station-btn") && Enter(t.panel.visualTree))
+            {
+                e.StopImmediatePropagation();
+                t.focusController?.IgnoreEvent(e);
+                return;
+            }
             if (e.direction != NavigationMoveEvent.Direction.Left && e.direction != NavigationMoveEvent.Direction.Right) return;
             var s = t as Slider ?? t.GetFirstAncestorOfType<Slider>();
             if (s == null) return;

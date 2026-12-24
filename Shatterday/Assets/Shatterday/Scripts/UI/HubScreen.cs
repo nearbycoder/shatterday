@@ -385,6 +385,9 @@ namespace Shatterday.UI
             if (_shownMoney != S.S.money) RefreshTop();
         }
 
+        /// <summary>The station panel that is open beside the dock, if any.</summary>
+        public VisualElement StationPanel => _station != null ? _modal : null;
+
         public void Back()
         {
             if (_modal != null) CloseModal();

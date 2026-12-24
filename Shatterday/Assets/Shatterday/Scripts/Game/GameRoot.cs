@@ -144,6 +144,7 @@ namespace Shatterday.Game
             bool room = m == Mode.Hub && Diorama.Built;
             HubCam.roomMode = room;
             Diorama.gameObject.SetActive(room);
+            Core.GraphicsTier.Indoors(room);
             Turnip.gameObject.SetActive(!room);
             if (m != Mode.Shift) { Face.Reproject(); Deck.Sync(); }
             if (Session.S != null) { Cracks.Sync(Session.Destroyed01, m == Mode.Title); Bites.Sync(Session); }

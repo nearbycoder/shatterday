@@ -41,6 +41,12 @@ namespace Shatterday.Core
         public static AntialiasingMode PostAA => Msaa > 1 ? AntialiasingMode.None
             : Device.Mobile ? AntialiasingMode.FastApproximateAntialiasing : AntialiasingMode.SubpixelMorphologicalAntiAliasing;
 
+        static bool _indoors;
+
+        /// <summary>In the Turnip the lower tiers' one shadow map only has to cover a room. Spread over 50 m it was too
+        /// coarse for the wall, and sunlight leaked through in a sawtooth patch.</summary>
+        public static void Indoors(bool on) { if (_indoors != on) { _indoors = on; Apply(); } }
+
         public static void Apply()
         {
             int t = Effective;
@@ -50,7 +56,7 @@ namespace Shatterday.Core
             if (!Application.isEditor && GraphicsSettings.currentRenderPipeline is UniversalRenderPipelineAsset urp && t < 2)
             {
                 urp.renderScale = t == 0 ? 0.65f : 0.8f;
-                urp.shadowDistance = t == 0 ? 28f : 50f;
+                urp.shadowDistance = _indoors ? 20f : t == 0 ? 28f : 50f;
             }
             var cam = Camera.main;
             if (cam && cam.TryGetComponent(out UniversalAdditionalCameraData data)) data.antialiasing = PostAA;
