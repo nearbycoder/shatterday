@@ -44,6 +44,9 @@ section { padding: 96px 0; }
 .btn.primary { background: var(--tangerine); color: #fff; box-shadow: 0 6px 0 var(--tangerine-dark), 0 12px 24px rgba(0,0,0,.25); }
 .btn.primary:hover { transform: translateY(-2px); box-shadow: 0 8px 0 var(--tangerine-dark), 0 16px 28px rgba(0,0,0,.3); }
 .btn.primary:active { transform: translateY(4px); box-shadow: 0 2px 0 var(--tangerine-dark); }
+.btn.teal { background: #17998d; color: #fff; box-shadow: 0 6px 0 #0f6f67, 0 12px 24px rgba(0,0,0,.25); }
+.btn.teal:hover { transform: translateY(-2px); box-shadow: 0 8px 0 #0f6f67, 0 16px 28px rgba(0,0,0,.3); }
+.btn.teal:active { transform: translateY(4px); box-shadow: 0 2px 0 #0f6f67; }
 .btn.ghost { color: var(--cream); background: rgba(27, 20, 48, .55); border: 2px solid rgba(246, 241, 227, .35); }
 .btn.ghost:hover { border-color: var(--teal); color: #fff; }
 
@@ -106,6 +109,10 @@ nav.top { position: relative; z-index: 2; display: flex; justify-content: space-
 
 /* ── download ── */
 .download { background: radial-gradient(ellipse at 50% 0%, #3b2a66 0%, var(--night) 70%); }
+.dl-web { display: flex; align-items: center; justify-content: space-between; gap: 24px; margin-bottom: 16px; padding: 24px 26px; background: var(--panel); border-radius: var(--radius); border-top: 4px solid var(--tangerine); }
+.dl-web h3 { margin-bottom: 4px; }
+.dl-web p { margin: 0; color: var(--muted); font-size: 16px; max-width: 62ch; }
+.dl-web .btn { flex: none; }
 .dl-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 16px; }
 .dl { background: var(--panel); border-radius: var(--radius); padding: 22px 18px; display: flex; flex-direction: column; align-items: flex-start; border-top: 4px solid var(--teal); }
 .dl h3 { margin-bottom: 2px; }
@@ -131,6 +138,7 @@ footer img { margin: 0 auto 12px; border-radius: 12px; }
   .two { grid-template-columns: 1fr; gap: 36px; }
 }
 @media (max-width: 640px) {
+  .dl-web { flex-direction: column; align-items: flex-start; }
   body { font-size: 17px; }
   section { padding: 64px 0; }
   .links a:not(.gh) { display: none; }

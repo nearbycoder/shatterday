@@ -6,6 +6,7 @@
 
 <p align="center">
   <a href="https://nearbycoder.github.io/shatterday/">Website</a> ·
+  <a href="https://nearbycoder.github.io/shatterday/play/">Play in your browser</a> ·
   <a href="https://github.com/nearbycoder/shatterday/releases/latest">Download</a> ·
   <a href="docs/GDD.md">Game design</a> ·
   <a href="docs/iterations">Dev log</a>
@@ -32,7 +33,7 @@ Along the way:
 
 ## Play
 
-Grab a build from the [latest release](https://github.com/nearbycoder/shatterday/releases/latest):
+[Play it in your browser](https://nearbycoder.github.io/shatterday/play/) (about a 30 MB download; a computer with Chrome, Edge, Firefox or Safari 16.4+ is best), or grab a build from the [latest release](https://github.com/nearbycoder/shatterday/releases/latest):
 
 | Platform | File | Notes |
 |---|---|---|
@@ -71,10 +72,21 @@ tools/unity-batch.sh -buildTarget OSXUniversal -executeMethod Shatterday.EditorT
 tools/unity-batch.sh -buildTarget Android -executeMethod Shatterday.EditorTools.CI.BuildAndroid
 tools/unity-batch.sh -buildTarget iOS -executeMethod Shatterday.EditorTools.CI.BuildIOS
 tools/package-release.sh            # → builds/release/*, named like the site's download buttons
+tools/build-web.sh                  # → builds/web, the browser version (needs the Web build module)
+tools/publish-site.sh --play        # puts site/ and builds/web on GitHub Pages
 ```
 
 - **Scene:** the whole scene (camera, lights, UI, world) is built in code by `Shatterday.EditorTools.CI.Setup`, so there is nothing to wire up by hand in the editor.
 - **Logs:** go to `builds/logs/`.
+
+### The browser version
+
+It is the whole game, with WebGL 2 and one thread, on a host that can't send special headers (GitHub Pages).
+
+- **Page:** `Shatterday/Assets/WebGLTemplates/Shatterday`. `shell/shell.js` unpacks the gzipped build, shows the loading screen, keeps saves in IndexedDB, and streams the music and voices, so the first visit downloads about 30 MB. `Scripts/Core/Web.cs` is the game's end of it.
+- **One thread:** `VoxelWorld` rebuilds dug chunks in turn, within a budget each frame. Run a desktop build with `-voxels-oneatatime` to try that path there.
+- **Slow computers:** with Graphics on Auto, `Scripts/Game/WebPace.cs` lowers the picture when frames run long.
+- **Tests:** `tools/playtest/web` plays it in real browsers: `bot.mjs` for whole days and frame times, `act.mjs` for clicks, keys, touch and a pretend controller.
 
 ### Test bots
 
